@@ -23,7 +23,7 @@ use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
 use smooth_platform::{audio, keys, media, net, notify, power, scroll, taskbar, tray, util, wins};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -77,7 +77,6 @@ pub enum Tick {
     Update,
     /// What an update has left behind can go.
     Clean,
-    /// Has the wheel been handed over?
     Wheel,
     Save,
     Restyle,
@@ -167,6 +166,7 @@ pub struct App {
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
+    pub away: HashSet<u32>,
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
     /// Where it is, on which input window.
@@ -279,6 +279,7 @@ impl App {
             walls: HashMap::new(),
             used_up: HashMap::new(),
             agents_at: None,
+            away: HashSet::new(),
             hover: None,
             pointer: None,
             last: (0, 0),
@@ -1245,7 +1246,6 @@ impl App {
         self.glide();
         self.reserve();
     }
-    /// Let things glide, if that is wanted.
     fn glide(&mut self) {
         if self.st.cfg.scroll.on && !self.run.trial && !self.game {
             scroll::start(&self.st.cfg.scroll);
@@ -1653,11 +1653,11 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
-    pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
+    pub fn open_menu(&mut self, what: What, monitor: isize, from: Rect) {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
-        self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
+        self.shown.menu = Some(Panel { what, monitor, from });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
@@ -1678,9 +1678,14 @@ impl App {
     fn notes(&mut self, e: notify::Event) {
         match e {
             notify::Event::Denied => self.st.notes_denied = true,
-            notify::Event::All(v, new) => {
-                self.st.notes_denied = false;
+            notify::Event::All(mut v, new) => {
+                self.away.retain(|id| v.iter().any(|n| n.id == *id));
+                v.retain(|n| !self.away.contains(&n.id));
+                if !std::mem::take(&mut self.st.notes_denied) && v == self.st.notes {
+                    return;
+                }
                 self.st.notes = v;
+                self.dirty |= topic::TURN;
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));

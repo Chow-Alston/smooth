@@ -9,6 +9,7 @@ use smooth_core::alarm::Remind;
 use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::rect;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
@@ -39,7 +40,8 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(p) != Some(i))) {
                     self.close(false);
                 }
-                self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
+                let from = if m == Menu::Language { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(at.x, at.y, 0.0, 0.0) };
+                self.open_menu(What::Menu(m), at.monitor, from)
             }
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
@@ -174,10 +176,12 @@ impl App {
             Act::StashDelete(id) => {
                 let gone = self.st.stash.remove(id);
                 self.forget_pictures(gone);
+                self.dirty |= topic::TURN;
             }
             Act::StashClear => {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
+                self.dirty |= topic::TURN;
             }
             Act::TodoDone(i) => {
                 if let Some(t) = self.st.todos.get_mut(i) {
@@ -253,9 +257,9 @@ impl App {
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
-                self.st.notes.clear();
+                self.away.extend(self.st.notes.drain(..).map(|n| n.id));
                 self.st.toast = None;
-                self.dirty |= topic::NOTES;
+                self.dirty |= topic::NOTES | topic::TURN;
             }
             Act::CopyCode => {
                 if let Some(c) = self.st.code.clone() {
@@ -532,11 +536,12 @@ impl App {
         if id != 0 {
             let _ = self.to.notes.send(notify::Cmd::Remove(id));
             self.st.notes.retain(|n| n.id != id);
+            self.away.insert(id);
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
             self.st.toast = None;
         }
-        self.dirty |= topic::NOTES;
+        self.dirty |= topic::NOTES | topic::TURN;
     }
     fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
         // Keyboard users can have their pointer on an entirely different monitor.
@@ -559,7 +564,7 @@ impl App {
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
-        self.dirty |= topic::LISTS;
+        self.dirty |= topic::LISTS | topic::TURN;
     }
     fn events_changed(&mut self) {
         self.unsaved.own = true;
@@ -583,7 +588,7 @@ impl App {
                 let day = if f == Field::Agenda && e.day == today { self.st.day } else { e.day };
                 match (f, e.minutes) {
                     (Field::Todo, None) => {
-                        self.st.todos.push(Todo { text: e.title, done: false, day });
+                        self.st.todos.push(Todo::new(e.title, false, day));
                         self.todos_changed();
                     }
                     (_, m) => {

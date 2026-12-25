@@ -172,6 +172,15 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    pub fn trail(&self, n: usize) -> Option<Spring> {
+        self.spring(18.0 * 0.92f32.powi(n.min(4) as i32), 0.86)
+    }
+    pub fn dismissed(&self) -> Duration {
+        self.time(240.0)
+    }
+    pub fn after(&self, n: usize) -> Duration {
+        self.time((n as f32 * 30.0).min(180.0))
+    }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
     }

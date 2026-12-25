@@ -3,6 +3,41 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Fork
+
+What this modified version adds to 0.4.1 of the [original](https://github.com/fursonek/smooth).
+
+### New
+
+- A Liquid Glass look, dark and light. It shows the windows behind it, blurred, and bends them at its edge. Switch it on with *Settings → Appearance →
+  Background → Liquid*.
+- Smooth scrolling for the mouse wheel, under *Settings → Scrolling*. It is off until you switch it on. You choose the programs
+  and how it feels.
+- The red circle that apps such as Discord put on their taskbar icon shows on the bar.
+- The date can be `Fri 25`, `25/12/26` or `12/25/26`.
+- The player has a volume slider and a mute button for the app that plays.
+- Reminders before events, 10 minutes unless you change it. A bell on each of your own entries sets another time.
+- Alarms. Type `7:30 weekdays gym`, and snooze or stop them in the pill. They ring only while Smooth runs.
+- A timer to shut down, restart or sleep. The pill warns one minute before, and you can cancel.
+- Click the month in the calendar to go to any month, and the year to go to any year.
+- A new logo.
+
+### Better
+
+- Stash, To do and Notifications blend into each other, and so does the month when you open it.
+- Notifications, to-dos and things from the Stash slide out when you remove them, and the rest of the list moves up.
+- The player takes up to three colours from the album cover.
+- The button to clear Stash, To do or Notifications is always in view. Pinned items and open to-dos stay.
+- The limits of coding assistants are one circle on the bar. Their box has one title and fits without scrolling.
+- The language is chosen from a drop down list.
+- Empty lists say so in one line.
+- Updates come from the releases of this fork.
+
+### Fixed
+
+- The pictures of an app's windows stayed behind when the card moved on to the next app.
+- The fixes the original received after 0.4.1 are included.
+
 ## 0.4.1
 
 ### Fixed

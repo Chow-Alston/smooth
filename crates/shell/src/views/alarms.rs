@@ -67,7 +67,7 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
     a.cut_bottom(8.0);
     ui.field(foot, Field::Alarm, tr("Add: 7:30 weekdays gym"), Some(g::ADD), 13.0);
     if st.alarms.list.is_empty() {
-        ui.empty(a, g::BELL, tr("No alarms"), tr("Type a time below and press Enter"));
+        ui.empty(a, g::BELL, tr("No alarms"));
     } else if total(st) <= a.h + 0.5 {
         rows(ui, a);
     } else {
@@ -132,12 +132,14 @@ pub fn plan(ui: &mut Ui, mut a: Rect) {
     let share = st.later.as_ref().zip(left).map_or(0.0, |(l, s)| s / l.total.max(1) as f32);
     ui.p.ring(ring.cx(), ring.cy(), 26.0, 5.0, share, if st.urgent() { c.warn } else { c.accent }, c.track);
     ui.p.icon(glyph(st.later_act), ring, 18.0, if left.is_some() { c.text } else { c.faint });
-    let (big, small) = match left {
-        Some(s) => (countdown(s as i64), format!("{} {}", tr("at"), st.clock(minutes(smooth_platform::util::local_now() + s as i64)))),
-        None => (tr("Not planned").into(), tr("Choose how long from now").into()),
-    };
-    ui.text(&big, rect(q.x, q.cy() - 26.0, q.w, 32.0), if left.is_some() { 27.0 } else { 17.0 }, 600, c.text);
-    ui.text(&small, rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
+    match left {
+        Some(s) => {
+            let at = format!("{} {}", tr("at"), st.clock(minutes(smooth_platform::util::local_now() + s as i64)));
+            ui.text(&countdown(s as i64), rect(q.x, q.cy() - 26.0, q.w, 32.0), 27.0, 600, c.text);
+            ui.text(&at, rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
+        }
+        None => ui.text(tr("Not planned"), rect(q.x, q.cy() - 16.0, q.w, 32.0), 17.0, 600, c.text),
+    }
     if left.is_some() {
         let [more, stop] = steps.columns(2, 8.0)[..] else { return };
         ui.button(more, None, &format!("+{MORE} min"), Kind::Normal, Act::LaterMore);

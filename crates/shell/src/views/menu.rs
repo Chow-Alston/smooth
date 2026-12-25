@@ -3,11 +3,12 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::Island;
+use smooth_core::config::{Island, Lang};
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
+use std::rc::Rc;
 
 struct Item {
     glyph: char,
@@ -19,6 +20,16 @@ const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
+const NOTHING: char = '\0';
+const LANGUAGES: [Lang; 3] = [Lang::Auto, Lang::En, Lang::Pl];
+
+pub fn language(l: Lang) -> &'static str {
+    match l {
+        Lang::Auto => tr("Automatic"),
+        Lang::En => "English",
+        Lang::Pl => "Polski",
+    }
+}
 
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
 pub fn question(st: &State, id: &str) -> String {
@@ -110,6 +121,7 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
             i(g::CLOCK, tr("Shut down later…"), Act::Open(What::Widget(Island::Shutdown))),
         ],
+        Menu::Language => LANGUAGES.iter().map(|&l| i(if l == st.cfg.general.language { g::CHECK } else { NOTHING }, language(l), Act::Set(Rc::new(move |c| c.general.language = l)))).collect(),
         Menu::Tray(pid) => vec![bad(g::STOP, tr("End task"), Act::EndProcess(*pid))],
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
@@ -165,7 +177,10 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.spot(r, &i.label, 11.0, i.act);
         let mut q = r.inset(11.0, 0.0);
         let col = if i.bad { c.bad } else { c.text };
-        ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });
+        let at = q.cut_left(16.0);
+        if i.glyph != NOTHING {
+            ui.p.icon(i.glyph, at, 14.0, if i.bad { c.bad } else { c.dim });
+        }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
     }

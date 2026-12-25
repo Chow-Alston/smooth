@@ -67,6 +67,7 @@ pub enum Menu {
     File(String),
     Bar,
     Power,
+    Language,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(u32),
@@ -113,7 +114,6 @@ pub enum Field {
     Calendar,
     /// A file or address with limits.
     Limits,
-    /// A program for the list of the wheel.
     Program,
     Name,
     Font,
@@ -233,7 +233,6 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
-    /// Whose wheel is being set up.
     Program(Option<String>),
     Autostart(bool),
     ClaudeSetup,
@@ -478,7 +477,6 @@ pub struct State {
     pub monitor: isize,
     pub claude_ready: bool,
     pub program: Option<String>,
-    /// The separate program for scrolling has not left yet.
     pub wheel_taken: bool,
     pub autostart: bool,
 }

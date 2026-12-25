@@ -113,6 +113,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.bell = st.agenda(st.day).iter().find_map(|e| e.4);
             What::Home
         }
+        "home-ring" => {
+            st.ring = Some(Ring { label: "Gym".into(), at: st.now, until: Instant::now() });
+            What::Home
+        }
+        "home-plan" => {
+            st.later = Some(Later { act: Session::ShutDown, total: 5400, ends: Instant::now() + Duration::from_secs(42), warned: true });
+            What::Home
+        }
         "plan" => {
             st.later = Some(Later { act: Session::ShutDown, total: 5400, ends: Instant::now() + Duration::from_secs(4310), warned: false });
             What::Widget(Island::Shutdown)
@@ -183,6 +191,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "menu-language" => What::Menu(Menu::Language),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -379,7 +388,10 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
         p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
     }
     p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    p.stroke(r, radius, 1.0, st.pal.rim);
+    match st.cfg.look.glass {
+        smooth_core::config::Glass::Liquid => p.shine(r, radius, 0.7, st.pal.rim),
+        _ => p.stroke(r, radius, 1.0, st.pal.rim),
+    }
 }
 
 /// One view the way the compositor would show it.
@@ -624,7 +636,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
-    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
+    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo::new(t.0.into(), t.1, day)).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30), remind: Default::default() }];

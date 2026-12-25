@@ -1,6 +1,7 @@
 //! A small vocabulary for drawing interface: rounded boxes, text, icons, rings, charts.
 //! All coordinates are device-independent pixels.
 use crate::gfx::Gfx;
+use crate::glass::{INNER_LIGHT, LIGHT};
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::RefCell;
@@ -173,6 +174,12 @@ impl Bitmap {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Step {
+    Line(f32, f32),
+    Curve((f32, f32), (f32, f32), (f32, f32)),
+}
+
 pub struct Painter<'a> {
     dc: &'a ID2D1DeviceContext,
     gfx: &'a Gfx,
@@ -245,6 +252,18 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
         }
     }
+    pub fn shine(&self, a: Rect, radius: f32, width: f32, col: Color) {
+        let (x, y) = (0.5 / a.w.max(1.0), 0.5 / a.h.max(1.0));
+        let long = 1.0 / (x * x + y * y);
+        for (i, k) in std::iter::once(1.0).chain(INNER_LIGHT).enumerate() {
+            let stops = LIGHT.map(|(at, l)| (at, col.alpha(col.a * l * k)));
+            let inset = (i as f32 + 0.5) * width;
+            let (line, q) = (a.inset(inset, inset), (radius - inset).max(0.0));
+            if let Some(b) = self.gradient(&stops, (a.x, a.y), (a.x + x * long, a.y + y * long)) {
+                unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(line), radiusX: q, radiusY: q }, &b, width, None) }
+            }
+        }
+    }
     pub fn circle(&self, x: f32, y: f32, radius: f32, col: Color) {
         if let Some(b) = self.brush(col) {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }
@@ -289,6 +308,21 @@ impl<'a> Painter<'a> {
         });
         if let (Some(g), Some(b)) = (g, self.brush(col)) {
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
+    pub fn shape(&self, from: (f32, f32), steps: &[Step], col: Color) {
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(from.0, from.1), D2D1_FIGURE_BEGIN_FILLED);
+            for step in steps {
+                match *step {
+                    Step::Line(x, y) => s.AddLine(v2(x, y)),
+                    Step::Curve(a, b, to) => s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a.0, a.1), point2: v2(b.0, b.1), point3: v2(to.0, to.1) }),
+                }
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
     #[allow(clippy::too_many_arguments)]

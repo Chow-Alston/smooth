@@ -1,5 +1,5 @@
 //! The pill's main panel: music, timer, things kept, the day.
-use super::bar::{greeting, level_glyph, music_color, music_wash};
+use super::bar::{call, call_mark, greeting, level_glyph, music_color, music_wash, Call};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
@@ -14,6 +14,7 @@ const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
 const SHORT_LIST: f32 = 96.0;
+const MORE: f32 = 34.0;
 const WEEKS: usize = 6;
 const EVENTS: usize = 4;
 const EVENT: f32 = 40.0;
@@ -63,27 +64,16 @@ fn height(st: &State) -> f32 {
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
     let h = &st.cfg.home;
     let mut a = ui.p.area().inset(PAD, PAD);
     let list_height = (LIST - (height(st) - ui.p.area().h).max(0.0)).max(SHORT_LIST);
-    let mut head = a.cut_top(50.0);
+    let head = a.cut_top(50.0);
     a.cut_top(12.0);
-    let set = head.cut_right(36.0);
-    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
-    if let Some(r) = st.update.newer() {
-        let b = head.cut_right(36.0).center(30.0, 30.0);
-        ui.p.fill(b, 15.0, c.accent.alpha(0.18));
-        ui.p.icon(g::DOWNLOAD, b, 14.0, c.accent);
-        ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 15.0, Act::Open(What::Update));
-        head.cut_right(8.0);
+    match call(st) {
+        Some(x) => alert(ui, head, x),
+        None => header(ui, head),
     }
-    let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
-    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
-    head.cut_right(10.0);
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
@@ -116,21 +106,22 @@ pub fn draw(ui: &mut Ui) {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
         }
-        let rows = rows(st, on);
-        if rows == 0 {
+        let parts = parts(st, on);
+        let total = parts.iter().map(|p| p.1).sum();
+        ui.out.rows = Some(Rows { list: on, parts });
+        if rows(st, on) == 0 {
             match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet")),
+                Tab::Todo => ui.empty(list, g::TODO, tr("No to-dos")),
                 Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"));
                     let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
                     ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
                 }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications")),
             }
         } else {
-            let extra = if on == Tab::Stash { 34.0 } else { 0.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+            ui.out.body = Some((list, total));
         }
     }
     if h.calendar {
@@ -152,6 +143,36 @@ fn clear(ui: &mut Ui, r: Rect, t: Tab) {
     }
 }
 
+fn header(ui: &mut Ui, mut head: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let set = head.cut_right(36.0);
+    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    if let Some(r) = st.update.newer() {
+        let b = head.cut_right(36.0).center(30.0, 30.0);
+        ui.p.fill(b, 15.0, c.accent.alpha(0.18));
+        ui.p.icon(g::DOWNLOAD, b, 14.0, c.accent);
+        ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 15.0, Act::Open(What::Update));
+        head.cut_right(8.0);
+    }
+    let time = st.clock(minutes(st.now));
+    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
+    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
+    head.cut_right(10.0);
+    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
+    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+}
+fn alert(ui: &mut Ui, mut r: Rect, x: Call) {
+    let c = ui.c;
+    call_mark(ui, r.cut_left(34.0));
+    r.cut_left(13.0);
+    for ((label, act), kind) in x.buttons.into_iter().zip([Kind::Normal, Kind::Primary]).rev() {
+        let w = ui.p.measure(&label, 13.0, 600).ceil() + 28.0;
+        ui.button(r.cut_right(w).center(w, 36.0), None, &label, kind, act);
+        r.cut_right(8.0);
+    }
+    ui.text(&x.title, rect(r.x, r.y + 3.0, r.w, 24.0), 16.0, 600, c.text);
+    ui.text(&x.sub, rect(r.x, r.y + 27.0, r.w, 18.0), 12.5, 400, c.dim);
+}
 fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
@@ -281,6 +302,15 @@ fn row_height(t: Tab) -> f32 {
         Tab::Stash => 46.0,
         Tab::Todo => 36.0,
         Tab::Notes => 62.0,
+    }
+}
+fn parts(st: &State, t: Tab) -> Vec<(u64, f32)> {
+    let h = row_height(t);
+    match t {
+        Tab::Stash if st.stash.items.is_empty() => vec![],
+        Tab::Stash => st.stash.items.iter().map(|i| (i.id, h)).chain([(u64::MAX, MORE)]).collect(),
+        Tab::Todo => st.todos.iter().map(|t| (t.id, h)).collect(),
+        Tab::Notes => st.notes.iter().map(|n| (n.id as u64, h)).collect(),
     }
 }
 pub fn ago(st: &State, utc: i64) -> String {

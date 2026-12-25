@@ -341,10 +341,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Ai => {
             let mut any = false;
             let cfg = &st.cfg.ai;
-            if cfg.detail == Detail::Rings && on_bar(st).next().is_some() {
+            let none = on_bar(st).next().is_none();
+            if cfg.detail == Detail::Rings || none {
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
                 f.x = (f.h - 24.0) / 2.0;
                 f.add(24.0, |ui, r| {
+                    if none {
+                        ui.p.ring(r.cx(), r.cy(), 10.6, 2.3, 0.0, c.dim, c.track);
+                    }
                     for (i, (_, w)) in on_bar(st).take(3).enumerate() {
                         let v = w.used / 100.0;
                         ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
@@ -365,11 +369,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(5.0);
                 }
                 f.sized(&percent(shown), "88%", 13.0, 600, c.text);
-            }
-            if !any {
-                f.icon(g::BOLT, 14.0, c.dim);
-                f.gap(7.0);
-                f.text(tr("AI limits"), 12.5, 400, c.dim);
             }
         }
         Island::Github => {
@@ -541,21 +540,55 @@ fn clocks(f: &mut Flow, st: &State, i: Island) {
         None => f.gap(edge),
     }
 }
-fn urgent(f: &mut Flow, mark: impl FnOnce(&mut Ui, Rect), title: &str, sub: &str, like: &str, buttons: [(&str, Act); 2]) {
+pub struct Call {
+    pub title: String,
+    pub sub: String,
+    widest: String,
+    pub buttons: [(String, Act); 2],
+}
+pub fn call(st: &State) -> Option<Call> {
+    if let Some(r) = &st.ring {
+        let title = if r.label.is_empty() { tr("Alarm").to_string() } else { r.label.clone() };
+        let at = st.clock(minutes(r.at));
+        return Some(Call { title, sub: at.clone(), widest: at, buttons: [(tr("Snooze").into(), Act::RingSnooze), (tr("Stop").into(), Act::RingStop)] });
+    }
+    let l = st.later.as_ref().filter(|l| l.warned)?;
+    let title = match l.act {
+        Session::Restart => tr("Restarting soon"),
+        Session::Sleep => tr("Going to sleep soon"),
+        _ => tr("Shutting down soon"),
+    };
+    let sub = |s: i64| format!("{} {}", tr("in"), countdown(s));
+    let left = l.left().as_secs_f32().ceil() as i64;
+    let more = format!("+{} min", crate::alarms::MORE);
+    Some(Call { title: title.into(), sub: sub(left), widest: sub(600), buttons: [(more, Act::LaterMore), (tr("Cancel").into(), Act::LaterStop)] })
+}
+pub fn call_mark(ui: &mut Ui, r: Rect) {
+    let (st, c, q) = (ui.st, ui.c, r.center(34.0, 34.0));
+    if st.ring.is_some() {
+        ui.p.fill(q, 17.0, c.accent);
+        ui.p.icon(g::BELL, q, 16.0, c.on_accent);
+    } else if let Some(l) = &st.later {
+        let share = l.left().as_secs_f32() / crate::alarms::NOTICE.as_secs_f32();
+        ui.p.ring(q.cx(), q.cy(), 15.0, 3.0, share, c.warn, c.track);
+        ui.p.icon(super::alarms::glyph(l.act), q, 13.0, c.text);
+    }
+}
+fn urgent(f: &mut Flow, x: Call) {
     let c = f.c;
     f.gap(15.0);
-    f.add(34.0, |ui, r| mark(ui, r.center(34.0, 34.0)));
+    f.add(34.0, call_mark);
     f.gap(13.0);
-    let w = f.sh.measure(title, 13.5, 600, None).0.max(f.sh.measure(like, 12.5, 400, None).0).clamp(70.0, 240.0).ceil() + 2.0;
+    let w = f.sh.measure(&x.title, 13.5, 600, None).0.max(f.sh.measure(&x.widest, 12.5, 400, None).0).clamp(70.0, 240.0).ceil() + 2.0;
     f.add(w, |ui, r| {
-        ui.text(title, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
-        ui.text(sub, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
+        ui.text(&x.title, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
+        ui.text(&x.sub, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
     });
     f.gap(16.0);
-    for ((label, act), kind) in buttons.into_iter().zip([Kind::Normal, Kind::Primary]) {
-        let w = f.sh.measure(label, 13.0, 600, None).0.ceil() + 28.0;
+    for ((label, act), kind) in x.buttons.into_iter().zip([Kind::Normal, Kind::Primary]) {
+        let w = f.sh.measure(&label, 13.0, 600, None).0.ceil() + 28.0;
         f.add(w, |ui, r| {
-            ui.button(r.center(w, 34.0), None, label, kind, act);
+            ui.button(r.center(w, 34.0), None, &label, kind, act);
         });
         f.gap(8.0);
     }
@@ -664,30 +697,10 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(8.0);
         }
-        Pill::Ring => {
-            let Some(r) = &st.ring else { return };
-            let (at, snooze) = (st.clock(minutes(r.at)), tr("Snooze"));
-            let title = if r.label.is_empty() { tr("Alarm") } else { &r.label };
-            let mark = |ui: &mut Ui, q: Rect| {
-                ui.p.fill(q, 17.0, c.accent);
-                ui.p.icon(g::BELL, q, 16.0, c.on_accent);
-            };
-            urgent(f, mark, title, &at, &at, [(snooze, Act::RingSnooze), (tr("Stop"), Act::RingStop)]);
-        }
-        Pill::Later => {
-            let Some(l) = &st.later else { return };
-            let left = l.left().as_secs_f32();
-            let mark = |ui: &mut Ui, q: Rect| {
-                ui.p.ring(q.cx(), q.cy(), 15.0, 3.0, left / crate::alarms::NOTICE.as_secs_f32(), c.warn, c.track);
-                ui.p.icon(super::alarms::glyph(l.act), q, 13.0, c.text);
-            };
-            let title = match l.act {
-                Session::Restart => tr("Restarting soon"),
-                Session::Sleep => tr("Going to sleep soon"),
-                _ => tr("Shutting down soon"),
-            };
-            let sub = |s: i64| format!("{} {}", tr("in"), countdown(s));
-            urgent(f, mark, title, &sub(left.ceil() as i64), &sub(600), [(&format!("+{} min", crate::alarms::MORE), Act::LaterMore), (tr("Cancel"), Act::LaterStop)]);
+        Pill::Ring | Pill::Later => {
+            if let Some(x) = call(st) {
+                urgent(f, x);
+            }
         }
         Pill::Toast => {
             let Some(Toast { note: n, .. }) = &st.toast else { return };

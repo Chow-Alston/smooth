@@ -1,4 +1,3 @@
-//! How far and how fast things glide after a turn of the wheel, and in which programs.
 use crate::config::{Feel, Reach, Scroll};
 use std::time::Instant;
 
@@ -70,7 +69,6 @@ fn plain(path: &str) -> String {
 pub fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
-/// `name` is the name of a program or its full path.
 pub fn is(name: &str, path: &str) -> bool {
     let (name, path) = (plain(name), plain(path));
     name == path || name == file_name(&path)
@@ -98,7 +96,6 @@ impl Scroll {
     pub fn covers(&self, path: &str) -> bool {
         self.listed().iter().any(|a| is(a, path)) == (self.reach == Reach::Listed)
     }
-    /// How the wheel feels in that program; nothing where it is left alone.
     pub fn feel_in(&self, path: &str) -> Option<&Feel> {
         self.covers(path).then(|| self.feel_of(Some(path)))
     }
@@ -221,7 +218,6 @@ impl Axis {
     }
 }
 
-/// One turn of the wheel, as Windows tells it.
 #[derive(Clone, Copy, Debug)]
 pub struct Turn {
     pub delta: i32,
@@ -235,7 +231,6 @@ pub struct Wheel {
     side: Axis,
 }
 impl Wheel {
-    /// `lines` is what Windows scrolls for one notch, so that the distance stays the same.
     pub fn turn(&mut self, t: Turn, lines: u32, now: Instant, c: &Scroll, f: &Feel) {
         if t.delta == 0 {
             return;
@@ -250,7 +245,6 @@ impl Wheel {
             self.up.push(turned(f.reverse), f.step, scale, now, c, f);
         }
     }
-    /// What to scroll after `dt` seconds: up and down, then sideways.
     pub fn step(&mut self, dt: f64, shift: bool, lines: u32, c: &Scroll, f: &Feel) -> (i32, i32) {
         if shift {
             self.up = Axis::default();

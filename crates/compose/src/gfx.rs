@@ -236,15 +236,16 @@ impl Layer {
         lay(&brush)?;
         Ok(Some(Held { brush, size: self.size.get() }))
     }
-    pub fn mix(&self, from: Held, time: Duration) -> Result<()> {
+    pub fn mix(&self, from: Held, time: Duration, after: Duration) -> Result<()> {
         let both = self.gfx.mixer()?.CreateBrush()?;
         both.SetSourceParameter(FROM, &from.brush)?;
         both.SetSourceParameter(TO, &self.brush)?;
         let c = &self.gfx.compositor;
         let a = c.CreateScalarKeyFrameAnimation()?;
         a.InsertKeyFrame(0.0, 0.0)?;
+        a.InsertKeyFrame(after.as_secs_f32() / (after + time).as_secs_f32(), 0.0)?;
         a.InsertKeyFrameWithEasingFunction(1.0, 1.0, &c.CreateLinearEasingFunction()?)?;
-        a.SetDuration(crate::glass::span(time))?;
+        a.SetDuration(crate::glass::span(after + time))?;
         both.Properties()?.StartAnimation(MIXED, &a)?;
         let (w, h) = self.size.get();
         self.visual.SetSize(Vector2 { X: w.max(from.size.0) as f32, Y: h.max(from.size.1) as f32 })?;

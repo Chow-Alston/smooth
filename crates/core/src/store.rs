@@ -4,6 +4,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The text of a file, or `None` if there is no such file. What the program cannot read it would
 /// replace with the next save, so a file that is busy is tried again, and one that is not proper
@@ -79,9 +80,21 @@ impl KeptTimer {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Todo {
+    #[serde(skip, default = "next")]
+    pub id: u64,
     pub text: String,
     pub done: bool,
     pub day: Date,
+}
+
+impl Todo {
+    pub fn new(text: String, done: bool, day: Date) -> Todo {
+        Todo { id: next(), text, done, day }
+    }
+}
+fn next() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -131,8 +144,11 @@ mod tests {
         std::fs::write(&p, "{oops").unwrap();
         let v: Vec<Todo> = load(&p);
         assert!(v.is_empty() && p.with_extension("bad").exists());
-        save(&p, &vec![Todo { text: "x".into(), done: true, day: Date::new(2026, 1, 2) }]).unwrap();
-        assert_eq!(load::<Vec<Todo>>(&p).len(), 1);
+        let x = || Todo::new("x".into(), true, Date::new(2026, 1, 2));
+        save(&p, &vec![x(), x()]).unwrap();
+        let again: Vec<Todo> = load(&p);
+        assert_eq!(again.len(), 2);
+        assert_ne!(again[0].id, again[1].id);
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(p.with_extension("bad"));
     }

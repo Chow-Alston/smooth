@@ -227,12 +227,12 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     ui.button(foot, None, tr("Network settings"), Kind::Normal, Act::Url("ms-settings:network-wifi".into()));
     a.cut_bottom(10.0);
     if !on {
-        ui.empty(a, g::WIFI[0], tr("Wi-Fi is off"), "");
+        ui.empty(a, g::WIFI[0], tr("Wi-Fi is off"));
     } else if st.net.blocked {
-        ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::PLACE, tr("Windows hides the network list"), tr("Allow location access for desktop apps"));
+        ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::PLACE, tr("Allow location access to see networks"));
         ui.button(rect(a.cx() - 90.0, a.bottom() - 110.0, 180.0, 34.0), None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-location".into()));
     } else if st.net.networks.is_empty() {
-        ui.empty(a, g::WIFI[4], tr("Looking for networks…"), "");
+        ui.empty(a, g::WIFI[4], tr("Looking for networks…"));
     } else {
         let ask = st.wifi_ask.is_some() as u8 as f32 * 46.0;
         ui.out.body = Some((a, st.net.networks.len() as f32 * 48.0 + ask));
@@ -247,9 +247,9 @@ fn bluetooth(ui: &mut Ui, mut a: Rect) {
     ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
     a.cut_bottom(10.0);
     if !on {
-        ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
+        ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"));
     } else if st.net.devices.is_empty() {
-        ui.empty(a, g::BLUETOOTH, tr("No paired devices"), "");
+        ui.empty(a, g::BLUETOOTH, tr("No paired devices"));
     } else {
         ui.out.body = Some((a, st.net.devices.len() as f32 * 48.0));
     }

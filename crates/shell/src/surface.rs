@@ -1,17 +1,17 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
-use crate::state::{Field, State, What};
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
+use crate::state::{Field, State, Tab, What};
+use crate::ui::{draw_sprite, Ctx, Drawn, Out, Rows, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
-use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
+use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Preview, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -26,9 +26,11 @@ pub struct Cx<'a> {
     pub ctx: Ctx,
     pub scale: f32,
     pub lens: &'a Lens,
+    pub win: isize,
 }
 
 const TILE: f32 = 480.0;
+const PICTURE_RADIUS: f32 = 9.0;
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
 
@@ -48,11 +50,34 @@ pub enum Place {
     Body(usize),
 }
 
-/// The scrolled part. It is painted in strips, and only the ones near the view exist.
+type Gone = (ContainerVisual, Visual, Instant);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Part {
+    key: u64,
+    y: f32,
+    h: f32,
+}
+fn parts(rows: Option<&Rows>, total: f32) -> Vec<Part> {
+    let sizes: Vec<_> = match rows {
+        Some(r) => r.parts.clone(),
+        None => (0..(total / TILE).ceil().max(1.0) as u64).map(|i| (i, TILE.min(total - i as f32 * TILE).max(1.0))).collect(),
+    };
+    let mut y = 0.0;
+    let mut put = |(key, h)| {
+        y += h;
+        Part { key, y: y - h, h }
+    };
+    sizes.into_iter().map(&mut put).collect()
+}
+
+/// The scrolled part. It is painted in parts, and only the ones near the view exist.
 struct Body {
     clip: ContainerVisual,
     scroller: ContainerVisual,
-    strips: BTreeMap<i32, Layer>,
+    list: Option<Tab>,
+    parts: Vec<Part>,
+    painted: HashMap<u64, Layer>,
     hover: Frame,
     ring: Option<Frame>,
     focus: Option<Frame>,
@@ -65,7 +90,7 @@ struct Body {
 }
 
 impl Body {
-    fn new(cx: &Cx, host: &ContainerVisual, area: Rect, total: f32) -> Result<Body> {
+    fn new(cx: &Cx, host: &ContainerVisual, area: Rect, total: f32, rows: Option<&Rows>) -> Result<Body> {
         let c = &cx.gfx.compositor;
         let k = cx.scale;
         let a = px(area, k);
@@ -74,6 +99,7 @@ impl Body {
         clip.SetSize(Vector2 { X: a.w, Y: a.h })?;
         clip.SetClip(&c.CreateInsetClip()?)?;
         let scroller = c.CreateContainerVisual()?;
+        scroller.SetSize(Vector2 { X: a.w, Y: total * k })?;
         clip.Children()?.InsertAtTop(&scroller)?;
         let hover = Frame::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
@@ -82,47 +108,55 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        let (list, parts) = (rows.map(|r| r.list), parts(rows, total));
+        Ok(Body { clip, scroller, list, parts, painted: HashMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
     }
-    fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
+    fn paint(&mut self, cx: &Cx, w: &What, again: bool, was: Option<&HashMap<u64, f32>>) -> Result<()> {
         let k = cx.scale;
-        let last = ((self.total / TILE).ceil() as i32 - 1).max(0);
-        let from = (((self.scroll - TILE * 0.5) / TILE).floor() as i32).clamp(0, last);
-        let to = (((self.scroll + self.area.h + TILE * 0.5) / TILE).floor() as i32).clamp(0, last);
+        let (top, bottom) = (self.scroll, self.scroll + self.area.h);
+        let near = |p: &Part, by: f32| p.y < bottom + by && p.y + p.h > top - by;
+        let far = if again { TILE * 0.5 } else { TILE * 1.5 };
+        let keep: HashSet<u64> = self.parts.iter().filter(|p| near(p, far)).map(|p| p.key).collect();
         let kids = self.scroller.Children()?;
-        self.strips.retain(|i, l| {
-            let keep = (from - !again as i32..=to + !again as i32).contains(i);
+        self.painted.retain(|key, l| {
+            let keep = keep.contains(key);
             if !keep {
                 let _ = kids.Remove(&l.visual);
             }
             keep
         });
-        for i in from..=to {
-            if self.strips.contains_key(&i) && !again {
+        let mut behind = 0;
+        for p in self.parts.iter().filter(|p| near(p, TILE * 0.5)) {
+            let fresh = !self.painted.contains_key(&p.key);
+            if !fresh && !again {
                 continue;
             }
-            let y = i as f32 * TILE;
-            let h = TILE.min(self.total - y).max(1.0);
-            let fresh = !self.strips.contains_key(&i);
             if fresh {
-                self.strips.insert(i, cx.gfx.layer()?);
+                self.painted.insert(p.key, cx.gfx.layer()?);
             }
-            let l = &self.strips[&i];
+            let l = &self.painted[&p.key];
             let out = &mut self.out;
-            l.paint(self.area.w, h, k, |p| {
-                p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
+            l.paint(self.area.w, p.h, k, |painter| {
+                painter.inner(rect(0.0, -p.y, self.area.w, self.total), |p| {
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
                     views::body(&mut ui, w);
                     *out = ui.out;
                 })
             })?;
+            let before = was.and_then(|w| w.get(&p.key));
             if fresh {
-                let top = (y * k).round();
-                l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
-                if self.limit() > 0.0 {
-                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
+                glide(&l.visual, 0.0, (before.unwrap_or(&p.y) * k).round(), None)?;
+                if self.limit() > 0.0 || self.list.is_some() {
+                    soft_edges(cx.gfx, l, &self.scroller.cast()?, self.area.h * k, 26.0 * k)?;
                 }
                 kids.InsertAtBottom(&l.visual)?;
+                if was.is_some() && before.is_none() {
+                    fade(&l.visual, Some(0.0), 1.0, turn(cx), Duration::ZERO)?;
+                }
+            }
+            if before.is_some_and(|y| *y != p.y) {
+                go(&l.visual, h!("Offset.Y"), None, (p.y * k).round(), cx.motion.trail(behind), Duration::ZERO)?;
+                behind += 1;
             }
         }
         match self.out.ring {
@@ -156,6 +190,37 @@ impl Body {
         }
         Ok(())
     }
+    fn dismiss(&mut self, cx: &Cx, stay: &HashSet<u64>) -> Result<Vec<Gone>> {
+        let time = cx.motion.dismissed();
+        let mut out = vec![];
+        for p in self.parts.iter().filter(|p| !stay.contains(&p.key)) {
+            let Some(l) = self.painted.remove(&p.key) else { continue };
+            let after = cx.motion.after(out.len());
+            go(&l.visual, h!("Offset.X"), None, (self.area.w * cx.scale).round(), cx.motion.retreat(), after)?;
+            let seen = after + time / 4;
+            fade(&l.visual, None, 0.0, time, seen)?;
+            out.push((self.scroller.clone(), l.visual.cast()?, Instant::now() + time + seen));
+        }
+        Ok(out)
+    }
+    fn arrange(&mut self, cx: &Cx, w: &What, parts: Vec<Part>, total: f32) -> Result<Vec<Gone>> {
+        let k = cx.scale;
+        let gone = self.dismiss(cx, &parts.iter().map(|p| p.key).collect())?;
+        let was = std::mem::replace(&mut self.parts, parts).iter().map(|p| (p.key, p.y)).collect();
+        self.total = total;
+        for f in [Some(&self.hover), self.ring.as_ref(), self.focus.as_ref()].into_iter().flatten() {
+            f.visual.SetSize(Vector2 { X: self.area.w * k, Y: total * k })?;
+        }
+        go(&self.scroller, h!("Size.Y"), None, total * k, cx.motion.trail(0), Duration::ZERO)?;
+        let to = self.scroll.min(self.limit());
+        if to != self.scroll {
+            self.scroll = to;
+            glide(&self.scroller, 0.0, -(to * k).round(), cx.motion.trail(0))?;
+        }
+        self.mark(k, None)?;
+        self.paint(cx, w, true, Some(&was))?;
+        Ok(gone)
+    }
     /// Scroll no further than it takes to see all of `r`.
     fn show(&mut self, cx: &Cx, w: &What, r: Rect) -> Result<()> {
         let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));
@@ -187,7 +252,7 @@ impl Body {
             return Ok(());
         }
         self.scroll = to;
-        self.paint(cx, w, false)?;
+        self.paint(cx, w, false, None)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
         // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
@@ -236,8 +301,8 @@ pub struct Page {
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
-    /// On their way out: from where to take them, and when.
-    gone: Vec<(ContainerVisual, Visual, Instant)>,
+    previews: Vec<Preview>,
+    gone: Vec<Gone>,
     turned: bool,
     mixed: Option<Instant>,
     /// Follows the pointer, so it is not told where to be.
@@ -266,6 +331,7 @@ impl Page {
             wave: None,
             marquee: None,
             sprites: HashMap::new(),
+            previews: vec![],
             gone: vec![],
             turned: false,
             mixed: None,
@@ -310,12 +376,23 @@ impl Page {
         })?;
         self.out = out;
         self.parts(cx)?;
+        self.previews(cx)?;
         self.sprites(cx)?;
         match self.out.body {
             Some((area, total)) => {
+                let rows = self.out.rows.as_ref();
+                let same = !swap && rows.is_some();
+                if let Some(b) = self.body.as_mut().filter(|b| same && b.area == area && b.list == self.out.list()) {
+                    let parts = parts(rows, total);
+                    if b.parts == parts {
+                        return b.paint(cx, w, true, None);
+                    }
+                    self.gone.extend(b.arrange(cx, w, parts, total)?);
+                    return Ok(());
+                }
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
                     let was = self.body.take();
-                    let mut b = Body::new(cx, &self.root, area, total)?;
+                    let mut b = Body::new(cx, &self.root, area, total, rows)?;
                     if swap {
                         b.scroll = 0.0;
                         fade(&b.clip, Some(0.0), 1.0, turn(cx), Duration::ZERO)?;
@@ -331,11 +408,16 @@ impl Page {
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
+                self.body.as_mut().unwrap().paint(cx, w, true, None)?;
             }
             None => {
-                if let Some(b) = self.body.take() {
-                    if swap {
+                if let Some(mut b) = self.body.take() {
+                    if swap && b.list.is_some() && b.list == self.out.list() {
+                        b.hover.hide(cx.motion.content_out())?;
+                        self.gone.extend(b.dismiss(cx, &HashSet::new())?);
+                        let last = self.gone.iter().map(|g| g.2).max().unwrap_or_else(Instant::now);
+                        self.gone.push((self.root.clone(), b.clip.cast()?, last));
+                    } else if swap {
                         self.retire(cx, b)?;
                     } else {
                         self.drop_part(&b.clip);
@@ -354,12 +436,15 @@ impl Page {
     fn blend(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, swap: bool) -> Result<()> {
         let (time, size) = (turn(cx), self.size);
         let old = self.chrome.hold()?.filter(|_| !time.is_zero());
+        let list = self.body.as_ref().and_then(|b| b.list);
         self.paint(cx, glass, w, at, swap)?;
+        let emptied = self.body.is_none() && list.is_some() && list == self.out.list();
+        let after = if emptied { cx.motion.dismissed() * 2 / 3 } else { Duration::ZERO };
         self.mixed = None;
         self.chrome.settle()?;
         if let Some(old) = old {
-            if self.chrome.mix(old, time).is_ok() {
-                self.mixed = Some(Instant::now() + time);
+            if self.chrome.mix(old, time, after).is_ok() {
+                self.mixed = Some(Instant::now() + after + time);
             } else {
                 self.chrome.settle()?;
             }
@@ -447,6 +532,26 @@ impl Page {
                     self.drop_part(&c.visual);
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn previews(&mut self, cx: &Cx) -> Result<()> {
+        let (k, kids) = (cx.scale, self.root.Children()?);
+        let mut old = std::mem::take(&mut self.previews);
+        for (source, r) in &self.out.thumbs {
+            let at = px(*r, k);
+            if let Some(i) = old.iter().position(|p| p.suits(*source, at)) {
+                let mut p = old.remove(i);
+                p.go(at)?;
+                self.previews.push(p);
+            } else if let Ok(p) = Preview::new(cx.gfx, cx.win, *source, at, PICTURE_RADIUS * k) {
+                kids.InsertAtTop(&p.visual)?;
+                self.previews.push(p);
+            }
+        }
+        for p in old {
+            self.drop_part(&p.visual);
         }
         Ok(())
     }
@@ -895,5 +1000,22 @@ impl Surface {
         let a = self.glass.tick(now).ok().flatten();
         let b = self.page.tick(now);
         self.old.iter().map(|o| o.1).chain(a).chain(b).min()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn parts_fill_the_list_without_gaps() {
+        let ends = |v: &[Part]| v.windows(2).all(|p| p[0].y + p[0].h == p[1].y);
+        let strips = parts(None, TILE * 2.5);
+        assert_eq!((strips.len(), strips[2].h), (3, TILE * 0.5));
+        assert_eq!(parts(None, 0.0).len(), 1);
+        let rows = Rows { list: Tab::Notes, parts: vec![(7, 62.0), (3, 62.0), (9, 34.0)] };
+        let rows = parts(Some(&rows), 158.0);
+        assert_eq!(rows.iter().map(|p| p.key).collect::<Vec<_>>(), [7, 3, 9]);
+        assert_eq!(rows[2].y + rows[2].h, 158.0);
+        assert!(ends(&strips) && ends(&rows));
     }
 }

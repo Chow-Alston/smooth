@@ -1,5 +1,3 @@
-//! The wheel of the mouse: turns are taken from the programs and given back as many small steps,
-//! one for every picture the screen shows. The hook and the steps have a thread each.
 use smooth_core::config::{Feel, Scroll};
 use smooth_core::scroll::{Turn, Wheel};
 use std::cell::RefCell;
@@ -16,7 +14,6 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Marks the steps, also for the separate program of the same kind.
 const OURS: usize = 0x554D_5343;
 const LOCK: &str = r"Local\SmoothScrollSingleInstanceMutex";
 const EXIT: usize = 1005;
@@ -54,7 +51,6 @@ struct Run {
     conf: Arc<Scroll>,
     known: HashMap<u32, (Option<Arc<Feel>>, Instant)>,
     wheel: Wheel,
-    /// The program that is being scrolled.
     pid: u32,
     feel: Arc<Feel>,
     monitor: isize,
@@ -68,12 +64,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The separate program has not left yet.
 pub fn waiting() -> bool {
     WAITING.load(Relaxed)
 }
 
-/// Take over the wheel, or change how it feels.
 pub fn start(c: &Scroll) {
     let mut hooked = lock(&HOOKED);
     if let Some(h) = hooked.as_ref().filter(|h| !h.thread.is_finished()) {
@@ -91,7 +85,6 @@ pub fn start(c: &Scroll) {
     }
 }
 
-/// Give the wheel back to Windows.
 pub fn stop() {
     let Some(h) = lock(&HOOKED).take() else { return };
     let mut r = lock(&h.shared.run);
@@ -105,7 +98,6 @@ pub fn stop() {
     let _ = h.thread.join();
 }
 
-/// Only one program may turn the wheel, so this one asks the other to leave.
 fn alone(s: &Shared) -> Option<Owned> {
     let mut asked = None::<Instant>;
     loop {
@@ -196,7 +188,6 @@ fn owner_here() -> u32 {
 }
 
 impl Shared {
-    /// Whether the program must not hear of it, because it gets small steps instead.
     fn heard(&self, what: u32, m: &MSLLHOOKSTRUCT) -> bool {
         match what {
             WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
@@ -238,7 +229,6 @@ impl Run {
         if let Some((f, _)) = self.known.get(&pid).filter(|k| k.1.elapsed() < KNOWN) {
             return f.clone();
         }
-        // Windows lets nobody turn the wheel for programs that run as administrator.
         let other = pid != 0 && pid != std::process::id() && !crate::wins::elevated(pid);
         let feel = other.then(|| crate::util::process_path(pid)).flatten().and_then(|p| self.conf.feel_in(&p).cloned()).map(Arc::new);
         if self.known.len() >= MOST_KNOWN {
@@ -270,7 +260,6 @@ fn refresh_rate(m: HMONITOR) -> Option<u32> {
     }
 }
 
-/// Give the turns back in small steps for as long as something moves.
 fn glide(s: &Shared) {
     unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
@@ -319,7 +308,6 @@ fn send(up: i32, side: i32) {
     }
 }
 
-/// Waits for the screen, always for the same moment between two pictures.
 #[derive(Default)]
 struct Pace {
     timer: Option<Owned>,

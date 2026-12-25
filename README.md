@@ -1,5 +1,178 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth</h1>
+
+**This is a modified version of [Smooth by fursonek](https://github.com/fursonek/smooth), a taskbar for Windows 11.** The
+original text follows [further down](#the-original-smooth).
+
+## What this fork adds
+
+| Addition | Where to find it |
+|---|---|
+| [Liquid Glass look](#liquid-glass-look) | *Settings → Appearance → Background → Liquid*. Off by default |
+| [Tabs that blend](#tabs-that-blend) | home panel |
+| [Lists that close up](#lists-that-close-up) | home panel |
+| [Badges on app icons](#badges-on-app-icons) | apps on the bar |
+| [Date styles](#date-styles) | *Settings → General → Date* |
+| [Smooth scrolling](#smooth-scrolling) | *Settings → Scrolling*. Off by default |
+| [Player with volume](#player-with-volume) | home panel |
+| [Clear button](#clear-button) | home panel, beside the tabs |
+| [Calendar travel](#calendar-travel) | home panel, a click on the month |
+| [Reminders and alarms](#reminders-and-alarms) | bell in the calendar, *Settings → Notifications* |
+| [Shut down timer](#shut-down-timer) | power menu, search, or an island you switch on under *Settings → Bar* |
+| [Smaller changes](#smaller-changes) | always on |
+
+It also has the fixes that the original received after version 0.4.1.
+
+There is no ready made download of this fork yet. See [how to build it](#building-this-fork).
+
+The pictures below are drawn by the program itself with made up data.
+
+### Liquid Glass look
+
+A look modelled on Apple's dark and light interface. The glass is live: it shows the app windows behind it, blurred, and
+bends them at its edge. Light falls only on two opposite corners. It is off by default.
+
+![The same panel in dark and in light glass, two app windows shine through it](docs/images/fork-glass.webp)
+
+The panels are captured from the running program and laid over the two made up windows that were behind them.
+
+![Home panel with the Liquid look, dark on the left and light on the right](docs/images/fork-look.webp)
+
+This one is drawn without windows behind it.
+
+The glass keeps up with a 165 Hz screen, where one frame lasts 6.06 ms. Opening and closing the home panel, measured on one
+computer with a Radeon RX 9070 XT:
+
+| | Original, wallpaper glass | Liquid |
+|---|---|---|
+| Late frames | 0 % | 0 to 2 % |
+| Slowest frame | 7.5 ms | 12.8 ms |
+| Windows graphics process, share of one processor core | 17 to 21 % | 22 to 63 % |
+
+### Tabs that blend
+
+Stash, To do and Notifications blend into each other in place. The panel is not built again. The same happens when you
+open the month. It takes about 250 ms.
+
+![Animation: the list changes from Stash to To do to Notifications](docs/images/fork-tabs.webp)
+
+The animation is put together from still pictures. It is not a recording.
+
+### Lists that close up
+
+A notification you dismiss slides out and fades, and the ones below move up. The button that clears the list sends them out
+one after another. The same happens in Stash and To do. It follows the speed you choose under *Settings → Appearance*.
+
+![Animation: one notification is dismissed, then all of them are cleared](docs/images/fork-dismiss.webp)
+
+This one is recorded from the running program in slow motion, with made up notifications, and plays at normal speed.
+
+### Badges on app icons
+
+Some apps, such as Discord, put a red circle on their taskbar icon. Smooth now shows it on the icon in the bar. This needs
+*Replace the taskbar*, which is on by default. It does not work with `--try`.
+
+![Apps on the bar, one icon has a red badge](docs/images/fork-badge.webp)
+
+### Date styles
+
+Choose between the weekday (`Fri 25`), day first (`25/12/26`) and month first (`12/25/26`). The weekday is the default.
+
+![The three date styles on the bar](docs/images/fork-dates.webp)
+
+### Smooth scrolling
+
+Pages glide when you turn the mouse wheel. It is off by default. When you switch it on, it works in Chrome, Edge, Brave
+and Firefox. You can add other programs, or choose *All except these* to have it everywhere but in the programs you list.
+
+You can set the speed, the glide, the boost for quick turns and the soft start, for all programs or for one alone.
+
+![The Scrolling page in the settings](docs/images/fork-scroll.webp)
+
+Without it, one notch of the wheel is one jump of 120 units. With it, a notch becomes many small steps, one for each frame
+of the screen. At 165 Hz that is a step every 6.06 ms.
+
+![Chart: one notch of the wheel over time, with and without smooth scrolling](docs/images/fork-scroll-steps.webp)
+
+The curve is calculated from the formula in [`scroll.rs`](crates/core/src/scroll.rs) with the usual settings. It is not a
+measurement. A notch also goes a little further than without it. The *Speed* slider changes that. While nothing scrolls,
+it was measured at 0.000 % of one processor core.
+
+- Chrome, Edge and Brave have smooth scrolling of their own. Switch it off at `chrome://flags`, or pages glide twice.
+- Programs that run as administrator keep the normal wheel.
+- It does not run with `--try`, or while a game is in full screen and *Step aside for games* is on.
+
+### Player with volume
+
+A volume slider and a mute button sit beside the skip buttons. They change only the app that plays. If Windows lists no
+volume for that app, they change the volume of the computer.
+
+The card takes up to three colours from the album cover. You can switch this off with *Settings → Appearance → Colour from
+the album cover*.
+
+![The player with two made up album covers, each gives the card other colours](docs/images/fork-player.webp)
+
+### Clear button
+
+The button to clear a list is always in view, beside the tabs.
+
+- **Stash:** clears everything except pinned items.
+- **To do:** clears only what is done.
+- **Notifications:** clears all.
+
+![The clear button beside the tabs, for Stash and for To do](docs/images/fork-clear.webp)
+
+### Calendar travel
+
+Click the month title to pick a month. Click the year to pick a year. The arrows go further.
+
+![Choosing a month on the left and a year on the right](docs/images/fork-calendar.webp)
+
+### Reminders and alarms
+
+**Reminders** come 10 minutes before an event with a time. Change this under *Settings → Notifications*, or switch it off.
+Each entry you add yourself has a bell to give it a reminder of its own.
+
+**Alarms** open with the bell above the calendar. Type `7:30 weekdays gym` to add one. When it rings, the pill has buttons
+to snooze it for 10 minutes and to stop it. There is also an island for the bar.
+
+Alarms and reminders work only while Smooth runs. They do not wake the computer.
+
+![Alarms, the reminder of an entry, and an alarm that rings in the pill](docs/images/fork-alarms.webp)
+
+### Shut down timer
+
+Shut down, restart or sleep after a while or at a time. Type `1h 30m` or `23:30`. One minute before, the pill warns you and
+has a button to cancel.
+
+Open it from the power menu with *Shut down later…*, type `shut down 30` in the search, or put its island on the bar.
+
+![The shut down timer and the warning in the pill](docs/images/fork-shutdown.webp)
+
+### Smaller changes
+
+- A new logo.
+- The live pictures of an app's windows move, fade and close together with their card.
+- The language is chosen from a drop down list.
+- Empty lists say so in one line.
+- The box with the limits of coding assistants fits all accounts without scrolling, and the bar shows them as one circle.
+
+![The new logo](docs/images/fork-logo.svg)
+
+### Building this fork
+
+1. Get [Rust](https://rustup.rs), version 1.90 or newer, and the Visual Studio C++ build tools.
+2. Download the source of [this fork](https://github.com/basarersek/smooth).
+3. Run `cargo build --release` in its folder.
+4. The program is `target\release\smooth.exe`. Start it with `--try` first. That puts it beside the Windows taskbar.
+
+Updates inside the app come from the [releases of this fork](https://github.com/basarersek/smooth/releases), not from the
+original.
+
+## The original Smooth
+
+The text from here on is by the original project. Where it differs from the part above, the part above is right for this fork.
+
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
@@ -88,7 +261,9 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+This download is the original program, without the additions of this fork. For the fork, see [how to build it](#building-this-fork).
+
+Download `smooth.exe` from the [latest release of the original](https://github.com/fursonek/smooth/releases/latest). It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -132,7 +307,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/basarersek/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
@@ -183,6 +358,10 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 The film and the banner above are code too: see [`film`](film).
 
 ## Licence
+
+Smooth is made by [fursonek](https://github.com/fursonek/smooth) and the people who helped there. This fork changes it and keeps the same
+licence. The changes are listed under [Fork](CHANGELOG.md#fork) in the list of changes. Please report problems with this fork
+[here](https://github.com/basarersek/smooth), not to the original project.
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
 MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.

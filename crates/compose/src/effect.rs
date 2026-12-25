@@ -45,7 +45,7 @@ impl Effect {
 
 impl IGraphicsEffect_Impl for Effect_Impl {
     fn Name(&self) -> Result<HSTRING> {
-        Ok(HSTRING::from(NAME))
+        Ok(if self.id == CLSID_D2D1CrossFade { NAME.into() } else { HSTRING::new() })
     }
     fn SetName(&self, _: &HSTRING) -> Result<()> {
         Ok(())
@@ -84,5 +84,22 @@ impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
     }
     fn GetSourceCount(&self) -> Result<u32> {
         Ok(self.sources.len() as u32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::UI::Composition::CompositionEffectSourceParameter;
+    #[test]
+    fn a_chain_has_no_name_twice() {
+        let source = || CompositionEffectSourceParameter::Create(h!("s")).unwrap().cast::<IGraphicsEffectSource>().unwrap();
+        let soft = Effect::blur(source(), 2.0);
+        let rich = Effect::saturation(soft.cast().unwrap(), 1.5);
+        let toned = Effect::tone(rich.cast().unwrap(), (1.0, 1.0, 0.0));
+        for e in [&soft, &rich, &toned] {
+            assert!(e.Name().unwrap().is_empty());
+        }
+        assert_eq!(Effect::mix(source(), source()).Name().unwrap(), NAME);
     }
 }

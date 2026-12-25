@@ -46,10 +46,7 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(DateStyle { Weekday, DayMonth, MonthDay });
-choice!(
-    /// Which programs the wheel glides in.
-    Reach { Listed, Others }
-);
+choice!(Reach { Listed, Others });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
@@ -270,7 +267,6 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
-/// How the wheel feels.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feel {
@@ -289,7 +285,6 @@ pub struct Feel {
 pub struct Scroll {
     pub on: bool,
     pub reach: Reach,
-    /// Names of programs, or their full paths.
     pub apps: Vec<String>,
     pub except: Vec<String>,
     pub boost_window_ms: f64,
@@ -298,7 +293,6 @@ pub struct Scroll {
     pub stop_speed: f64,
     pub at_once: f64,
     pub feel: Feel,
-    /// By program, for those that feel different.
     pub own: BTreeMap<String, Feel>,
 }
 

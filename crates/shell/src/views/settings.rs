@@ -137,6 +137,17 @@ impl List<'_, '_, '_> {
         // Whoever cannot see the row hears which one it is.
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
+    fn drop(&mut self, title: &str, label: &str, menu: Menu) {
+        let w = self.ui.p.measure(label, 12.5, 600) + 52.0;
+        let Some(q) = self.row(title, "", w) else { return };
+        let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
+        let c = self.ui.c;
+        self.ui.p.fill(r, 14.0, c.track);
+        let mut a = r.inset(14.0, 0.0);
+        self.ui.p.icon(g::DOWN, a.cut_right(12.0), 10.0, c.dim);
+        self.ui.text(label, a, 12.5, 600, c.text);
+        self.ui.spot(r, label, 14.0, Act::Open(What::Menu(menu))).detail = title.into();
+    }
     fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
         let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
         if let Some(q) = self.row(title, sub, w) {
@@ -193,7 +204,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl));
+            l.drop(tr("Language"), super::menu::language(cfg.general.language), Menu::Language);
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -307,9 +318,9 @@ fn rows(l: &mut List, p: Page) {
                 l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));
             }
             if st.notes_denied {
-                l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
+                l.button(tr("Windows is not sharing notifications"), "", tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
-            l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            l.button(tr("Windows shows its own banners too"), "", tr("Open settings"), Act::Url("ms-settings:notifications".into()));
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
@@ -485,7 +496,6 @@ fn accent(l: &mut List) {
 
 const MOST_OPEN: usize = 8;
 
-/// Programs with a window: what they are called for the wheel, and for people.
 fn open_programs(st: &State) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = vec![];
     for w in &st.wins {
@@ -505,8 +515,7 @@ fn scrolling(l: &mut List) {
     let open = open_programs(st);
     let name = |app: &str| open.iter().find(|o| is(&o.0, app) || is(app, &o.0)).map_or_else(|| smooth_platform::util::file_stem(app), |o| o.1.clone());
 
-    l.section(tr("Smooth scrolling"));
-    l.toggle(tr("Scroll smoothly"), tr("Pages glide on after a turn of the wheel"), c.on, |c| c.scroll.on ^= true);
+    l.toggle(tr("Scroll smoothly"), "", c.on, |c| c.scroll.on ^= true);
     l.note(if st.wheel_taken { tr("Waiting for the separate SmoothScroll to close.") } else { tr("The separate SmoothScroll closes while this is on, so that only one of them turns the wheel.") });
 
     l.section(tr("Where"));
@@ -559,7 +568,6 @@ fn scrolling(l: &mut List) {
     ));
 }
 
-/// Choose the app whose wheel is set up: all of them, or one after the other.
 fn whose(l: &mut List, app: Option<&str>, own: bool, open: &[(String, String)], name: &dyn Fn(&str) -> String) {
     let c = &l.ui.st.cfg.scroll;
     let sub = match app {

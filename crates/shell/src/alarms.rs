@@ -31,6 +31,12 @@ impl App {
     fn silent(&self) -> bool {
         self.run.hands_off || self.run.trial
     }
+    fn uncover(&mut self) {
+        if matches!(self.panel(), Some(What::Start | What::Clips | What::Code | What::Update)) {
+            self.close(true);
+        }
+        self.show_urgent();
+    }
     fn show_urgent(&self) {
         if self.game {
             let gone = !self.st.urgent();
@@ -98,8 +104,8 @@ impl App {
         if !self.silent() {
             sound::ring();
         }
-        self.show_urgent();
-        self.dirty |= topic::TIMER | topic::PILL;
+        self.uncover();
+        self.dirty |= topic::TIMER | topic::PILL | topic::TURN;
     }
     pub fn ring_stop(&mut self) -> Option<Ring> {
         let was = self.st.ring.take();
@@ -191,7 +197,8 @@ impl App {
                 sound::remind();
             }
             crate::uia::announce(self, session_name(act));
-            self.show_urgent();
+            self.uncover();
+            self.dirty |= topic::TURN;
         }
         self.dirty |= topic::TIMER | topic::PILL;
     }

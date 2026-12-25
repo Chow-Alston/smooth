@@ -1,14 +1,13 @@
 use crate::effect::Effect;
 use crate::gfx::Gfx;
 use crate::glass::ui_color;
-use crate::thumbs::{shared, whole};
+use crate::thumbs::Live;
 use smooth_shapes::color::{tone, Color, VIVID};
 use smooth_shapes::Rect;
 use std::rc::Rc;
 use windows::core::*;
 use windows::Graphics::Effects::IGraphicsEffectSource;
-use windows::Win32::Foundation::{E_NOINTERFACE, HWND};
-use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Foundation::HWND;
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
 
@@ -19,8 +18,7 @@ const SOFTEN: f32 = 2.5;
 struct View {
     source: isize,
     at: Rect,
-    id: isize,
-    visual: Visual,
+    live: Live,
 }
 
 #[derive(Clone)]
@@ -33,7 +31,7 @@ pub struct Scene {
 
 pub struct Patch {
     pub surface: CompositionVisualSurface,
-    pub origin: [String; 2],
+    pub along: [[String; 2]; 2],
 }
 
 impl Scene {
@@ -41,7 +39,8 @@ impl Scene {
         let origin = [("px", "w", "ax"), ("py", "h", "ay")].map(|(at, side, rest)| format!("(Floor((g.{at} - g.{side} * g.{rest}) / {SHRINK}) - {MARGIN})"));
         let [x, y] = &origin;
         let place = shape(&HSTRING::from(format!("Vector2({x}, {y})")))?;
-        let size = shape(&HSTRING::from(format!("Vector2(Ceil(g.w / {SHRINK}) + {0}, Ceil(g.h / {SHRINK}) + {0})", MARGIN * 2.0 + 1.0)))?;
+        let [w, h] = ["w", "h"].map(|side| format!("(Ceil(g.{side} / {SHRINK}) + {})", MARGIN * 2.0 + 1.0));
+        let size = shape(&HSTRING::from(format!("Vector2({w}, {h})")))?;
 
         let live = c.CreateVisualSurface()?;
         live.SetSourceVisual(&self.windows)?;
@@ -65,7 +64,8 @@ impl Scene {
         let surface = c.CreateVisualSurface()?;
         surface.SetSourceVisual(&all)?;
         surface.StartAnimation(h!("SourceSize"), &size)?;
-        Ok(Patch { surface, origin })
+        let [x, y] = origin;
+        Ok(Patch { surface, along: [[x, w], [y, h]] })
     }
 }
 
@@ -120,11 +120,7 @@ impl Desktop {
             };
             self.views.extend(view);
         }
-        let gone = !old.is_empty();
-        for v in old {
-            v.close();
-        }
-        if gone || self.views.iter().map(|v| v.source).ne(order) {
+        if !old.is_empty() || self.views.iter().map(|v| v.source).ne(order) {
             let _ = self.stack();
         }
         true
@@ -133,26 +129,13 @@ impl Desktop {
     fn stack(&self) -> Result<()> {
         let kids = self.windows.Children()?;
         kids.RemoveAll()?;
-        self.views.iter().try_for_each(|v| kids.InsertAtTop(&v.visual))
+        self.views.iter().try_for_each(|v| kids.InsertAtTop(&v.live.visual))
     }
 
     fn open(&self, source: isize, at: Rect) -> Result<View> {
-        let (Some(make), Some(device)) = (shared(), self.gfx.device()) else { return Err(E_NOINTERFACE.into()) };
-        let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
-        unsafe {
-            make(self.win, HWND(source as _), 2, &whole(at.w as i32, at.h as i32), device.as_raw(), &mut v, &mut id).ok()?;
-            if v.is_null() {
-                return Err(E_NOINTERFACE.into());
-            }
-            let placed = IUnknown::from_raw(v).cast::<Visual>().and_then(|visual| {
-                visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })?;
-                Ok(View { source, at, id, visual })
-            });
-            if placed.is_err() {
-                let _ = DwmUnregisterThumbnail(id);
-            }
-            placed
-        }
+        let live = Live::new(&self.gfx, self.win, source, at.w as i32, at.h as i32)?;
+        live.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })?;
+        Ok(View { source, at, live })
     }
 }
 
@@ -160,22 +143,14 @@ impl View {
     fn go(&mut self, at: Rect) -> Result<()> {
         let was = std::mem::replace(&mut self.at, at);
         if (was.w, was.h) != (at.w, at.h) {
-            unsafe { DwmUpdateThumbnailProperties(self.id, &whole(at.w as i32, at.h as i32))? };
+            self.live.resize(at.w as i32, at.h as i32)?;
         }
-        self.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })
-    }
-    fn close(self) {
-        unsafe {
-            let _ = DwmUnregisterThumbnail(self.id);
-        }
+        self.live.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })
     }
 }
 
 impl Drop for Desktop {
     fn drop(&mut self) {
         let _ = self.windows.Children().and_then(|k| k.RemoveAll());
-        for v in std::mem::take(&mut self.views) {
-            v.close();
-        }
     }
 }

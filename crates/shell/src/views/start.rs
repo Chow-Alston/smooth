@@ -152,7 +152,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
     let mut side = a.cut_right(a.w * 0.4);
     a.cut_right(14.0);
     if st.results.is_empty() {
-        ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
+        ui.empty(a, g::SEARCH, tr("Nothing found"));
         return;
     }
     for (i, h) in st.results.iter().take(ROWS).enumerate() {
