@@ -35,6 +35,22 @@ fn stirs(drawn: u64, pictures: u64) -> bool {
     drawn > OWN * pictures.max(1)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Coat {
+    dark: Option<bool>,
+    device: u64,
+}
+
+struct Wall {
+    layer: Layer,
+    from: Rc<Bitmap>,
+    coat: Coat,
+}
+
+fn dry<T>(have: (&Rc<T>, Coat), want: (&Rc<T>, Coat)) -> bool {
+    Rc::ptr_eq(have.0, want.0) && have.1 == want.1
+}
+
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -149,7 +165,7 @@ pub struct Overlay {
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
-    wall: Option<Layer>,
+    wall: Option<Wall>,
     desktop: Option<Desktop>,
     behind_at: Option<Instant>,
     frame: u64,
@@ -271,32 +287,26 @@ impl Overlay {
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
         let liquid = !solid && st.cfg.look.glass == smooth_core::config::Glass::Liquid;
-        let settled = wall.filter(|_| liquid).map(|b| {
-            let mut px = b.bgra.clone();
-            smooth_core::color::settle(&mut px, st.pal.dark);
-            Bitmap::new(b.w, b.h, px)
-        });
-        let wall = settled.as_ref().or(wall);
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
-            Some(b) => {
-                let l = self.gfx.layer()?;
-                l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
-                l.stretch()?;
-                let brush = l.brush().cast()?;
-                self.wall = Some(l);
-                Backdrop::Wallpaper(brush)
-            }
+            Some(b) => Backdrop::Wallpaper(self.paper(b, liquid.then_some(st.pal.dark))?),
             None => Backdrop::Live,
         };
-        self.desktop = None;
+        let kept = self.desktop.take().filter(|d| liquid && d.lasts());
         let backdrop = if liquid {
             let wall = if let Backdrop::Wallpaper(b) = &backdrop { Some(b) } else { None };
             let size = (self.m.w as f32, self.m.h as f32);
-            let desktop = Desktop::new(&self.gfx, self.show, size, wall, st.pal.solid, st.pal.dark)?;
+            let (plain, dark) = (st.pal.solid, st.pal.dark);
+            let desktop = match kept {
+                Some(mut d) => d.dress(wall, plain, dark).map(|_| d)?,
+                None => {
+                    self.stirred = Instant::now();
+                    self.behind_at = Some(self.stirred);
+                    Desktop::new(&self.gfx, self.show, size, wall, plain, dark)?
+                }
+            };
             let scene = desktop.scene();
             self.desktop = Some(desktop);
-            self.stir();
             Backdrop::Desktop(scene)
         } else {
             backdrop
@@ -315,6 +325,24 @@ impl Overlay {
         self.style.fade = Duration::ZERO;
         self.target = None;
         Ok(())
+    }
+
+    fn paper(&mut self, b: &Rc<Bitmap>, dark: Option<bool>) -> Result<CompositionBrush> {
+        let coat = Coat { dark, device: self.gfx.generation() };
+        if let Some(w) = self.wall.as_ref().filter(|w| dry((&w.from, w.coat), (b, coat))) {
+            return w.layer.brush().cast();
+        }
+        let settled = dark.map(|dark| {
+            let mut px = b.bgra.clone();
+            smooth_core::color::settle(&mut px, dark);
+            Bitmap::new(b.w, b.h, px)
+        });
+        let layer = self.gfx.layer()?;
+        layer.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(settled.as_ref().unwrap_or(b), p.area(), 0.0, 1.0))?;
+        layer.stretch()?;
+        let brush = layer.brush().cast()?;
+        self.wall = Some(Wall { layer, from: b.clone(), coat });
+        Ok(brush)
     }
 
     pub fn stir(&mut self) {
@@ -344,10 +372,11 @@ impl Overlay {
         let taken = pictures();
         let stirs = stirs(frame.saturating_sub(self.frame), taken.saturating_sub(self.taken));
         if gone {
-            desktop.show(&[]);
+            desktop.rest();
             self.behind_at = None;
             return;
         }
+        desktop.wait(now);
         if stirs || now < self.stirred + CALM || desktop.blank() {
             let screen = rect(self.m.x as f32, self.m.y as f32, self.m.w as f32, self.m.h as f32);
             if desktop.show(&wins::beneath(self.show, screen)) {
@@ -360,7 +389,7 @@ impl Overlay {
             false if moving => Some(RARELY),
             false => stirs.then_some(LIVELY),
         };
-        let Some(need) = need else {
+        let Some(need) = need.or_else(|| desktop.place()) else {
             self.behind_at = Some(now + GLANCE);
             return;
         };
@@ -786,6 +815,7 @@ impl Overlay {
     fn wake(&mut self) {
         self.hide_at = None;
         self.stir();
+        self.behind_at = self.desktop.is_some().then(Instant::now);
         win::visible(self.show, true);
         win::raise(self.show);
         win::raise(self.input);
@@ -952,6 +982,16 @@ impl Drop for Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_wallpaper_is_painted_again_only_for_a_reason() {
+        let (one, two) = (Rc::new(1), Rc::new(1));
+        let coat = Coat { dark: Some(true), device: 1 };
+        assert!(dry((&one, coat), (&one.clone(), coat)));
+        assert!(!dry((&one, coat), (&two, coat)));
+        for other in [Coat { dark: Some(false), ..coat }, Coat { dark: None, ..coat }, Coat { device: 2, ..coat }] {
+            assert!(!dry((&one, coat), (&one, other)));
+        }
+    }
     #[test]
     fn pictures_of_other_screens_are_no_movement() {
         assert!(!stirs(3, 1) && stirs(4, 1));

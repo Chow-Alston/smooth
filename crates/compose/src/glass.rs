@@ -275,7 +275,9 @@ impl Glass {
         let old = self.bent.take();
         self.unit.set(s.liquid.unwrap_or(0.0));
         self.limber.set(s.amount.flex);
-        self.backdrop.SetIsVisible(!matches!(s.backdrop, Backdrop::Desktop(_)))?;
+        if !matches!(s.backdrop, Backdrop::Desktop(_)) {
+            self.backdrop.SetIsVisible(true)?;
+        }
         match &s.backdrop {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
@@ -296,6 +298,7 @@ impl Glass {
                 let bent = Refraction::new(c, &self.props, patch, unit, s.amount)?;
                 let stack = self.backdrop.Parent()?.Children()?;
                 stack.InsertAbove(&bent.visual, &self.backdrop)?;
+                d.veil(&bent.visual, &self.backdrop)?;
                 self.bent.replace(Some(bent));
             }
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
@@ -325,7 +328,7 @@ impl Glass {
             self.backdrop.StopAnimation(h!("Size"))?;
             self.backdrop.SetOffset(Vector3::default())?;
             self.backdrop.SetSize(self.rim.Size()?)?;
-        } else {
+        } else if !matches!(s.backdrop, Backdrop::Desktop(_)) {
             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
         }

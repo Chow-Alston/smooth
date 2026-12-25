@@ -7,6 +7,7 @@ use smooth_shapes::{rect, Rect};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Graphics::Effects::IGraphicsEffectSource;
 use windows::Graphics::SizeInt32;
@@ -23,6 +24,7 @@ const DETAIL: f32 = 0.5;
 const TILE: f32 = 64.0;
 const MARGIN: f32 = 24.0;
 const SWING: f32 = 0.15;
+const PATIENCE: Duration = Duration::from_millis(400);
 
 static PICTURES: AtomicU64 = AtomicU64::new(0);
 
@@ -51,6 +53,9 @@ fn next(last: Option<Rect>, need: Rect, moving: bool) -> Rect {
         Some(l) if moving || !within(need, l) => around(l, need),
         _ => need,
     }
+}
+fn tired(since: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(since) >= PATIENCE
 }
 fn pixels(area: Rect) -> SizeInt32 {
     let side = |all: f32| ((all * DETAIL) as i32).max(1);
@@ -84,6 +89,8 @@ struct Sight {
     nothing: ICompositionSurface,
     picture: Option<Picture>,
     brushes: Vec<(CompositionSurfaceBrush, f32)>,
+    waits: bool,
+    veiled: Vec<(ContainerVisual, SpriteVisual)>,
 }
 
 impl Sight {
@@ -95,7 +102,12 @@ impl Sight {
     }
     fn change(&mut self, picture: Option<Picture>) -> Result<()> {
         self.picture = picture;
-        self.brushes.iter().try_for_each(|b| self.put(b))
+        let done = self.brushes.iter().try_for_each(|b| self.put(b));
+        self.unveil().and(done)
+    }
+    fn unveil(&mut self) -> Result<()> {
+        self.waits = false;
+        self.veiled.drain(..).try_for_each(|(glass, before)| glass.SetIsVisible(true).and_then(|_| before.SetIsVisible(false)))
     }
 }
 
@@ -163,7 +175,23 @@ fn look(c: &Compositor, parts: &[Part], plain: Option<Color>, dark: bool) -> Res
     c.CreateEffectFactory(&Effect::over(ground, windows.cast()?))
 }
 
+fn floor(wall: Option<&CompositionBrush>, small: Vector2) -> Result<Option<Ground>> {
+    let Some(w) = wall.and_then(|w| w.cast::<CompositionSurfaceBrush>().ok()) else { return Ok(None) };
+    let surface = w.Surface()?;
+    let own = surface.cast::<CompositionDrawingSurface>()?.Size()?;
+    Ok(Some(Ground { surface, scale: Vector2 { X: small.X / own.Width, Y: small.Y / own.Height } }))
+}
+
 impl Scene {
+    pub(crate) fn veil(&self, glass: &ContainerVisual, before: &SpriteVisual) -> Result<()> {
+        let mut sight = self.sight.borrow_mut();
+        if !sight.waits {
+            return before.SetIsVisible(false);
+        }
+        glass.SetIsVisible(false)?;
+        sight.veiled.push((glass.clone(), before.clone()));
+        Ok(())
+    }
     pub fn patch(&self, c: &Compositor, reach: f32, fringe: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
         let margin = (reach / SHRINK).ceil() + 1.0;
         let sides = [("px", "w", "ax", self.size.X), ("py", "h", "ay", self.size.Y)];
@@ -209,6 +237,7 @@ struct Flat {
     stage: ContainerVisual,
     next: Option<(IAsyncOperation<ICompositionSurface>, Rect)>,
     last: Option<Rect>,
+    old: bool,
 }
 
 pub struct Desktop {
@@ -217,6 +246,9 @@ pub struct Desktop {
     windows: ContainerVisual,
     flat: Option<Flat>,
     scene: Scene,
+    worn: (Option<Color>, bool),
+    device: u64,
+    since: Option<Instant>,
     views: Vec<View>,
 }
 
@@ -235,17 +267,10 @@ impl Desktop {
         let windows = c.CreateContainerVisual()?;
         windows.SetSize(Vector2 { X: size.0, Y: size.1 })?;
         windows.SetScale(Vector3 { X: DETAIL, Y: DETAIL, Z: 1.0 })?;
-        let flat = Flat { stage: c.CreateContainerVisual()?, next: None, last: None };
+        let flat = Flat { stage: c.CreateContainerVisual()?, next: None, last: None, old: false };
         flat.stage.Children()?.InsertAtTop(&windows)?;
 
-        let ground = match wall.and_then(|w| w.cast::<CompositionSurfaceBrush>().ok()) {
-            Some(w) => {
-                let surface = w.Surface()?;
-                let own = surface.cast::<CompositionDrawingSurface>()?.Size()?;
-                Some(Ground { surface, scale: Vector2 { X: small.X / own.Width, Y: small.Y / own.Height } })
-            }
-            None => None,
-        };
+        let ground = floor(wall, small)?;
         let bare = ground.is_none().then_some(plain);
         let (clear, split) = (look(c, &CLEAR, bare, dark)?, look(c, &SPLIT, bare, dark)?);
         Ok(Desktop {
@@ -253,7 +278,10 @@ impl Desktop {
             win: HWND(win as _),
             windows,
             flat: Some(flat),
-            scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![] })), ground, size: small, clear, split },
+            scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![], waits: true, veiled: vec![] })), ground, size: small, clear, split },
+            worn: (bare, dark),
+            device: gfx.generation(),
+            since: None,
             views: vec![],
         })
     }
@@ -261,12 +289,47 @@ impl Desktop {
     pub fn scene(&self) -> Scene {
         self.scene.clone()
     }
+    pub fn lasts(&self) -> bool {
+        self.device == self.gfx.generation()
+    }
+    pub fn dress(&mut self, wall: Option<&CompositionBrush>, plain: Color, dark: bool) -> Result<()> {
+        let ground = floor(wall, self.scene.size)?;
+        let worn = (ground.is_none().then_some(plain), dark);
+        if worn != self.worn {
+            let c = &self.gfx.compositor;
+            (self.scene.clear, self.scene.split) = (look(c, &CLEAR, worn.0, dark)?, look(c, &SPLIT, worn.0, dark)?);
+            self.worn = worn;
+        }
+        self.scene.ground = ground;
+        Ok(())
+    }
+    pub fn rest(&mut self) {
+        self.since = None;
+        if self.views.is_empty() {
+            return;
+        }
+        self.views.clear();
+        let _ = self.stack();
+        if let Some(f) = &mut self.flat {
+            (f.next, f.old) = (None, true);
+        }
+    }
+    pub fn place(&self) -> Option<Rect> {
+        self.flat.as_ref().filter(|f| f.old).and_then(|f| f.last)
+    }
+    pub fn wait(&mut self, now: Instant) {
+        let since = *self.since.get_or_insert(now);
+        let mut sight = self.scene.sight.borrow_mut();
+        if sight.waits && tired(since, now) {
+            let _ = sight.unveil();
+        }
+    }
 
     pub fn blank(&self) -> bool {
         !self.views.is_empty() && self.scene.sight.borrow().picture.is_none() && self.flat.as_ref().is_some_and(|f| f.next.is_none())
     }
     pub fn covers(&self, need: Rect) -> bool {
-        self.views.is_empty() || self.flat.as_ref().is_none_or(|f| f.last.is_some_and(|l| within(need, l)))
+        self.views.is_empty() || self.flat.as_ref().is_none_or(|f| !f.old && f.last.is_some_and(|l| within(need, l)))
     }
     pub fn look(&mut self, again: bool, need: Rect, moving: bool) -> bool {
         let again = again && !self.views.is_empty();
@@ -291,6 +354,10 @@ impl Desktop {
     }
 
     pub fn show(&mut self, list: &[(isize, Rect)]) -> bool {
+        if list.is_empty() && self.views.is_empty() {
+            self.bare();
+            return false;
+        }
         if self.views.len() == list.len() && self.views.iter().zip(list).all(|(v, l)| v.source == l.0 && v.at == l.1) {
             return false;
         }
@@ -307,14 +374,22 @@ impl Desktop {
             };
             self.views.extend(view);
         }
-        if let Some(f) = self.flat.as_mut().filter(|_| self.views.is_empty()) {
-            (f.next, f.last) = (None, None);
-            let _ = self.scene.sight.borrow_mut().change(None);
+        if self.views.is_empty() {
+            self.bare();
         }
         if !old.is_empty() || self.views.iter().map(|v| v.source).ne(order) {
             let _ = self.stack();
         }
         true
+    }
+
+    fn bare(&mut self) {
+        let Some(f) = &mut self.flat else { return };
+        (f.next, f.last) = (None, None);
+        let mut sight = self.scene.sight.borrow_mut();
+        if sight.waits || sight.picture.is_some() {
+            let _ = sight.change(None);
+        }
     }
 
     fn stack(&self) -> Result<()> {
@@ -345,7 +420,7 @@ impl Flat {
             self.stage.SetSize(Vector2 { X: size.Width as f32, Y: size.Height as f32 })?;
             windows.SetOffset(Vector3 { X: -area.x * DETAIL, Y: -area.y * DETAIL, Z: 0.0 })?;
             self.next = Some((gfx.capture(&self.stage, size)?, area));
-            self.last = Some(area);
+            (self.last, self.old) = (Some(area), false);
             PICTURES.fetch_add(1, Ordering::Relaxed);
         }
         Ok(area.is_some())
@@ -491,5 +566,203 @@ mod tests {
         assert!(SPLIT.iter().all(|p| p.scale(0.0) == 1.0));
         assert_eq!(SPLIT.each_ref().map(|p| p.scale(1.0)), [1.0 + SPREAD, 1.0 - SPREAD]);
         assert_eq!(CLEAR[0].scale(2.0), 1.0);
+    }
+
+    const SIZE: (f32, f32) = (1280.0, 720.0);
+    const RED: usize = 2;
+    const GREEN: usize = 1;
+    const BLUE: usize = 0;
+
+    fn stage() -> (windows::System::DispatcherQueueController, Rc<Gfx>) {
+        use windows::Win32::System::WinRT::*;
+        let _ = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) };
+        let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        (unsafe { CreateDispatcherQueueController(options) }.unwrap(), Gfx::new().unwrap())
+    }
+    fn sheet(gfx: &Gfx, color: u32) -> SpriteVisual {
+        let v = gfx.compositor.CreateSpriteVisual().unwrap();
+        v.SetBrush(&gfx.compositor.CreateColorBrushWithColor(crate::glass::ui_color(rgb(color))).unwrap()).unwrap();
+        v.SetSize(Vector2 { X: SIZE.0, Y: SIZE.1 }).unwrap();
+        v
+    }
+    fn wall(gfx: &Rc<Gfx>, color: u32) -> (crate::Layer, CompositionBrush) {
+        let l = gfx.layer().unwrap();
+        l.paint(64.0, 36.0, 1.0, |p| p.fill(p.area(), 0.0, rgb(color))).unwrap();
+        let b = l.brush().cast().unwrap();
+        (l, b)
+    }
+    fn picture(d: &mut Desktop) {
+        let flat = d.flat.as_mut().unwrap();
+        flat.look(&d.gfx, &d.windows, &d.scene.sight, Some(rect(0.0, 0.0, SIZE.0, SIZE.1))).unwrap();
+        until(&flat.next.as_ref().unwrap().0);
+        flat.look(&d.gfx, &d.windows, &d.scene.sight, None).unwrap();
+    }
+    fn pixel(gfx: &Gfx, v: &Visual, x: usize, y: usize) -> [u8; 4] {
+        let stage = gfx.compositor.CreateContainerVisual().unwrap();
+        stage.SetSize(Vector2 { X: 400.0, Y: 300.0 }).unwrap();
+        stage.Children().unwrap().InsertAtTop(v).unwrap();
+        let shot = until(&gfx.capture(&stage, SizeInt32 { Width: 400, Height: 300 }).unwrap());
+        stage.Children().unwrap().RemoveAll().unwrap();
+        let px = gfx.read(&shot, 400, 300).unwrap();
+        px[(y * 400 + x) * 4..][..4].try_into().unwrap()
+    }
+    fn is(px: [u8; 4], color: usize) -> bool {
+        (0..3).all(|i| i == color || px[color] > px[i].saturating_add(60))
+    }
+
+    #[test]
+    fn waiting_has_an_end() {
+        let since = Instant::now();
+        assert!(!tired(since, since) && !tired(since, since + PATIENCE / 2) && tired(since, since + PATIENCE));
+        assert!(!tired(since + PATIENCE, since));
+    }
+    #[test]
+    fn the_windows_stay_in_the_glass_while_its_style_changes() {
+        let (_queue, gfx) = stage();
+        let c = &gfx.compositor;
+        let (_a, blue) = wall(&gfx, 0x0000ff);
+        let (_b, green) = wall(&gfx, 0x00ff00);
+        let mut d = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0x0000ff), true).unwrap();
+        d.windows.Children().unwrap().InsertAtTop(&sheet(&gfx, 0xff0000)).unwrap();
+        let shape = c.CreatePropertySet().unwrap();
+        for (name, v) in [(h!("px"), 300.0), (h!("py"), 200.0), (h!("w"), 240.0), (h!("h"), 120.0), (h!("ax"), 0.0), (h!("ay"), 0.0)] {
+            shape.InsertScalar(name, v).unwrap();
+        }
+        let shown = |d: &Desktop, color: usize| {
+            let patch = d
+                .scene()
+                .patch(c, 20.0, 1.0, |e| {
+                    let x = c.CreateExpressionAnimationWithExpression(e)?;
+                    x.SetReferenceParameter(h!("g"), &shape)?;
+                    Ok(x)
+                })
+                .unwrap();
+            for brush in [&patch.clear, &patch.split] {
+                let v = c.CreateSpriteVisual().unwrap();
+                v.SetSize(Vector2 { X: 90.0, Y: 50.0 }).unwrap();
+                v.SetBrush(brush).unwrap();
+                let px = pixel(&gfx, &v.cast().unwrap(), 45, 25);
+                assert!(is(px, color), "{px:?}");
+            }
+        };
+        shown(&d, BLUE);
+        picture(&mut d);
+        shown(&d, RED);
+        for (wall, dark) in [(Some(&green), true), (Some(&green), false), (None, false), (Some(&blue), true)] {
+            d.dress(wall, rgb(0x00ff00), dark).unwrap();
+            shown(&d, RED);
+        }
+        d.dress(Some(&green), rgb(0x00ff00), true).unwrap();
+        d.bare();
+        shown(&d, GREEN);
+    }
+    #[test]
+    fn glass_keeps_what_was_behind_it_until_something_better_comes() {
+        use crate::{Backdrop, Glass, GlassStyle, Shape};
+        use smooth_shapes::color::Palette;
+        let (_queue, gfx) = stage();
+        let (_a, blue) = wall(&gfx, 0x0000ff);
+        let clear = |dark| Palette { tint: (rgb(0).alpha(0.0), rgb(0).alpha(0.0)), ..Palette::liquid(dark, rgb(0x0091ff), 0.5) };
+        let style = |b: Backdrop, liquid: bool, fade: u64| {
+            let mut s = GlassStyle::new(&gfx, b, 1.0, 0.5).unwrap();
+            (s.liquid, s.fade) = (liquid.then_some(1.0), Duration::from_millis(fade));
+            s
+        };
+        let glass = Glass::new(&gfx, (400.0, 300.0)).unwrap();
+        glass.move_to(Shape { rect: rect(50.0, 50.0, 300.0, 200.0), radius: 20.0 }, None).unwrap();
+        glass.show().unwrap();
+        let solid = Palette { solid: rgb(0x00ff00), ..clear(true) };
+        let seen = |color: usize| {
+            for (x, y) in [(200, 150), (56, 150)] {
+                let px = pixel(&gfx, &glass.root.cast().unwrap(), x, y);
+                assert!(is(px, color), "{px:?} at {x} {y}");
+            }
+        };
+        glass.style(&style(Backdrop::Solid, false, 0), &solid).unwrap();
+        seen(GREEN);
+
+        let mut d = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0), true).unwrap();
+        d.windows.Children().unwrap().InsertAtTop(&sheet(&gfx, 0xff0000)).unwrap();
+        for _ in 0..2 {
+            glass.style(&style(Backdrop::Desktop(d.scene()), true, 0), &solid).unwrap();
+            seen(GREEN);
+        }
+        picture(&mut d);
+        seen(RED);
+
+        for dark in [false, true, true] {
+            d.dress(Some(&blue), rgb(0), dark).unwrap();
+            glass.style(&style(Backdrop::Desktop(d.scene()), true, 400), &clear(dark)).unwrap();
+            seen(RED);
+        }
+
+        glass.style(&style(Backdrop::Solid, false, 0), &solid).unwrap();
+        seen(GREEN);
+        let mut late = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0), true).unwrap();
+        glass.style(&style(Backdrop::Desktop(late.scene()), true, 0), &solid).unwrap();
+        let now = Instant::now();
+        late.wait(now);
+        seen(GREEN);
+        late.wait(now + PATIENCE);
+        seen(BLUE);
+    }
+    #[test]
+    #[ignore = "makes windows, though nobody can see them"]
+    fn a_new_window_is_there_in_its_first_picture() {
+        use windows::Win32::Foundation::{COLORREF, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::Graphics::{Dwm::*, Gdi::*};
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            unsafe { DefWindowProcW(h, m, w, l) }
+        }
+        let make = |color: u32, class: PCWSTR| unsafe {
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(plain), lpszClassName: class, hbrBackground: CreateSolidBrush(COLORREF(color)), ..Default::default() });
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!(""), WS_POPUP, 100, 100, 400, 300, None, None, None, None).unwrap();
+            let on = BOOL(1);
+            DwmSetWindowAttribute(h, DWMWA_CLOAK, &on as *const _ as _, 4).unwrap();
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            let _ = UpdateWindow(h);
+            h
+        };
+        let (_queue, gfx) = stage();
+        let (own, red, green) = (make(0, w!("SmoothTestOwn")), make(0x0000ff, w!("SmoothTestRed")), make(0x00ff00, w!("SmoothTestGreen")));
+        std::thread::sleep(Duration::from_millis(300));
+        let (a, b) = ((red.0 as isize, rect(0.0, 0.0, 400.0, 300.0)), (green.0 as isize, rect(600.0, 0.0, 400.0, 300.0)));
+        for _ in 0..5 {
+            let mut d = Desktop::new(&gfx, own.0 as isize, SIZE, None, rgb(0), true).unwrap();
+            let shot = |d: &Desktop| {
+                let s = d.scene.sight.borrow().picture.as_ref().map(|p| p.surface.clone()).unwrap();
+                let px = gfx.read(&s, 640, 360).unwrap();
+                [(100, RED), (400, GREEN)].map(|(x, color)| px[(75 * 640 + x) * 4 + color] > 200)
+            };
+            d.show(&[a]);
+            picture(&mut d);
+            assert_eq!(shot(&d), [true, false]);
+            d.show(&[b, a]);
+            assert_eq!(shot(&d), [true, false]);
+            picture(&mut d);
+            assert_eq!(shot(&d), [true, true]);
+            d.show(&[a, b]);
+            picture(&mut d);
+            assert_eq!(shot(&d), [true, true]);
+
+            let all = rect(0.0, 0.0, SIZE.0, SIZE.1);
+            assert!(d.covers(all) && d.place().is_none());
+            d.rest();
+            let _ = unsafe { ShowWindow(own, SW_HIDE) };
+            assert!(d.views.is_empty() && shot(&d) == [true, true] && d.place() == Some(all));
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = unsafe { ShowWindow(own, SW_SHOWNOACTIVATE) };
+            d.show(&[a]);
+            assert!(!d.covers(all) && !d.blank() && shot(&d) == [true, true]);
+            picture(&mut d);
+            assert!(d.covers(all) && shot(&d) == [true, false]);
+            d.rest();
+            d.show(&[]);
+            assert!(d.scene.sight.borrow().picture.is_none());
+        }
+        for h in [own, red, green] {
+            unsafe { DestroyWindow(h) }.unwrap();
+        }
     }
 }

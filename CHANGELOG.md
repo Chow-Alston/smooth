@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Fixed
+
+- The wallpaper no longer flashes through Liquid Glass while you change its tint, blur, edge, accent or theme.
+
 ## 0.5.3
 
 ### New
