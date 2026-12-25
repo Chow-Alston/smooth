@@ -189,6 +189,10 @@ impl App {
                 }
                 self.todos_changed();
             }
+            Act::TodoClear => {
+                self.st.todos.retain(|t| !t.done);
+                self.todos_changed();
+            }
             Act::Agent(id) => {
                 if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
                     self.st.toast = None;
@@ -201,9 +205,10 @@ impl App {
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
                 self.dismiss(id);
-                if let Some(n) = note.filter(|n| !n.aumid.is_empty()) {
-                    self.app(&self.st.sender(&n));
-                    self.close(false);
+                match note {
+                    Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
+                    Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
+                    _ => {}
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
@@ -432,6 +437,15 @@ impl App {
             }
         }
     }
+    /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
+    fn show(&mut self, id: &str) {
+        let Some(w) = smooth_core::tasks::to_show(&self.windows_of(id), self.st.active) else {
+            return self.launch(id.to_string(), false);
+        };
+        self.close(false);
+        self.poke(id, Poke::Hop(STEP));
+        wins::activate(w);
+    }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
         self.close(false);
@@ -460,10 +474,13 @@ impl App {
     }
     fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
         // Keyboard users can have their pointer on an entirely different monitor.
-        if let (Some(t), Some(screen)) = (self.st.tray.get(i), self.screen(at.monitor)) {
+        if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let x = screen.m.x + (at.x * screen.scale).round() as i32;
             let y = screen.m.y + (at.y * screen.scale).round() as i32;
-            tray::click(t, c, x, y);
+            if c == tray::Click::Right && self.panel() == Some(&What::Quick(Quick::Main)) {
+                self.begin_tray_menu(screen.input, t.hwnd, tray::owner_pid(&t));
+            }
+            tray::click(&t, c, x, y);
         }
     }
     pub fn copy(&self, t: &str) -> bool {
@@ -592,16 +609,16 @@ impl App {
 
     /// The colour under the pointer, and the click that takes it.
     pub fn picked(&mut self, p: Option<(smooth_core::color::Color, i32, i32, bool)>) {
-        self.shown.tip = None;
+        self.shown.picker = None;
         self.dirty |= topic::VIEW;
-        let Some((c, _, _, taken)) = p else { return };
+        let Some((c, x, y, taken)) = p else { return };
         let hex = c.hex();
         if taken {
             self.copy(&hex);
             self.keep(StashKind::Text(hex.clone()));
             self.say(tr("Copied"), &hex);
         } else {
-            self.cursor_tip(hex);
+            self.cursor_tip(hex, x, y);
         }
     }
 

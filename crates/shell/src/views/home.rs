@@ -17,7 +17,7 @@ fn tabs(st: &State) -> Vec<Tab> {
     [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
-pub fn tab(st: &State) -> Option<Tab> {
+fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
@@ -98,7 +98,10 @@ pub fn draw(ui: &mut Ui) {
                 (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
             })
             .collect();
-        ui.segments(a.cut_top(36.0), &items);
+        let mut top = a.cut_top(36.0);
+        clear(ui, top.cut_right(36.0), on);
+        top.cut_right(8.0);
+        ui.segments(top, &items);
         a.cut_top(10.0);
         let mut list = a.cut_top(LIST);
         a.cut_top(10.0);
@@ -119,12 +122,26 @@ pub fn draw(ui: &mut Ui) {
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
             }
         } else {
-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+            let extra = if on == Tab::Stash { 34.0 } else { 0.0 };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
     if h.calendar {
         calendar(ui, a);
+    }
+}
+
+fn clear(ui: &mut Ui, r: Rect, t: Tab) {
+    let (st, c) = (ui.st, ui.c);
+    let (any, label, act) = match t {
+        Tab::Stash => (st.stash.items.iter().any(|i| !i.pinned), tr("Clear everything"), Act::StashClear),
+        Tab::Todo => (st.todos.iter().any(|t| t.done), tr("Clear what is done"), Act::TodoClear),
+        Tab::Notes => (!st.notes.is_empty(), tr("Clear everything"), Act::NotesClear),
+    };
+    ui.p.fill(r, 12.0, c.well);
+    ui.p.icon(g::DELETE, r, 14.0, if any { c.dim } else { c.faint.alpha(c.faint.a * 0.5) });
+    if any {
+        ui.spot(r, label, 12.0, act).tip = Some(label.into());
     }
 }
 
@@ -246,6 +263,9 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Notes => st.notes.len(),
     }
 }
+pub fn empty(st: &State) -> bool {
+    tab(st).is_none_or(|t| rows(st, t) == 0)
+}
 fn row_height(t: Tab) -> f32 {
     match t {
         Tab::Stash => 46.0,
@@ -294,9 +314,7 @@ pub fn body(ui: &mut Ui) {
                     ui.text(&sub, rect(r.x, r.y + 24.0, r.w, 16.0), 11.5, 400, c.dim);
                 }
             }
-            let [more, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
-            ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
-            ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+            ui.button(a.center(170.0, 28.0), None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
         }
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
@@ -331,7 +349,6 @@ pub fn body(ui: &mut Ui) {
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
                 ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
-            ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
     }
 }

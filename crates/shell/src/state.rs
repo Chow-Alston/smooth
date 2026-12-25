@@ -187,6 +187,7 @@ pub enum Act {
     Agent(String),
     NoteDismiss(u32),
     NotesClear,
+    TodoClear,
     CopyCode,
     Day(Date),
     Month,
@@ -357,8 +358,8 @@ pub struct State {
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
-    /// The same pins as Windows keeps them: the id and the program.
-    pub shortcuts: Vec<(String, String)>,
+    /// The same pins as Windows keeps them.
+    pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 

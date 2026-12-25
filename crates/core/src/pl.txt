@@ -517,3 +517,4 @@ Changed by you = Zmienione przez ciebie
 Start over = Zacznij od nowa
 Chrome, Edge and Brave glide by themselves too. Switch off “Smooth Scrolling” at chrome://flags there, or pages glide twice. Programs that run as administrator keep the wheel of Windows. = Chrome, Edge i Brave suną też same. Wyłącz tam „Smooth Scrolling” na stronie chrome://flags, inaczej strony suną podwójnie. Programy uruchomione jako administrator zachowują kółko Windows.
 Volume of {} = Głośność: {}
+Clear what is done = Usuń zrobione
