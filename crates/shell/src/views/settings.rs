@@ -182,6 +182,8 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Alarms => tr("Alarms"),
+        Island::Shutdown => tr("Shut down timer"),
     }
 }
 
@@ -287,6 +289,12 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.section(tr("Reminders"));
+            l.pick(
+                tr("Before events"),
+                tr("Your own entries can each have another one: click the bell in the calendar"),
+                picks!(cfg.alerts.remind, alerts.remind; tr("Off") => -1, tr("On time") => 0, "5 min" => 5, "10 min" => 10, "30 min" => 30, "1 h" => 60),
+            );
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),

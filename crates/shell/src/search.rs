@@ -1,6 +1,7 @@
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
@@ -111,6 +112,22 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::date::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
         }
     }
+    let low: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    let first: Vec<&str> = low.iter().map(String::as_str).collect();
+    if let ["alarm" | "budzik", _, ..] = first[..] {
+        let text = words[1..].join(" ");
+        if let Some((m, _, label)) = quickadd::alarm(&text) {
+            v.push(hit(&format!("{} {}", tr("Alarm"), st.clock(m)), &label, IconRef::Glyph(g::BELL), tr("Command"), Act::AlarmAdd(text), 990));
+        }
+    }
+    let wait = match first[..] {
+        ["shutdown" | "wyłącz", _, ..] => 1,
+        ["shut", "down", _, ..] => 2,
+        _ => 0,
+    };
+    if let Some(s) = quickadd::until(&words[wait..].join(" "), st.now).filter(|_| wait > 0) {
+        v.push(hit(&format!("{} {} {}", tr("Shut down"), tr("in"), smooth_core::date::exact(s)), "", IconRef::Glyph(g::POWER), tr("Command"), Act::Later(s), 990));
+    }
     if let Some((name, url)) = search::shortcut(q) {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
@@ -121,7 +138,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 13] = [
+    let commands: [(&'static str, char, Act); 15] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -134,6 +151,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
         ("Task Manager", g::SPEED, Act::Url("taskmgr.exe".into())),
+        ("Alarms", g::BELL, Act::Open(What::Widget(Island::Alarms))),
+        ("Shut down timer", g::CLOCK, Act::Open(What::Widget(Island::Shutdown))),
         ("Weather", g::SUN, Act::Open(What::Weather)),
     ];
     for (name, glyph, act) in commands {
@@ -194,6 +213,9 @@ mod tests {
         assert_eq!(first("notep"), "Notepad");
         assert_eq!(first("2+2*3"), "8");
         assert_eq!(first("timer 10"), "Timer 10m");
+        assert_eq!(first("alarm 7:30 gym"), "Alarm 7:30");
+        assert_eq!(first("shut down 30"), "Shut down in 30m");
+        assert_eq!(first("shutdown 1h 30m"), "Shut down in 1h 30m");
         assert_eq!(first("yt lofi beats"), "YouTube: lofi beats");
         assert_eq!(first("rust-lang.org"), "rust-lang.org");
         assert_eq!(first("shut"), "Shut down");

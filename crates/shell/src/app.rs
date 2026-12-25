@@ -38,6 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Tick {
     Minute,
     Second,
+    Later,
+    Ring,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -107,6 +109,7 @@ pub struct Unsaved {
     pub config: bool,
     pub todos: bool,
     pub own: bool,
+    pub alarms: bool,
     pub stash: bool,
     pub screen: bool,
 }
@@ -242,6 +245,7 @@ impl App {
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
+        st.alarms = store::load(&file("alarms.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
@@ -490,6 +494,7 @@ impl App {
         } else if home && playing {
             self.after(Tick::Second, 1000);
         }
+        self.schedule();
         // When does what the pill shows run out?
         let now = Instant::now();
         let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
@@ -516,10 +521,13 @@ impl App {
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
+                self.ring_what_is_due();
                 self.power();
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
+            Tick::Later => self.plan_tick(),
+            Tick::Ring => self.ring_tick(),
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
@@ -720,6 +728,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
+                self.plan_wakes();
                 for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
                     self.later(t, 8000);
                 }
@@ -863,7 +872,7 @@ impl App {
                 match new {
                     Some(p) => {
                         if !st.cover.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(&c.0, &p)) {
-                            let tint = smooth_core::color::accent(&p.rgba());
+                            let tint = smooth_core::color::tones(&p.rgba());
                             st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
                         }
                     }
@@ -1431,7 +1440,7 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        st.urgent() || st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -1570,6 +1579,7 @@ impl App {
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
+                (self.st.travel, self.st.bell) = (None, None);
             }
             What::Quick(q) => {
                 self.st.mode = power::mode();
@@ -1589,6 +1599,7 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Alarms) => self.st.alarm_open = None,
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -2031,6 +2042,9 @@ impl App {
         }
         if u.own {
             ok &= store::save(&file("events.json"), &st.own).is_ok();
+        }
+        if u.alarms {
+            ok &= store::save(&file("alarms.json"), &st.alarms).is_ok();
         }
         if u.stash {
             ok &= store::save(&file("stash.json"), &st.stash).is_ok();

@@ -88,6 +88,8 @@ pub struct Todo {
 pub struct OwnEvent {
     pub title: String,
     pub start: i64,
+    #[serde(default)]
+    pub remind: crate::alarm::Remind,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

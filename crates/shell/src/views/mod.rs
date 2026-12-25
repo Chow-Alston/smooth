@@ -1,4 +1,5 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
+pub mod alarms;
 pub mod bar;
 pub mod clips;
 pub mod home;
@@ -41,6 +42,7 @@ pub mod topic {
     pub const PILL: u32 = 1 << 21;
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
+    pub const TURN: u32 = 1 << 24;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -81,8 +83,12 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
+        What::Island(I::Alarms) => LISTS | CLOCK | TIMER,
+        What::Widget(I::Alarms) => LISTS | CLOCK | TIMER | EDIT | VIEW | TURN,
+        What::Island(I::Shutdown) => TIMER,
+        What::Widget(I::Shutdown) => TIMER | EDIT | VIEW | TURN,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE | SOUND,
+        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE | SOUND | TURN,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -169,6 +175,11 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
     }
+}
+
+pub fn turns(w: &What) -> bool {
+    use smooth_core::config::Island as I;
+    matches!(w, What::Home | What::Widget(I::Alarms | I::Shutdown))
 }
 
 /// Whether one simply takes the place of the other, as colours under a moving pointer do.

@@ -75,6 +75,14 @@ impl Color {
 /// The hue covering the most of an image, weighted towards colours that read as colours.
 /// `None` for a grey image.
 pub fn accent(rgba: &[u8]) -> Option<Color> {
+    tones(rgba).first().map(|c| vivid(*c))
+}
+
+const TONES: usize = 3;
+const APART: usize = 3;
+const SHARE: f32 = 0.12;
+
+pub fn tones(rgba: &[u8]) -> Vec<Color> {
     let mut w = [0f32; 36];
     let mut sum = [(0f32, 0f32, 0f32); 36];
     let mut n = 0f32;
@@ -93,12 +101,43 @@ pub fn accent(rgba: &[u8]) -> Option<Color> {
         sum[i].2 += c.b * k;
     }
     let smooth = |i: usize| w[i] + 0.6 * (w[(i + 1) % 36] + w[(i + 35) % 36]);
-    let i = (0..36).max_by(|&a, &b| smooth(a).total_cmp(&smooth(b)))?;
-    if w[i] < n * 0.004 || w[i] == 0.0 {
-        return None;
+    let apart = |a: usize, b: usize| a.abs_diff(b).min(36 - a.abs_diff(b)) >= APART;
+    let mut found: Vec<usize> = vec![];
+    while found.len() < TONES {
+        let left = (0..36).filter(|i| found.iter().all(|f| apart(*f, *i)));
+        let Some(i) = left.max_by(|&a, &b| smooth(a).total_cmp(&smooth(b))) else { break };
+        let least = found.first().map_or(0.0, |f| smooth(*f) * SHARE);
+        if w[i] < n * 0.004 || w[i] == 0.0 || smooth(i) < least {
+            break;
+        }
+        found.push(i);
     }
-    let c = Color { r: sum[i].0 / w[i], g: sum[i].1 / w[i], b: sum[i].2 / w[i], a: 1.0 };
-    Some(vivid(c))
+    found.into_iter().map(|i| Color { r: sum[i].0 / w[i], g: sum[i].1 / w[i], b: sum[i].2 / w[i], a: 1.0 }).collect()
+}
+
+pub fn washed(tones: &[Color], dark: bool) -> Vec<Color> {
+    let (light, strong, soft) = if dark { ((0.36, 0.56), 0.5, 0.3) } else { ((0.55, 0.74), 0.55, 0.32) };
+    let mut all: Vec<(f32, Color)> = tones
+        .iter()
+        .map(|t| {
+            let (h, s, l) = t.hsl();
+            let from = tones[0].hsl().0;
+            ((h - from + 180.0).rem_euclid(360.0) - 180.0, Color::from_hsl(h, s.clamp(0.3, 0.8), l.clamp(light.0, light.1)))
+        })
+        .collect();
+    if all.is_empty() {
+        let grey = if dark { Color::WHITE } else { Color::BLACK };
+        return vec![grey.alpha(0.14), grey.alpha(0.05)];
+    }
+    if all.len() == 1 {
+        return vec![all[0].1.alpha(strong), all[0].1.alpha(soft * 0.5)];
+    }
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if all.last().is_some_and(|l| l.0.abs() < all[0].0.abs()) {
+        all.reverse();
+    }
+    let last = (all.len() - 1) as f32;
+    all.into_iter().enumerate().map(|(i, (_, c))| c.alpha(strong + (soft - strong) * i as f32 / last)).collect()
 }
 
 /// Same hue, in the range where it works as an accent on dark and light glass.
@@ -338,6 +377,26 @@ mod tests {
                         let seen = behind.mix(t.alpha(1.0), t.a);
                         assert!(p.text.contrast(seen) >= least, "{bits:03b} dark {dark} strength {strength}: {}", p.text.contrast(seen));
                     }
+                }
+            }
+        }
+    }
+    #[test]
+    fn tones_of_a_cover() {
+        let paint = |parts: &[(u32, usize)]| parts.iter().flat_map(|(c, n)| [(c >> 16) as u8, (c >> 8) as u8, *c as u8, 255].repeat(*n)).collect::<Vec<u8>>();
+        let hues = |v: &[Color]| v.iter().map(|c| c.hsl().0.round() as i32).collect::<Vec<_>>();
+        let sunset = tones(&paint(&[(0xf0905a, 500), (0x7a4fa8, 400), (0xe0608a, 200), (0x101010, 300), (0x40c060, 10)]));
+        assert_eq!(sunset.len(), 3);
+        assert!((hues(&sunset)[0] - 22).abs() < 4);
+        assert!(tones(&paint(&[(0x808080, 300), (0x101010, 300)])).is_empty());
+        assert_eq!(tones(&paint(&[(0x2060d0, 300)])).len(), 1);
+        for dark in [true, false] {
+            for wash in [washed(&sunset, dark), washed(&sunset[..1], dark), washed(&[], dark)] {
+                assert!(wash.len() >= 2);
+                let (glass, text) = if dark { (rgb(0x1c1c1e), Color::WHITE) } else { (rgb(0xf2f2f7), Color::BLACK) };
+                for c in wash {
+                    let seen = glass.mix(c.alpha(1.0), c.a);
+                    assert!(seen.contrast(text) > 4.5, "{} {}", seen.hex(), seen.contrast(text));
                 }
             }
         }

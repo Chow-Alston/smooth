@@ -1,6 +1,7 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::alarm::{Alarms, Remind};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, DateStyle, Island};
 use smooth_core::date::Date;
@@ -104,6 +105,8 @@ pub enum Field {
     Todo,
     Agenda,
     Timer,
+    Alarm,
+    Later,
     WifiPassword,
     Town,
     Github,
@@ -188,10 +191,25 @@ pub enum Act {
     NoteDismiss(u32),
     NotesClear,
     TodoClear,
+    AlarmAdd(String),
+    AlarmOpen(usize),
+    AlarmToggle(usize),
+    AlarmDelete(usize),
+    AlarmDay(usize, u8),
+    RingStop,
+    RingSnooze,
+    Later(i64),
+    LaterKind(Session),
+    LaterMore,
+    LaterStop,
     CopyCode,
     Day(Date),
+    ShowDay(Date),
+    Travel(Option<Travel>, Date),
     Month,
     EventDelete(usize),
+    EventBell(usize),
+    EventRemind(usize, Remind),
     Field(Field),
     Submit(Field),
     Slide(Slide),
@@ -259,6 +277,32 @@ impl Timer {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Travel {
+    Months,
+    Years,
+}
+
+#[derive(Clone, Debug)]
+pub struct Ring {
+    pub label: String,
+    pub at: i64,
+    pub until: Instant,
+}
+
+#[derive(Clone, Debug)]
+pub struct Later {
+    pub act: Session,
+    pub total: i64,
+    pub ends: Instant,
+    pub warned: bool,
+}
+impl Later {
+    pub fn left(&self) -> Duration {
+        self.ends.saturating_duration_since(Instant::now())
+    }
+}
+
 /// Something the pill says for a few seconds.
 #[derive(Clone, Debug)]
 pub struct Toast {
@@ -274,6 +318,7 @@ pub enum To {
     /// A thread of T3 Code.
     Thread(String),
     Update,
+    Day(Date),
 }
 
 /// What is known about new versions.
@@ -327,6 +372,8 @@ pub struct Shot {
 pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
+    Ring,
+    Later,
     Volume,
     Toast,
     Shot,
@@ -364,7 +411,7 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
-    pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
+    pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Vec<Color>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub net: os::net::Net,
@@ -404,11 +451,19 @@ pub struct State {
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
+    pub alarms: Alarms,
+    pub alarm_open: Option<usize>,
+    pub ring: Option<Ring>,
+    pub snoozed: Option<Ring>,
+    pub later: Option<Later>,
+    pub later_act: Session,
 
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    pub travel: Option<Travel>,
+    pub bell: Option<usize>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -489,6 +544,14 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            alarms: Alarms::default(),
+            alarm_open: None,
+            ring: None,
+            snoozed: None,
+            later: None,
+            later_act: Session::ShutDown,
+            travel: None,
+            bell: None,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -576,11 +639,18 @@ impl State {
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
+    pub fn urgent(&self) -> bool {
+        self.ring.is_some() || self.later.as_ref().is_some_and(|l| l.warned)
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        if self.ring.is_some() {
+            Pill::Ring
+        } else if self.later.as_ref().is_some_and(|l| l.warned) {
+            Pill::Later
+        } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.

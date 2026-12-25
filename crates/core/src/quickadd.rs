@@ -96,6 +96,59 @@ fn drop_joiner(words: &mut Vec<&str>) {
     }
 }
 
+pub fn alarm(text: &str) -> Option<(i64, u8, String)> {
+    use crate::alarm::{WEEK, WEEKEND, WORKDAYS};
+    let toks: Vec<&str> = text.split_whitespace().collect();
+    let (mut at, mut days, mut words) = (None, 0u8, Vec::<&str>::new());
+    let mut i = 0;
+    while i < toks.len() {
+        let low = toks[i].trim_matches([',', ';']).to_lowercase();
+        let next = toks.get(i + 1).map(|t| t.trim_matches([',', ';']).to_lowercase()).unwrap_or_default();
+        i += 1;
+        if at.is_none() {
+            let half = ["am", "pm"].contains(&next.as_str()).then(|| time(&format!("{low}{next}"))).flatten();
+            let bare = || low.parse::<i64>().ok().filter(|h| i == 1 && (0..24).contains(h)).map(|h| h * 60);
+            if let Some(m) = half.or_else(|| time(&low)).or_else(bare) {
+                i += half.is_some() as usize;
+                at = Some(m);
+                drop_joiner(&mut words);
+                continue;
+            }
+        }
+        let several = match low.as_str() {
+            "daily" | "everyday" | "codziennie" => Some(WEEK),
+            "every" if next == "day" => {
+                i += 1;
+                Some(WEEK)
+            }
+            "weekdays" | "workdays" | "robocze" => Some(WORKDAYS),
+            "weekends" | "weekend" | "weekendy" => Some(WEEKEND),
+            "every" | "dni" => Some(0),
+            _ => DAYS.iter().position(|n| n.contains(&low.as_str()) || low.strip_suffix('s').is_some_and(|l| n.contains(&l))).map(|d| 1 << d),
+        };
+        match several {
+            Some(d) => {
+                days |= d;
+                drop_joiner(&mut words);
+            }
+            None => words.push(toks[i - 1]),
+        }
+    }
+    Some((at?, days, words.join(" ").trim_matches([',', ' ']).to_string()))
+}
+
+pub fn until(text: &str, now: i64) -> Option<i64> {
+    let low = text.trim().to_lowercase();
+    let body = ["at ", "in ", "o ", "za "].iter().find_map(|j| low.strip_prefix(j)).unwrap_or(&low).trim();
+    match time(&body.replace(' ', "")) {
+        Some(m) => {
+            let at = Date::of(now).at(m);
+            Some(if at > now { at - now } else { at + DAY_MAX - now })
+        }
+        None => duration(body),
+    }
+}
+
 /// `25`, `10m`, `1h 30m`, `90s`, `1:30` → seconds.
 pub fn duration(text: &str) -> Option<i64> {
     let t = text.trim().to_lowercase();
@@ -160,6 +213,34 @@ mod tests {
         assert_eq!(p("Buy 2 tickets"), Some(("Buy 2 tickets".into(), t, None)));
         assert_eq!(p("15:00"), None);
         assert_eq!(p("  "), None);
+    }
+    #[test]
+    fn alarms() {
+        use crate::alarm::{WEEK, WEEKEND, WORKDAYS};
+        let a = |s: &str| alarm(s);
+        let yes = |m: i64, d: u8, l: &str| Some((m, d, l.to_string()));
+        assert_eq!(a("7:30"), yes(450, 0, ""));
+        assert_eq!(a("7"), yes(420, 0, ""));
+        assert_eq!(a("7 pm take pills"), yes(1140, 0, "take pills"));
+        assert_eq!(a("Gym at 6:15 weekdays"), yes(375, WORKDAYS, "Gym"));
+        assert_eq!(a("9:00 every day vitamins"), yes(540, WEEK, "vitamins"));
+        assert_eq!(a("10:00 on weekends"), yes(600, WEEKEND, ""));
+        assert_eq!(a("8:00 mon, wed and"), yes(480, 0b101, "and"));
+        assert_eq!(a("8:00 every Friday"), yes(480, 1 << 4, ""));
+        assert_eq!(a("7:00 w dni robocze"), yes(420, WORKDAYS, ""));
+        assert_eq!((a("gym"), a(""), a("25:00")), (None, None, None));
+    }
+    #[test]
+    fn a_moment_or_a_while() {
+        let now = Date::new(2026, 12, 24).at(23 * 60);
+        assert_eq!(until("23:30", now), Some(1800));
+        assert_eq!(until("at 1:00", now), Some(7200));
+        assert_eq!(until("11:30 pm", now), Some(1800));
+        assert_eq!(until("in 45 min", now), Some(2700));
+        assert_eq!(until("45", now), Some(2700));
+        assert_eq!(until("1h 30m", now), Some(5400));
+        assert_eq!(until("23:00", now), Some(86_400));
+        assert_eq!((until("later", now), until("", now)), (None, None));
     }
     #[test]
     fn durations() {

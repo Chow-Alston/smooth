@@ -346,6 +346,31 @@ pub mod session {
     }
 }
 
+pub mod sound {
+    use windows::core::*;
+    use windows::Win32::Media::Audio::*;
+
+    pub fn ring() {
+        let file = std::env::var("SystemRoot").map(|d| std::path::PathBuf::from(d).join("Media").join("Alarm01.wav")).ok().filter(|f| f.exists());
+        unsafe {
+            let _ = match file {
+                Some(f) => PlaySoundW(&HSTRING::from(f.as_path()), None, SND_FILENAME | SND_ASYNC | SND_LOOP),
+                None => PlaySoundW(w!("Notification.Looping.Alarm"), None, SND_ALIAS | SND_ASYNC | SND_LOOP),
+            };
+        }
+    }
+    pub fn remind() {
+        unsafe {
+            let _ = PlaySoundW(w!("Notification.Reminder"), None, SND_ALIAS | SND_ASYNC);
+        }
+    }
+    pub fn stop() {
+        unsafe {
+            let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
+        }
+    }
+}
+
 /// Hand memory that was freed, but kept at hand by the heaps, back to the system.
 pub fn give_back() {
     use windows::Win32::System::Memory::*;

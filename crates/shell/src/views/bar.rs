@@ -1,10 +1,11 @@
 //! The bar: the islands and the pill at rest.
+use crate::alarms::session_name;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{vivid, washed, Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
@@ -63,7 +64,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 }
 fn pill_height(st: &State) -> f32 {
     match st.pill() {
-        Pill::Toast => 62.0,
+        Pill::Toast | Pill::Ring | Pill::Later => 62.0,
         _ => PILL_H,
     }
 }
@@ -113,6 +114,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
                         To::Update => Act::Open(What::Update),
+                        To::Day(d) => Act::ShowDay(*d),
                     },
                 )
             }
@@ -120,6 +122,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
+            Pill::Ring => (tr("Alarm").into(), Act::Open(What::Widget(Island::Alarms))),
+            Pill::Later => (session_name(st.later_act).into(), Act::Open(What::Widget(Island::Shutdown))),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
@@ -133,6 +137,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Alarms => w("Alarms"),
+        Island::Shutdown => w("Shut down timer"),
         Island::Status | Island::Apps => None,
     }
 }
@@ -287,6 +293,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             return;
         }
+        Island::Alarms | Island::Shutdown => return clocks(f, st, i),
         _ => {}
     }
     f.gap(10.0);
@@ -503,7 +510,56 @@ pub fn greeting(st: &State) -> String {
 }
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {
-    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
+    match &st.cover {
+        Some(c) if st.cfg.look.album_colour => c.2.first().map_or(st.pal.text.mix(st.pal.dim, 0.35), |t| vivid(*t)),
+        _ => st.pal.accent,
+    }
+}
+pub fn music_wash(st: &State) -> Vec<Color> {
+    match &st.cover {
+        Some(c) if st.cfg.look.album_colour => washed(&c.2, st.pal.dark),
+        _ => vec![st.pal.accent.alpha(0.26), st.pal.accent.alpha(0.07)],
+    }
+}
+
+fn clocks(f: &mut Flow, st: &State, i: Island) {
+    let c = f.c;
+    let (glyph, text, busy) = match i {
+        Island::Alarms => (g::BELL, super::alarms::when(st), st.ring.is_some()),
+        _ => (super::alarms::glyph(st.later_act), st.later.as_ref().map(|l| span(l.left().as_secs_f32().ceil() as i64)), st.later.as_ref().is_some_and(|l| l.warned)),
+    };
+    let ink = if busy { c.warn } else { c.dim };
+    let edge = (f.h - 17.0) / 2.0;
+    f.gap(edge);
+    f.icon(glyph, 15.0, ink);
+    match text {
+        Some(t) => {
+            f.gap(7.0);
+            f.text(&t, 13.0, 600, c.text);
+            f.gap(14.0);
+        }
+        None => f.gap(edge),
+    }
+}
+fn urgent(f: &mut Flow, mark: impl FnOnce(&mut Ui, Rect), title: &str, sub: &str, like: &str, buttons: [(&str, Act); 2]) {
+    let c = f.c;
+    f.gap(15.0);
+    f.add(34.0, |ui, r| mark(ui, r.center(34.0, 34.0)));
+    f.gap(13.0);
+    let w = f.sh.measure(title, 13.5, 600, None).0.max(f.sh.measure(like, 12.5, 400, None).0).clamp(70.0, 240.0).ceil() + 2.0;
+    f.add(w, |ui, r| {
+        ui.text(title, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
+        ui.text(sub, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
+    });
+    f.gap(16.0);
+    for ((label, act), kind) in buttons.into_iter().zip([Kind::Normal, Kind::Primary]) {
+        let w = f.sh.measure(label, 13.0, 600, None).0.ceil() + 28.0;
+        f.add(w, |ui, r| {
+            ui.button(r.center(w, 34.0), None, label, kind, act);
+        });
+        f.gap(8.0);
+    }
+    f.gap(6.0);
 }
 
 /// Where the picture of a screenshot sits in the pill.
@@ -607,6 +663,31 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.icon_button(r, gl, l, Act::TimerPause);
             });
             f.gap(8.0);
+        }
+        Pill::Ring => {
+            let Some(r) = &st.ring else { return };
+            let (at, snooze) = (st.clock(minutes(r.at)), tr("Snooze"));
+            let title = if r.label.is_empty() { tr("Alarm") } else { &r.label };
+            let mark = |ui: &mut Ui, q: Rect| {
+                ui.p.fill(q, 17.0, c.accent);
+                ui.p.icon(g::BELL, q, 16.0, c.on_accent);
+            };
+            urgent(f, mark, title, &at, &at, [(snooze, Act::RingSnooze), (tr("Stop"), Act::RingStop)]);
+        }
+        Pill::Later => {
+            let Some(l) = &st.later else { return };
+            let left = l.left().as_secs_f32();
+            let mark = |ui: &mut Ui, q: Rect| {
+                ui.p.ring(q.cx(), q.cy(), 15.0, 3.0, left / crate::alarms::NOTICE.as_secs_f32(), c.warn, c.track);
+                ui.p.icon(super::alarms::glyph(l.act), q, 13.0, c.text);
+            };
+            let title = match l.act {
+                Session::Restart => tr("Restarting soon"),
+                Session::Sleep => tr("Going to sleep soon"),
+                _ => tr("Shutting down soon"),
+            };
+            let sub = |s: i64| format!("{} {}", tr("in"), countdown(s));
+            urgent(f, mark, title, &sub(left.ceil() as i64), &sub(600), [(&format!("+{} min", crate::alarms::MORE), Act::LaterMore), (tr("Cancel"), Act::LaterStop)]);
         }
         Pill::Toast => {
             let Some(Toast { note: n, .. }) = &st.toast else { return };

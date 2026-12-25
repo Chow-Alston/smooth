@@ -44,6 +44,9 @@ pub fn run(args: &[String]) -> Result<()> {
             Some("month-day") => DateStyle::MonthDay,
             _ => DateStyle::Weekday,
         };
+        if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
+            st.cover = Some(cover(p));
+        }
         if has("liquid") {
             st.cfg.look.glass = smooth_core::config::Glass::Liquid;
             st.pal = Palette::liquid(st.pal.dark, st.accent, st.cfg.look.tint);
@@ -61,8 +64,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 let mut st = demo(!has("light"), None, val("accent").and_then(Color::parse));
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
-                    let tint = smooth_core::color::accent(&p.rgba());
-                    st.cover = Some((Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), tint));
+                    st.cover = Some(cover(p));
                 }
                 st
             };
@@ -87,6 +89,11 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+fn cover(p: Pixels) -> (Arc<Pixels>, Rc<Bitmap>, Vec<Color>) {
+    let tones = smooth_core::color::tones(&p.rgba());
+    (Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), tones)
+}
+
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
@@ -97,6 +104,22 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.month = true;
             st.tab = Tab::Todo;
             What::Home
+        }
+        "years" | "months" => {
+            st.travel = Some(if name == "years" { Travel::Years } else { Travel::Months });
+            What::Home
+        }
+        "reminder" => {
+            st.bell = st.agenda(st.day).iter().find_map(|e| e.4);
+            What::Home
+        }
+        "plan" => {
+            st.later = Some(Later { act: Session::ShutDown, total: 5400, ends: Instant::now() + Duration::from_secs(4310), warned: false });
+            What::Widget(Island::Shutdown)
+        }
+        "alarms" => {
+            st.alarm_open = Some(1);
+            What::Widget(Island::Alarms)
         }
         "notes" => {
             st.tab = Tab::Notes;
@@ -180,6 +203,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "ring" => st.ring = Some(Ring { label: "Gym".into(), at: st.now, until: soon }),
+                    "plan" => st.later = Some(Later { act: Session::ShutDown, total: 5400, ends: Instant::now() + Duration::from_secs(42), warned: true }),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -521,7 +546,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
-    let tint = smooth_core::color::accent(&cover.rgba());
+    let tint = smooth_core::color::tones(&cover.rgba());
     st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
     st.track = Some(os::media::Track {
         app: "notepad.exe".into(),
@@ -602,7 +627,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
-    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
+    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30), remind: Default::default() }];
+    let alarm = |minutes, days, label: &str, on| smooth_core::alarm::Alarm { minutes, days, label: label.into(), on, since: 0 };
+    st.alarms.list = vec![alarm(390, 0b10101, "Gym", true), alarm(450, smooth_core::alarm::WORKDAYS, "", true), alarm(570, smooth_core::alarm::WEEKEND, "Market", false)];
     st.weather = Some(Weather {
         temp: 17.0,
         feels: 15.4,

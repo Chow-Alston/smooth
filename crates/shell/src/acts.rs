@@ -5,6 +5,8 @@ use crate::overlay::{grows_from, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::alarm::Remind;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -189,6 +191,43 @@ impl App {
                 }
                 self.todos_changed();
             }
+            Act::AlarmAdd(text) => {
+                if self.add_alarm(&text) {
+                    self.open(What::Widget(Island::Alarms), Some(at.monitor), None);
+                }
+            }
+            Act::AlarmOpen(i) => {
+                self.st.alarm_open = (self.st.alarm_open != Some(i)).then_some(i);
+                self.dirty |= topic::TURN;
+            }
+            Act::AlarmToggle(i) => self.change_alarm(i, |a| a.on ^= true),
+            Act::AlarmDay(i, d) => self.change_alarm(i, |a| (a.days, a.on) = (a.days ^ 1 << d, true)),
+            Act::AlarmDelete(i) => {
+                if i < self.st.alarms.list.len() {
+                    self.st.alarms.list.remove(i);
+                }
+                self.st.alarm_open = None;
+                self.alarms_changed();
+            }
+            Act::RingStop => {
+                self.ring_stop();
+            }
+            Act::RingSnooze => self.ring_snooze(),
+            Act::Later(secs) => {
+                self.plan(secs);
+                if self.panel() != Some(&What::Widget(Island::Shutdown)) {
+                    self.open(What::Widget(Island::Shutdown), Some(at.monitor), None);
+                }
+            }
+            Act::LaterKind(s) => {
+                self.st.later_act = s;
+                if let Some(l) = &mut self.st.later {
+                    l.act = s;
+                }
+                self.dirty |= topic::TIMER | topic::TURN;
+            }
+            Act::LaterMore => self.plan_more(),
+            Act::LaterStop => self.plan_stop(),
             Act::TodoClear => {
                 self.st.todos.retain(|t| !t.done);
                 self.todos_changed();
@@ -228,18 +267,44 @@ impl App {
             }
 
             Act::Day(d) => {
+                (self.st.day, self.st.bell) = (d, None);
+                self.dirty |= topic::TURN;
+            }
+            Act::ShowDay(d) => {
+                self.dismiss(0);
+                self.open(What::Home, Some(at.monitor), None);
                 self.st.day = d;
-                self.dirty |= topic::VIEW;
+            }
+            Act::Travel(to, d) => {
+                (self.st.travel, self.st.day, self.st.bell) = (to, d, None);
+                self.st.month |= to.is_none();
+                self.dirty |= topic::TURN;
             }
             Act::Month => {
-                self.st.month ^= true;
-                self.dirty |= topic::VIEW;
+                if self.st.travel.take().is_none() {
+                    self.st.month ^= true;
+                }
+                self.dirty |= topic::TURN;
+            }
+            Act::EventBell(i) => {
+                self.st.bell = (self.st.bell != Some(i)).then_some(i);
+                self.dirty |= topic::TURN;
+            }
+            Act::EventRemind(i, r) => {
+                if let Some(e) = self.st.own.get_mut(i) {
+                    e.remind = r;
+                }
+                self.st.bell = None;
+                self.events_changed();
+                self.dirty |= topic::TURN;
             }
             Act::EventDelete(i) => {
                 if i < self.st.own.len() {
                     self.st.own.remove(i);
                 }
+                self.st.bell = None;
                 self.events_changed();
+                self.dirty |= topic::TURN;
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
@@ -249,17 +314,7 @@ impl App {
                 }
             }
 
-            Act::Session(s) => {
-                self.close(false);
-                self.save();
-                match s {
-                    Session::Lock => util::session::lock(),
-                    Session::Sleep => util::session::sleep(),
-                    Session::SignOut => util::session::sign_out(),
-                    Session::Restart => util::session::restart(),
-                    Session::ShutDown => util::session::shut_down(),
-                }
-            }
+            Act::Session(s) => self.session(s),
 
             Act::Wifi(on) => {
                 self.st.net.wifi = Some(on);
@@ -454,6 +509,17 @@ impl App {
             apps::launch(&id, admin);
         });
     }
+    pub fn session(&mut self, s: Session) {
+        self.close(false);
+        self.save();
+        match s {
+            Session::Lock => util::session::lock(),
+            Session::Sleep => util::session::sleep(),
+            Session::SignOut => util::session::sign_out(),
+            Session::Restart => util::session::restart(),
+            Session::ShutDown => util::session::shut_down(),
+        }
+    }
     fn timer(&mut self, secs: i64, focus: bool) {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
@@ -521,7 +587,9 @@ impl App {
                         self.todos_changed();
                     }
                     (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
+                        let (start, now) = (day.at(m.unwrap_or(0)), util::local_now());
+                        let passed = Remind::Usual.at(start, self.st.cfg.alerts.remind).is_some_and(|t| t <= now && now < start);
+                        self.st.own.push(OwnEvent { title: e.title, start, remind: if passed { Remind::Before(0) } else { Remind::Usual } });
                         self.events_changed();
                         if f == Field::Todo {
                             self.st.day = day;
@@ -535,6 +603,18 @@ impl App {
                     clear(self);
                     self.set_field(None);
                     self.timer(s, false);
+                }
+            }
+            Field::Alarm => {
+                if self.add_alarm(&text) {
+                    clear(self);
+                }
+            }
+            Field::Later => {
+                if let Some(s) = quickadd::until(&text, util::local_now()) {
+                    clear(self);
+                    self.set_field(None);
+                    self.plan(s);
                 }
             }
             Field::WifiPassword => {
