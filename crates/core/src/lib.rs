@@ -11,6 +11,7 @@ pub mod i18n;
 pub mod ics;
 pub mod knob;
 pub mod layout;
+pub mod mcp;
 pub mod nightlight;
 pub mod quickadd;
 pub mod release;

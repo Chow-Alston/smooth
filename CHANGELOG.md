@@ -11,10 +11,16 @@ those who use Smooth: what they will notice, in plain words.
   Settings, Appearance.
 - Every page of the settings can go back to how it was in the beginning, and About has a button for all of them. Undo brings your
   settings back.
+- Agents can read your to-do list, add to it and tick entries off, if you let them. It is off until you switch it on under
+  *Settings → Privacy*.
 
 ### Better
 
 - Calmer motion: the song and the other islands glide when their content changes, and panels stretch less.
+
+### Fixed
+
+- With more than one screen, Liquid Glass rests when nothing moves behind it.
 
 ## 0.5.2
 

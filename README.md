@@ -18,6 +18,7 @@ original text follows [further down](#the-original-smooth).
 | [Clear button](#clear-button) | home panel, beside the tabs |
 | [Calendar travel](#calendar-travel) | home panel, a click on the month |
 | [Reminders and alarms](#reminders-and-alarms) | bell in the calendar, *Settings → Notifications* |
+| [To-dos for agents](#to-dos-for-agents) | *Settings → Privacy*. Off by default |
 | [Shut down timer](#shut-down-timer) | power menu, search, or an island you switch on under *Settings → Bar* |
 | [Silent updates](#silent-updates) | *Settings → About*. On by default |
 | [More to adjust](#more-to-adjust) | *Settings → Appearance*, and the end of every settings page |
@@ -153,6 +154,22 @@ to snooze it for 10 minutes and to stop it. There is also an island for the bar.
 Alarms and reminders work only while Smooth runs. They do not wake the computer.
 
 ![Alarms, the reminder of an entry, and an alarm that rings in the pill](docs/images/fork-alarms.webp)
+
+### To-dos for agents
+
+Agents that speak MCP can use your to-do list. This is off by default. Switch on *Let agents use my to-dos* under
+*Settings → Privacy*, then press *Copy setup* and paste the text into the settings of your agent. It looks like this, with the
+path of your own copy:
+
+```json
+{"mcpServers":{"smooth":{"command":"C:\\path\\to\\smooth.exe","args":["--mcp"]}}}
+```
+
+- **They can:** read the list, add entries, tick entries off and open them again.
+- **They cannot:** delete entries or change their text.
+
+Smooth must run for changes. Reading works without it. When you switch it off, it counts at once, also for agents that are
+already connected.
 
 ### Shut down timer
 

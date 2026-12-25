@@ -5,6 +5,7 @@ use smooth_shapes::color::{boost, tone, Color};
 use smooth_shapes::Rect;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use windows::core::*;
 use windows::Graphics::Effects::IGraphicsEffectSource;
 use windows::Graphics::SizeInt32;
@@ -17,6 +18,8 @@ use windows_numerics::{Vector2, Vector3};
 pub(crate) const SHRINK: f32 = 3.0;
 pub(crate) const STEP: f32 = 24.0;
 const DETAIL: f32 = 0.5;
+
+static PICTURES: AtomicU64 = AtomicU64::new(0);
 
 struct View {
     source: isize,
@@ -173,6 +176,10 @@ pub fn frames() -> u64 {
     unsafe { DCompositionGetFrameId(COMPOSITION_FRAME_ID_COMPLETED) }.unwrap_or(0)
 }
 
+pub fn pictures() -> u64 {
+    PICTURES.load(Ordering::Relaxed)
+}
+
 impl Desktop {
     pub fn new(gfx: &Rc<Gfx>, win: isize, size: (f32, f32), wall: Option<&CompositionBrush>, plain: Color, dark: bool) -> Result<Desktop> {
         let c = &gfx.compositor;
@@ -284,6 +291,7 @@ impl Flat {
         }
         if again {
             self.next = Some(gfx.capture(&self.stage, self.size)?);
+            PICTURES.fetch_add(1, Ordering::Relaxed);
         }
         Ok(again)
     }

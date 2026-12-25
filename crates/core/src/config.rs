@@ -207,6 +207,7 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    pub agents: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -358,7 +359,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, agents: false }
     }
 }
 impl Default for WeatherCfg {
@@ -511,6 +512,11 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn agents_stay_out_unless_let_in() {
+        assert!(!Config::parse("[alerts]\nagents = true\n").home.agents);
+        assert!(Config::parse("[home]\nagents = true\n").home.agents);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

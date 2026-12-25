@@ -19,7 +19,7 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
             c.bar = Bar { pins: b.pins, hidden_apps: b.hidden_apps, icons: b.icons, start_pins: b.start_pins, ..usual.bar };
         }
         Page::Scroll => c.scroll = Scroll { own: c.scroll.own, ..usual.scroll },
-        Page::Home => c.home = usual.home,
+        Page::Home => c.home = Home { agents: c.home.agents, ..usual.home },
         Page::Search => c.search = usual.search,
         Page::Alerts => c.alerts = usual.alerts,
         Page::Keys => {
@@ -33,7 +33,7 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
             }
         }
         Page::Feeds => c.weather.units = usual.weather.units,
-        Page::Privacy => c.feeds.clipboard = usual.feeds.clipboard,
+        Page::Privacy => (c.feeds.clipboard, c.home.agents) = (usual.feeds.clipboard, usual.home.agents),
         Page::About => c.general.updates = usual.general.updates,
     }
     c
@@ -103,7 +103,7 @@ mod tests {
                 labels: false,
                 ..own.bar
             },
-            home: Home { media: false, focus_minutes: 90, ..own.home },
+            home: Home { media: false, focus_minutes: 90, agents: true, ..own.home },
             weather: WeatherCfg { units: Units::Fahrenheit, ..own.weather },
             search: SearchCfg { engine: Engine::Brave, files: false, recent: false, all_apps: false },
             alerts: Alerts { do_not_disturb: true, in_pill: false, codes: false, seconds: 20, agents: Agents::All, shots: false, remind: -1, muted: vec!["d".into()] },
@@ -130,6 +130,11 @@ mod tests {
             repaired.repair();
             assert_eq!(repaired, c, "{p:?}");
         }
+    }
+    #[test]
+    fn agents_belong_to_the_page_that_shows_them() {
+        assert!(reset(Some(Page::Home), &changed()).home.agents);
+        assert!(!reset(Some(Page::Privacy), &changed()).home.agents);
     }
     #[test]
     fn all_pages_together_are_everything() {

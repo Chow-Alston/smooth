@@ -576,6 +576,13 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
+    pub fn todo_told(&mut self, c: &smooth_core::mcp::Change) {
+        let today = self.st.today();
+        if self.st.cfg.home.agents && c.apply(&mut self.st.todos, today) {
+            self.todos_changed();
+            self.save();
+        }
+    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
