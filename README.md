@@ -19,11 +19,12 @@ original text follows [further down](#the-original-smooth).
 | [Calendar travel](#calendar-travel) | home panel, a click on the month |
 | [Reminders and alarms](#reminders-and-alarms) | bell in the calendar, *Settings → Notifications* |
 | [Shut down timer](#shut-down-timer) | power menu, search, or an island you switch on under *Settings → Bar* |
+| [Silent updates](#silent-updates) | *Settings → About*. On by default |
 | [Smaller changes](#smaller-changes) | always on |
 
 It also has the fixes that the original received after version 0.4.1.
 
-There is no ready made download of this fork yet. See [how to build it](#building-this-fork).
+**[Download smooth.exe](https://github.com/basarersek/smooth/releases/latest)**, or see [how to build it](#building-this-fork).
 
 The pictures below are drawn by the program itself with made up data.
 
@@ -149,9 +150,23 @@ Open it from the power menu with *Shut down later…*, type `shut down 30` in th
 
 ![The shut down timer and the warning in the pill](docs/images/fork-shutdown.webp)
 
+### Silent updates
+
+New versions of this fork install themselves while you are away from the PC. The bar is gone for a second or two, then the
+new version runs with your settings and a running timer.
+
+- **When:** nobody has touched the PC for three minutes, no game or full screen window is in front, no alarm rings and no
+  shut down timer runs.
+- **Safety:** the file must match the sum that GitHub keeps for it, and it must start. If the new version ends right after its start,
+  the old one comes back and does not try that version again.
+- **Your choice:** switch *Automatic updates* off, and nothing is fetched until you press *Check for updates*.
+
+![The page About with the button to check for updates and the switch for automatic updates](docs/images/fork-updates.webp)
+
 ### Smaller changes
 
 - A new logo.
+- The power panel shows the modes only for a plan that uses them. Windows ignores them in plans such as High performance.
 - The live pictures of an app's windows move, fade and close together with their card.
 - The language is chosen from a drop down list.
 - Empty lists say so in one line.
@@ -166,8 +181,7 @@ Open it from the power menu with *Shut down later…*, type `shut down 30` in th
 3. Run `cargo build --release` in its folder.
 4. The program is `target\release\smooth.exe`. Start it with `--try` first. That puts it beside the Windows taskbar.
 
-Updates inside the app come from the [releases of this fork](https://github.com/basarersek/smooth/releases), not from the
-original.
+Updates come from the [releases of this fork](https://github.com/basarersek/smooth/releases), not from the original.
 
 ## The original Smooth
 
@@ -261,9 +275,8 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-This download is the original program, without the additions of this fork. For the fork, see [how to build it](#building-this-fork).
-
-Download `smooth.exe` from the [latest release of the original](https://github.com/fursonek/smooth/releases/latest). It is one file:
+Download `smooth.exe` from the [latest release of this fork](https://github.com/basarersek/smooth/releases/latest). The original is
+[here](https://github.com/fursonek/smooth/releases/latest). It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -279,9 +292,7 @@ Visual Studio C++ build tools, and run `cargo build --release`; the program is t
 
 Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
 
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. Smooth is back within a second or two, with a running timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
+**Updates** come from inside and install themselves. See [Silent updates](#silent-updates).
 
 ## What it costs
 

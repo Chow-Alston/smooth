@@ -5,7 +5,7 @@ use crate::jobs::{self, Link, Loader, Msg};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
-use crate::update::Answer;
+use crate::update::{Answer, Trouble};
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
@@ -75,6 +75,7 @@ pub enum Tick {
     Agents,
     /// Is there a new version?
     Update,
+    Install,
     /// What an update has left behind can go.
     Clean,
     Wheel,
@@ -101,6 +102,9 @@ const GIVE_BACK: u32 = 3;
 const CODE: Duration = Duration::from_secs(45);
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
+const RETRY: u64 = 30 * 60_000;
+const AWAY: u32 = 3 * 60;
+const ASK: u64 = 30_000;
 
 /// What must be written to disk.
 #[derive(Default)]
@@ -222,6 +226,8 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
+    brought: Option<Version>,
+    asked: bool,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     quit: bool,
@@ -315,6 +321,8 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
+            brought: None,
+            asked: false,
             pins_were: vec![],
             quit: false,
         };
@@ -658,7 +666,16 @@ impl App {
                     self.after(Tick::Update, LOOK);
                 }
             }
-            Tick::Clean if self.st.update.busy() => {}
+            Tick::Install => {
+                if self.st.update.stage == Stage::Waiting && self.st.cfg.general.updates {
+                    if self.undisturbed() {
+                        self.update(false);
+                    } else {
+                        self.later(Tick::Install, ASK);
+                    }
+                }
+            }
+            Tick::Clean if self.st.update.busy() || self.brought.is_some() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Wheel => {
                 let taken = scroll::waiting();
@@ -1062,11 +1079,30 @@ impl App {
                 self.quit();
             }
             Msg::Updated(Err(e)) => {
-                if self.panel() != Some(&What::Update) {
-                    self.say(tr("That did not work"), &e);
-                }
-                self.st.update.stage = Stage::Failed(e);
+                self.brought = None;
+                self.not_updated(e);
+            }
+            Msg::Brought(v, Ok(())) => {
+                self.brought = Some(v);
+                self.st.update.stage = Stage::Waiting;
                 self.dirty |= topic::UPDATE;
+                if self.asked {
+                    self.update(true);
+                } else {
+                    self.later(Tick::Install, ASK);
+                }
+            }
+            Msg::Brought(_, Err(Trouble::Network(_))) if !self.asked => {
+                self.st.update.stage = Stage::Rest;
+                self.dirty |= topic::UPDATE;
+                self.later(Tick::Update, RETRY);
+            }
+            Msg::Brought(v, Err(t)) => {
+                if matches!(t, Trouble::Version(_)) {
+                    self.memory.skip = v.to_string();
+                }
+                let (Trouble::Network(e) | Trouble::Folder(e) | Trouble::Version(e)) = t;
+                self.not_updated(e);
             }
             Msg::Agents(now) => {
                 if now != st.agents {
@@ -1879,6 +1915,7 @@ impl App {
         let was = self.memory.clone();
         let own = Version::own();
         let news = self.memory.begin(own);
+        let silent = std::mem::take(&mut self.memory.silent);
         if self.memory != was {
             crate::install::refresh();
             let _ = store::save(&crate::update::memory_file(), &self.memory);
@@ -1889,6 +1926,8 @@ impl App {
         self.after(Tick::Clean, 40_000);
         let own = own.to_string();
         match news {
+            Some(News::Updated) if silent => {}
+            Some(News::Failed(v)) if silent => self.st.update.stage = Stage::Failed(tr("Smooth {} did not start").replace("{}", &v)),
             Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
             Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
             None => {}
@@ -1909,13 +1948,50 @@ impl App {
             crate::update::look(&self.link);
         }
     }
+    pub fn update(&mut self, asked: bool) {
+        let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) else { return };
+        self.asked = asked;
+        self.dirty |= topic::UPDATE;
+        if self.brought != Some(r.version) {
+            self.st.update.stage = Stage::Fetching(0.0);
+            crate::update::fetch(&self.link, r);
+            return;
+        }
+        self.st.update.stage = Stage::Ready;
+        self.memory.silent = !asked;
+        let _ = store::save(&crate::update::memory_file(), &self.memory);
+        crate::update::install(&self.link, r, self.run.trial);
+    }
+    fn not_updated(&mut self, e: String) {
+        let v = self.st.update.newer().map(|r| r.version);
+        self.st.update.stage = Stage::Failed(e.clone());
+        self.dirty |= topic::UPDATE;
+        self.memory.silent = false;
+        if self.asked {
+            if self.panel() != Some(&What::Update) {
+                self.say(tr("That did not work"), &e);
+            }
+        } else if let Some(v) = v.filter(|v| !self.memory.skips(*v) && !self.quiet() && !self.game) {
+            if self.memory.tell(v) {
+                self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
+            }
+        }
+        let _ = store::save(&crate::update::memory_file(), &self.memory);
+    }
+    fn undisturbed(&self) -> bool {
+        let (st, shown) = (&self.st, &self.shown);
+        let open = shown.panel.is_some() || shown.menu.is_some() || shown.picker.is_some() || !matches!(self.grab, crate::input::Grab::None);
+        let telling = st.ring.is_some() || st.snoozed.is_some() || st.later.is_some() || st.toast.is_some() || st.code.is_some();
+        !open && !telling && !self.game && self.covered.is_empty() && util::idle_seconds() >= AWAY
+    }
     fn newest(&mut self, a: Answer) {
+        let silence = matches!(a, Answer::Silence);
         let u = &mut self.st.update;
         if u.busy() {
             return;
         }
-        let asked = u.stage == Stage::Looking;
-        u.stage = Stage::Rest;
+        let was = std::mem::take(&mut u.stage);
+        let asked = was == Stage::Looking;
         match a {
             Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
             Answer::Nothing => u.looked = Some(util::local_now()),
@@ -1923,12 +1999,34 @@ impl App {
                 if asked {
                     u.stage = Stage::Failed(tr("GitHub does not answer").into());
                 }
-                self.later(Tick::Update, 30 * 60_000);
+                self.later(Tick::Update, RETRY);
             }
         }
         self.dirty |= topic::UPDATE;
         // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
+        if self.brought == Some(v) {
+            self.st.update.stage = Stage::Waiting;
+            self.later(Tick::Install, ASK);
+            return;
+        }
+        if silence {
+            return;
+        }
+        if self.memory.skips(v) {
+            if !asked {
+                let e = tr("The new version does not start on this computer");
+                self.st.update.stage = if matches!(was, Stage::Failed(_)) { was } else { Stage::Failed(e.into()) };
+                return;
+            }
+        } else if self.st.cfg.general.updates && !self.run.trial {
+            if self.waiting(Tick::Clean) {
+                self.later(Tick::Update, ASK);
+            } else {
+                self.update(false);
+            }
+            return;
+        }
         let looking = asked || matches!(self.panel(), Some(What::Update));
         if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
@@ -2018,6 +2116,7 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+            self.later(Tick::Update, LOOK);
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

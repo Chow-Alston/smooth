@@ -57,7 +57,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
         ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
         ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
-        if x == Page::About && ui.st.update.newer().is_some() {
+        if x == Page::About && ui.st.offer().is_some() {
             ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
         }
     }
@@ -454,13 +454,19 @@ fn rows(l: &mut List, p: Page) {
             let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
             match (&u.stage, u.newer()) {
                 (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
+                (Stage::Waiting, Some(r)) if cfg.general.updates => {
+                    l.button(&title, &tr("Smooth {} installs while you are away").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update))
+                }
                 (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
                 (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
-                (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+                (Stage::Failed(e), _) => l.button(&title, e, tr("Check for updates"), Act::LookForUpdate),
+                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Check for updates"), Act::LookForUpdate),
+                (_, None) => l.button(&title, "", tr("Check for updates"), Act::LookForUpdate),
             }
-            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            if u.newer().is_none() && u.release.as_ref().is_some_and(|r| r.version == Version::own()) {
+                l.button(tr("What is new"), "", tr("Show"), Act::Open(What::Update));
+            }
+            l.toggle(tr("Automatic updates"), tr("New versions install while you are away"), cfg.general.updates, |c| c.general.updates ^= true);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }

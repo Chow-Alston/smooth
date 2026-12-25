@@ -3,7 +3,7 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## Fork
+## Next
 
 What this modified version adds to 0.4.1 of the [original](https://github.com/fursonek/smooth).
 
@@ -20,6 +20,7 @@ What this modified version adds to 0.4.1 of the [original](https://github.com/fu
 - Alarms. Type `7:30 weekdays gym`, and snooze or stop them in the pill. They ring only while Smooth runs.
 - A timer to shut down, restart or sleep. The pill warns one minute before, and you can cancel.
 - Click the month in the calendar to go to any month, and the year to go to any year.
+- Smooth updates itself while you are away from the PC. You can switch this off in *Settings → About* and check for updates there yourself.
 - A new logo.
 
 ### Better
@@ -32,6 +33,7 @@ What this modified version adds to 0.4.1 of the [original](https://github.com/fu
 - The language is chosen from a drop down list.
 - Empty lists say so in one line.
 - Updates come from the releases of this fork.
+- The power modes are shown only when the plan uses them. Windows ignores them in plans such as High performance.
 
 ### Fixed
 

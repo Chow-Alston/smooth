@@ -277,16 +277,17 @@ fn power(ui: &mut Ui, mut a: Rect) {
         };
         ui.text(&sub, rect(r.x, r.cy() + 2.0, r.w, 18.0), 12.5, 400, c.dim);
     }
-    if let Some(m) = st.mode {
-        ui.text(tr("Mode"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-        let items: Vec<_> = [Mode::Efficiency, Mode::Balanced, Mode::Performance].into_iter().map(|x| (mode_name(x).to_string(), x == m, Act::Mode(x))).collect();
-        ui.segments(a.cut_top(40.0), &items);
-        a.cut_top(12.0);
-    }
     ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
     for p in &st.plans {
         let r = a.cut_top(42.0).inset(0.0, 2.0);
         choice(ui, r, &p.name, p.active, Act::Plan(p.id));
+    }
+    if let Some(m) = st.mode {
+        a.cut_top(12.0);
+        let plan = st.plans.iter().find(|p| p.active).map_or("", |p| p.name.as_str());
+        ui.text(&tr("Mode for {}").replace("{}", plan), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+        let items: Vec<_> = [Mode::Efficiency, Mode::Balanced, Mode::Performance].into_iter().map(|x| (mode_name(x).to_string(), x == m, Act::Mode(x))).collect();
+        ui.segments(a.cut_top(40.0), &items);
     }
     a.cut_top(8.0);
     ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));

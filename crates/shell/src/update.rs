@@ -65,13 +65,22 @@ pub fn look(link: &Link) {
     });
 }
 
-/// Fetch it and put it in place. When that has worked, this program only has to end.
-pub fn fetch(link: &Link, r: Release, trial: bool) {
+pub enum Trouble {
+    Network(String),
+    Folder(String),
+    Version(String),
+}
+
+pub fn fetch(link: &Link, r: Release) {
     let link = link.clone();
     thread("update", move || {
-        let done = bytes(&link, &r).and_then(|b| replace(&exe(), &b, &r, trial));
-        link.send(Msg::Updated(done));
+        let done = write(&exe(), &[]).and_then(|_| bytes(&link, &r).map_err(Trouble::Network)).and_then(|b| bring(&exe(), &b, &r));
+        link.send(Msg::Brought(r.version, done));
     });
+}
+pub fn install(link: &Link, r: Release, trial: bool) {
+    let link = link.clone();
+    thread("update", move || link.send(Msg::Updated(swap(&exe(), &r, trial))));
 }
 fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
     let mut told = 0;
@@ -95,19 +104,26 @@ fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
     Ok(b)
 }
 
-fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), String> {
-    let (new, old) = (new(exe), old(exe));
-    let write = || {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&new)?;
-        f.write_all(bytes)?;
-        f.sync_all()
-    };
+fn write(exe: &Path, bytes: &[u8]) -> Result<(), Trouble> {
+    use std::io::Write;
+    let done = std::fs::File::create(new(exe)).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
     // A folder that belongs to administrators, for example.
-    write().map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
+    done.map_err(|e| Trouble::Folder(format!("{} {e}", tr("Smooth cannot change its own file:"))))
+}
+fn bring(exe: &Path, bytes: &[u8], r: &Release) -> Result<(), Trouble> {
+    write(exe, bytes)?;
+    let new = new(exe);
     if says(&new).as_deref() != Some(&format!("{} {}", smooth_core::APP, r.version)) {
         let _ = std::fs::remove_file(&new);
-        return Err(tr("The new version does not start on this computer").into());
+        return Err(Trouble::Version(tr("The new version does not start on this computer").into()));
+    }
+    Ok(())
+}
+fn swap(exe: &Path, r: &Release, trial: bool) -> Result<(), String> {
+    let (new, old) = (new(exe), old(exe));
+    if std::fs::read(&new).map_or(true, |b| sha256(&b) != r.sum) {
+        let _ = std::fs::remove_file(&new);
+        return Err(tr("What arrived is not what was published").into());
     }
     let _ = std::fs::remove_file(&old);
     // Windows lets a program that is running be renamed, but not overwritten.
@@ -190,17 +206,43 @@ mod tests {
         assert_eq!(new(exe), Path::new(r"C:\Some.folder\smooth.new.exe"));
         assert_eq!(old(exe).with_extension("").with_extension("exe"), exe);
     }
-    /// Something that is not the program must leave the running one alone.
-    #[test]
-    fn a_wrong_file_changes_nothing() {
-        let dir = std::env::temp_dir().join(format!("smooth-update-{}", std::process::id()));
+    fn folder(name: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("smooth-update-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("smooth.exe");
         std::fs::write(&exe, "the old one").unwrap();
-        let r = Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum: String::new(), page: String::new() };
-        assert!(replace(&exe, b"not a program", &r, false).is_err());
+        (dir, exe)
+    }
+    fn release(sum: String) -> Release {
+        Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum, page: String::new() }
+    }
+    /// Something that is not the program must leave the running one alone.
+    #[test]
+    fn a_wrong_file_changes_nothing() {
+        let (dir, exe) = folder("wrong");
+        assert!(bring(&exe, b"not a program", &release(String::new())).is_err());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn a_file_that_changed_while_it_waited_is_not_installed() {
+        let (dir, exe) = folder("changed");
+        assert!(swap(&exe, &release(sha256(b"new")), false).is_err());
+        std::fs::write(new(&exe), "something else").unwrap();
+        assert!(swap(&exe, &release(sha256(b"new")), false).is_err());
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn everything_goes_back_when_nobody_can_watch_over_the_start() {
+        let (dir, exe) = folder("back");
+        std::fs::write(new(&exe), "new").unwrap();
+        assert!(swap(&exe, &release(sha256(b"new")), false).is_err());
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
+        assert_eq!(std::fs::read_to_string(new(&exe)).unwrap(), "new");
+        assert!(!old(&exe).exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

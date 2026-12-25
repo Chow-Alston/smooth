@@ -155,7 +155,7 @@ pub struct General {
     pub date: DateStyle,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub for new versions.
+    /// Ask GitHub for new versions and install them.
     pub updates: bool,
 }
 

@@ -45,8 +45,39 @@ const BEST: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
 fn powrprof(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
     unsafe { GetProcAddress(LoadLibraryExW(w!("powrprof.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?, name) }
 }
+const ANY_GROUP: GUID = GUID::from_u128(0xfea3413e_7e05_4911_9a71_700331f1c294);
+const PLAN_TYPE: GUID = GUID::from_u128(0x245d8541_3943_4422_b025_13a784f679b7);
+const BALANCED: u32 = 2;
+
+fn active_plan() -> Option<GUID> {
+    unsafe {
+        let mut p = std::ptr::null_mut();
+        if PowerGetActiveScheme(None, &mut p).is_err() || p.is_null() {
+            return None;
+        }
+        let g = *p;
+        let _ = LocalFree(Some(HLOCAL(p as _)));
+        Some(g)
+    }
+}
+fn takes_modes(plan: &GUID) -> bool {
+    let mut kind = 0u32;
+    let plugged = battery().is_none_or(|b| b.plugged);
+    let ok = unsafe {
+        if plugged {
+            PowerReadACValueIndex(None, Some(plan), Some(&ANY_GROUP), Some(&PLAN_TYPE), &mut kind).is_ok()
+        } else {
+            PowerReadDCValueIndex(None, Some(plan), Some(&ANY_GROUP), Some(&PLAN_TYPE), &mut kind) == 0
+        }
+    };
+    !ok || kind == BALANCED
+}
+
 /// The slider in Windows' power settings. `None` when the current plan has no modes.
 pub fn mode() -> Option<Mode> {
+    if !active_plan().is_some_and(|p| takes_modes(&p)) {
+        return None;
+    }
     unsafe {
         let f: unsafe extern "system" fn(*mut GUID) -> u32 = std::mem::transmute(powrprof(s!("PowerGetEffectiveOverlayScheme"))?);
         let mut g = GUID::zeroed();
@@ -78,14 +109,7 @@ pub struct Plan {
 }
 pub fn plans() -> Vec<Plan> {
     unsafe {
-        let mut p = std::ptr::null_mut();
-        let active = if PowerGetActiveScheme(None, &mut p).is_ok() && !p.is_null() {
-            let g = *p;
-            let _ = LocalFree(Some(HLOCAL(p as _)));
-            g
-        } else {
-            GUID::zeroed()
-        };
+        let active = active_plan().unwrap_or_default();
         let mut out = vec![];
         for i in 0.. {
             let (mut g, mut n) = (GUID::zeroed(), 16u32);

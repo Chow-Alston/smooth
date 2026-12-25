@@ -57,6 +57,7 @@ pub enum Msg {
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
+    Brought(smooth_core::release::Version, Result<(), crate::update::Trouble>),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
     /// The threads of T3 Code, if they could be read.

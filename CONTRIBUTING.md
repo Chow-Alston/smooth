@@ -32,13 +32,13 @@ cargo test --workspace
 
 ## Making a release
 
-1. Write a section `## x.y.z` at the top of [CHANGELOG.md](CHANGELOG.md). It is the text of the release and what people read before they update.
+1. Write what changed under `## Next` at the top of [CHANGELOG.md](CHANGELOG.md). It is the text of the release and what people read about it.
    Use headings, lists and plain sentences; the program shows nothing else.
-2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` follows.
-3. Commit, then `git tag vx.y.z` and `git push origin main vx.y.z`.
+2. Commit, and run `tools\release.ps1`. It raises the last number of the version. For another one, add it: `tools\release.ps1 0.6.0`.
 
-[The workflow](.github/workflows/release.yml) compares the three, tests, builds and publishes. Every copy of Smooth offers the new version within six hours,
-so try the build before the tag. To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one.
+The script writes the version, checks and tests everything, and pushes the tag. [The workflow](.github/workflows/release.yml) tests again,
+builds and publishes. Every copy of Smooth asks for new versions every six hours and installs them by itself, so try the build before
+you release it. To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one.
 
 ## Reporting a problem
 
