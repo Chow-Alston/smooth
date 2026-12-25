@@ -15,6 +15,7 @@ const WHOLE: Vector2 = Vector2 { X: 1.0, Y: 1.0 };
 const COARSE: usize = 2;
 const FINE: f32 = 0.6;
 const SOFTEN: f32 = 4.5;
+const SHARPEST: f32 = 0.15;
 const SPARE: f32 = 9.0;
 const SHARE: f32 = 0.38;
 const MOST: f32 = 0.49;
@@ -83,7 +84,8 @@ impl Ring<'_> {
         Ok(ring)
     }
     fn soft(&self, rings: &ContainerVisual, unit: f32) -> Result<SpriteVisual> {
-        let (c, spare) = (self.c, SPARE * unit * self.amount.blur);
+        let soft = self.amount.blur.max(SHARPEST);
+        let (c, spare) = (self.c, SPARE * unit * soft);
         rings.SetScale(Vector3 { X: 1.0 / SHRINK, Y: 1.0 / SHRINK, Z: 1.0 })?;
         rings.SetOffset(Vector3 { X: spare / SHRINK, Y: spare / SHRINK, Z: 0.0 })?;
         let room = c.CreateContainerVisual()?;
@@ -95,7 +97,7 @@ impl Ring<'_> {
         bent.StartAnimation(h!("SourceSize"), &size)?;
         let source = c.CreateSurfaceBrushWithSurface(&bent)?;
         source.SetStretch(CompositionStretch::Fill)?;
-        let blur = Effect::blur(CompositionEffectSourceParameter::Create(h!("bent"))?.cast()?, SOFTEN * unit * self.amount.blur / SHRINK);
+        let blur = Effect::blur(CompositionEffectSourceParameter::Create(h!("bent"))?.cast()?, SOFTEN * unit * soft / SHRINK);
         let brush = c.CreateEffectFactory(&blur)?.CreateBrush()?;
         brush.SetSourceParameter(h!("bent"), &source)?;
         let sheet = c.CreateSpriteVisual()?;
