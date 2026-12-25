@@ -411,6 +411,7 @@ impl Overlay {
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,
+                        _ if views::glides(&s.what, &what) => motion.glide(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };

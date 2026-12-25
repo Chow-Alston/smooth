@@ -183,6 +183,9 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    pub fn glide(&self) -> Option<Spring> {
+        self.spring(17.0, 1.0)
+    }
     pub fn trail(&self, n: usize) -> Option<Spring> {
         self.spring(18.0 * 0.92f32.powi(n.min(4) as i32), 0.86)
     }
@@ -306,7 +309,7 @@ mod tests {
     #[test]
     fn reduced_motion_is_instant() {
         let m = Motion { reduced: true, ..Default::default() };
-        assert!(m.panel().is_none() && m.content_in().is_zero());
+        assert!(m.panel().is_none() && m.glide().is_none() && m.content_in().is_zero());
         let mut a = Animated::new(0.0);
         a.go(Instant::now(), 5.0, m.panel());
         assert_eq!(a.value(Instant::now()), 5.0);
@@ -326,5 +329,6 @@ mod tests {
         assert_eq!(m.panel().unwrap().overshoot(), 0.0);
         assert_eq!(m.emerge(1.0).unwrap().overshoot(), 0.0);
         assert!(m.hop().is_zero());
+        assert_eq!(Motion::default().glide().unwrap().overshoot(), 0.0);
     }
 }

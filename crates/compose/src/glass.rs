@@ -63,7 +63,7 @@ pub struct GlassStyle {
 }
 
 const THICK: Spring = Spring::new(9.0, 0.72);
-const LOOSE: f32 = 0.78;
+const LOOSE: f32 = 0.83;
 const SPREADING: [f32; 5] = [1.3, 1.0, 1.3, 0.95, 0.8];
 const GATHERING: [f32; 5] = [0.95, 1.25, 0.95, 1.25, 1.0];
 const POURED: f32 = 0.85;
@@ -71,10 +71,10 @@ const PRESSED: f32 = 0.55;
 const BULGE: (f32, f32) = (0.2, 80.0);
 const FAR: f32 = 30.0;
 const DROP: (f32, f32, f32) = (0.3, 26.0, 110.0);
-const FLEX: (f32, f32, f32) = (80.0, 0.085, 0.16);
+const FLEX: (f32, f32, f32) = (50.0, 0.05, 0.10);
 const FULL: f32 = 160.0;
-const LIMBER: (f32, f32) = (0.28, 0.34);
-const SQUASH: f32 = 0.07;
+const LIMBER: (f32, f32) = (0.45, 0.55);
+const SQUASH: f32 = 0.04;
 
 pub(crate) const LIGHT: [(f32, f32); 5] = [(0.0, 1.0), (0.24, 0.42), (0.5, 0.20), (0.76, 0.34), (1.0, 0.80)];
 
@@ -437,24 +437,31 @@ impl Glass {
         let mut vals = self.values.borrow_mut();
         let far = [2, 3].map(|i| target[i] - vals[i].target());
         let flows = unit > 0.0 && far.iter().any(|d| d.abs() > FAR * unit);
+        let Some(on) = spring.filter(|_| flows) else {
+            drop(vals);
+            return self.glide_to(s, spring);
+        };
         let grows = far.iter().sum::<f32>() > 0.0;
         for (i, a) in vals.iter_mut().enumerate() {
-            if a.target() == target[i] && (spring.is_some() || a.settled(now)) && !(flows && i == 4) {
+            if a.target() == target[i] && i != 4 {
                 continue;
             }
-            match spring.filter(|_| flows) {
-                Some(s) => {
-                    let (pace, zeta) = if grows { (SPREADING[i], s.zeta * LOOSE) } else { (GATHERING[i], s.zeta) };
-                    let s = Spring::new(s.omega * pace, zeta);
-                    let bulge = if i == 4 { s.kick((target[2].min(target[3]) * BULGE.0).min(BULGE.1 * unit)) } else { 0.0 };
-                    launch(&self.props, NAMES[i], a, target[i], s, bulge, now)?;
-                }
-                None => drive(&self.gfx.compositor, &self.props, NAMES[i], a, target[i], spring, now)?,
-            }
+            let (pace, zeta) = if grows { (SPREADING[i], on.zeta * LOOSE) } else { (GATHERING[i], on.zeta) };
+            let s = Spring::new(on.omega * pace, zeta);
+            let bulge = if i == 4 { s.kick((target[2].min(target[3]) * BULGE.0).min(BULGE.1 * unit)) } else { 0.0 };
+            launch(&self.props, NAMES[i], a, target[i], s, bulge, now)?;
         }
-        if let Some(s) = spring.filter(|_| flows) {
-            self.swell(POURED)?;
-            self.bend(stretch(far, (target[2], target[3]), unit), s)?;
+        self.swell(POURED)?;
+        self.bend(stretch(far, (target[2], target[3]), unit), on)
+    }
+    pub fn glide_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
+        let now = Instant::now();
+        let target = self.numbers(s);
+        for (i, a) in self.values.borrow_mut().iter_mut().enumerate() {
+            if a.target() == target[i] && (spring.is_some() || a.settled(now)) {
+                continue;
+            }
+            drive(&self.gfx.compositor, &self.props, NAMES[i], a, target[i], spring, now)?;
         }
         Ok(())
     }
@@ -683,6 +690,97 @@ pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_motion::{Motion, Speed, Style};
+    use windows::System::DispatcherQueueController;
+
+    const SMALL: (f32, f32) = (180.0, 48.0);
+    const WIDE: (f32, f32) = (330.0, 48.0);
+    const PANEL: (f32, f32) = (520.0, 815.0);
+    const LONG: u64 = 3000;
+
+    fn stage() -> (DispatcherQueueController, Rc<Gfx>) {
+        use windows::Win32::System::WinRT::*;
+        let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
+        (queue, Gfx::new().unwrap())
+    }
+    fn motions() -> impl Iterator<Item = Motion> {
+        [Style::Springy, Style::Calm].into_iter().flat_map(|style| [Speed::Relaxed, Speed::Normal, Speed::Snappy].map(|speed| Motion { style, speed, reduced: false }))
+    }
+    fn sized((w, h): (f32, f32)) -> Shape {
+        Shape { rect: rect(960.0 - w / 2.0, 1070.0 - h, w, h), radius: (h / 2.0).min(28.0) }
+    }
+    fn island(gfx: &Rc<Gfx>, size: (f32, f32)) -> Glass {
+        let g = Glass::new(gfx, (1920.0, 1080.0)).unwrap();
+        g.unit.set(1.0);
+        g.set_anchor(0.5, 1.0).unwrap();
+        g.move_to(sized(size), None).unwrap();
+        g
+    }
+    fn over_time<T>(from: Instant, f: impl Fn(Instant) -> T) -> Vec<T> {
+        (0..LONG).map(|ms| f(from + Duration::from_millis(ms))).collect()
+    }
+
+    #[test]
+    fn an_island_that_stays_one_only_glides() {
+        let (_queue, gfx) = stage();
+        for m in motions() {
+            let g = island(&gfx, SMALL);
+            for (from, to) in [(SMALL, WIDE), (WIDE, SMALL)] {
+                g.move_to(sized(from), None).unwrap();
+                g.glide_to(sized(to), m.glide()).unwrap();
+                let start = Instant::now();
+                let widths = over_time(start, |t| g.shape(t).rect.w);
+                let (low, high) = (from.0.min(to.0), from.0.max(to.0));
+                assert!(widths.iter().all(|w| (low - 0.01..=high + 0.01).contains(w)), "{m:?}");
+                assert!(widths.windows(2).all(|w| (w[1] - w[0]) * (to.0 - from.0) >= -0.01), "{m:?}");
+                assert_eq!(*widths.last().unwrap(), to.0);
+                assert!(over_time(start, |t| (g.flex.borrow().value(t), g.thick.borrow().value(t))).iter().all(|v| *v == (0.0, 1.0)));
+                assert!(over_time(start, |t| g.shape(t).radius).iter().all(|r| *r == sized(to).radius));
+            }
+        }
+    }
+    #[test]
+    fn neighbours_keep_their_distance_even_when_interrupted() {
+        let (_queue, gfx) = stage();
+        const GAP: f32 = 8.0;
+        let beside = |size: (f32, f32)| {
+            let s = sized(size);
+            Shape { rect: rect(s.rect.right() + GAP, s.rect.y, SMALL.0, s.rect.h), radius: s.radius }
+        };
+        for m in motions() {
+            let (a, b) = (island(&gfx, SMALL), island(&gfx, SMALL));
+            b.move_to(beside(SMALL), None).unwrap();
+            for size in [WIDE, SMALL, (200.0, 48.0)] {
+                a.glide_to(sized(size), m.glide()).unwrap();
+                b.glide_to(beside(size), m.glide()).unwrap();
+                let gaps = over_time(Instant::now(), |t| b.shape(t).rect.x - a.shape(t).rect.right());
+                assert!(gaps.iter().all(|g| (g - GAP).abs() < 1.0), "{m:?}");
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        }
+    }
+    #[test]
+    fn a_panel_stretches_and_swings_back_once() {
+        let (_queue, gfx) = stage();
+        for m in motions() {
+            let g = island(&gfx, SMALL);
+            g.move_to(sized(PANEL), m.panel()).unwrap();
+            let start = Instant::now();
+            let flex = over_time(start, |t| g.flex.borrow().value(t));
+            let first = flex.iter().copied().fold(0.0, f32::min);
+            let second = flex.iter().copied().fold(0.0, f32::max);
+            let (pixels, share) = (-first * PANEL.1, second / -first);
+            assert!((40.0..=FLEX.0 + 0.5).contains(&pixels), "{m:?}: {pixels}");
+            assert!(share < if m.style == Style::Calm { 0.15 } else { 0.25 }, "{m:?}: {share}");
+            let tallest = over_time(start, |t| g.shape(t).rect.h).into_iter().fold(0.0, f32::max);
+            let over = (tallest - PANEL.1) / PANEL.1;
+            println!("{m:?}: stretch {pixels:.1} px, back {:.1} px ({share:.3}), size over by {over:.4}", second * PANEL.1);
+            if m.style == Style::Calm {
+                assert!(over < 0.01, "{over}");
+            }
+        }
+    }
     #[test]
     fn it_stretches_the_way_it_grows() {
         let tall = stretch([0.0, 700.0], (520.0, 815.0), 1.0);
@@ -695,10 +793,7 @@ mod tests {
     }
     #[test]
     fn every_kind_of_glass_can_be_made() {
-        use windows::Win32::System::WinRT::*;
-        let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
-        let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
-        let gfx = Gfx::new().unwrap();
+        let (_queue, gfx) = stage();
         for dark in [true, false] {
             let p = Palette::liquid(dark, smooth_shapes::color::rgb(0x0091ff), 0.5);
             let picture = gfx.layer().unwrap();

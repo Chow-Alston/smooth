@@ -996,6 +996,7 @@ impl Surface {
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
             change = views::Change::Page;
         }
+        let glides = views::glides(&self.what, what);
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
@@ -1037,7 +1038,12 @@ impl Surface {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;
-        self.glass.move_to(self.shape(cx, r), spring)
+        let shape = self.shape(cx, r);
+        if glides {
+            self.glass.glide_to(shape, spring)
+        } else {
+            self.glass.move_to(shape, spring)
+        }
     }
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;

@@ -39,7 +39,7 @@ hairline of light runs around it. It is off by default.
 
 The panels are captured from the running program and laid over the two made up windows that were behind them.
 
-The glass also moves like a liquid. A panel grows out of a drop, shoots up tall and thin, swings wide and settles. It gives way
+The glass also moves like a liquid. A panel grows out of a drop, stretches a little, swings back once and settles. It gives way
 when you press it, and the mark on the chosen tab stretches on its way. Dark and light fade into each other.
 
 ![Animation: a panel grows out of a drop, in dark and in light glass](docs/images/fork-morph.webp)

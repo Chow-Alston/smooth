@@ -12,6 +12,10 @@ those who use Smooth: what they will notice, in plain words.
 - Every page of the settings can go back to how it was in the beginning, and About has a button for all of them. Undo brings your
   settings back.
 
+### Better
+
+- Calmer motion: the song and the other islands glide when their content changes, and panels stretch less.
+
 ## 0.5.2
 
 ### Better
