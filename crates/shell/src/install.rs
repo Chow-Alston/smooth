@@ -1,6 +1,7 @@
 //! Everything written outside the data folder: starting with Windows, the installed copy, and
 //! the connection to Claude Code. All of it belongs to the current user and can be undone.
 use crate::win::{call, Call};
+use crate::{guard, update};
 use smooth_core::i18n::tr;
 use smooth_core::store::write_atomic;
 use smooth_core::APP;
@@ -24,7 +25,7 @@ const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth";
 
-fn exe() -> PathBuf {
+pub fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
 fn wrong(m: impl std::fmt::Display) -> Error {
@@ -64,7 +65,10 @@ fn stop(file: &Path) -> Done {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(wrong(tr("Smooth is still running")))
+    if guard::running() {
+        return Err(wrong(tr("Smooth is still running")));
+    }
+    update::free(file, file).map(drop).map_err(wrong)
 }
 
 /// Copy this program to the user's programs, with a shortcut and an entry in Installed apps.
@@ -127,9 +131,7 @@ pub fn uninstall() -> Done {
     let _ = claude_undo();
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
-    if exe() == to {
-        crate::update::clean();
-    }
+    update::clean(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
     let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
@@ -137,13 +139,13 @@ pub fn uninstall() -> Done {
         let _ = std::fs::remove_dir_all(util::data_dir());
     }
     ask(tr("Smooth has been removed."), MB_OK | MB_ICONINFORMATION);
-    if exe() == to {
+    let left = if guard::running() { Some(to.clone()) } else { update::free(&to, &to).unwrap_or(Some(to)) };
+    if let Some(left) = left {
         // A running program cannot delete itself, so a command does it a moment later:
         // this one file, and its folder if nothing else is in it.
-        let line = format!("/C ping -n 4 127.0.0.1 >nul & del /q \"{}\" & rmdir \"{}\"", to.display(), home().display());
+        let line = format!("/C ping -n 4 127.0.0.1 >nul & del /q \"{}\" & rmdir \"{}\"", left.display(), home().display());
         Command::new("cmd.exe").raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW.0).spawn().map_err(wrong)?;
     } else {
-        let _ = std::fs::remove_file(&to);
         let _ = std::fs::remove_dir(home());
     }
     Ok(())

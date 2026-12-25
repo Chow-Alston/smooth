@@ -443,6 +443,10 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
+            l.toggle(tr("Let agents use my to-dos"), tr("They can read, add and tick off, but not delete"), cfg.home.agents, |c| c.home.agents ^= true);
+            if cfg.home.agents {
+                l.button(tr("Connect an agent"), "", tr("Copy setup"), Act::Copy(smooth_core::mcp::setup(&crate::install::exe().to_string_lossy())));
+            }
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));

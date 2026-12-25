@@ -10,26 +10,46 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// replace with the next save, so a file that is busy is tried again, and one that is not proper
 /// text is copied to `.bad` first.
 pub fn read(path: &Path) -> Option<String> {
-    for wait in [0, 50, 150, 400, 900] {
-        std::thread::sleep(std::time::Duration::from_millis(wait));
-        match std::fs::read(path) {
-            Ok(b) => {
-                if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
-                    // What Notepad calls Unicode.
-                    return Some(String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()));
-                }
-                let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&b);
-                if std::str::from_utf8(b).is_err() {
-                    let _ = std::fs::copy(path, path.with_extension("bad"));
-                }
-                return Some(String::from_utf8_lossy(b).into_owned());
+    match bytes(path) {
+        Ok(b) => {
+            let (text, proper) = decode(&b);
+            if !proper {
+                let _ = std::fs::copy(path, path.with_extension("bad"));
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(_) => {}
+            Some(text)
+        }
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                let _ = std::fs::rename(path, path.with_extension("bad"));
+            }
+            None
         }
     }
-    let _ = std::fs::rename(path, path.with_extension("bad"));
-    None
+}
+
+pub fn peek(path: &Path) -> std::io::Result<String> {
+    bytes(path).map(|b| decode(&b).0)
+}
+
+fn bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut found = std::fs::read(path);
+    for wait in [50, 150, 400, 900] {
+        if !found.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        found = std::fs::read(path);
+    }
+    found
+}
+
+fn decode(b: &[u8]) -> (String, bool) {
+    if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
+        // What Notepad calls Unicode.
+        return (String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()), true);
+    }
+    let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(b);
+    (String::from_utf8_lossy(b).into_owned(), std::str::from_utf8(b).is_ok())
 }
 
 /// Reads a file, or gives the default. A file that makes no sense is kept as `.bad`.
@@ -159,6 +179,7 @@ mod tests {
         assert_eq!(read(&p), None);
         for (bytes, text, kept) in [(&b"\xef\xbb\xbf\xc5\xbb"[..], "Ż", false), (b"\xff\xfe\x7b\x01a\0", "Ża", false), (b"a = \xaf", "a = \u{fffd}", true)] {
             std::fs::write(&p, bytes).unwrap();
+            assert_eq!((peek(&p).ok().as_deref(), bad.exists()), (Some(text), false));
             assert_eq!((read(&p).as_deref(), bad.exists()), (Some(text), kept));
         }
         let _ = std::fs::remove_file(&p);

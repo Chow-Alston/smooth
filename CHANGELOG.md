@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- Agents can read your to-do list, add to it and tick entries off, if you let them. It is off until you switch it on under
+  *Settings → Privacy*.
+
+### Fixed
+
+- With more than one screen, Liquid Glass rests when nothing moves behind it.
+
 ## 0.5.2
 
 ### Better

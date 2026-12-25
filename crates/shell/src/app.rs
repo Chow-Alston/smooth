@@ -676,7 +676,7 @@ impl App {
                 }
             }
             Tick::Clean if self.st.update.busy() || self.brought.is_some() => {}
-            Tick::Clean => crate::update::clean(),
+            Tick::Clean => crate::update::clean(&crate::install::exe()),
             Tick::Wheel => {
                 let taken = scroll::waiting();
                 if taken != self.st.wheel_taken {
@@ -775,6 +775,7 @@ impl App {
             }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
+            Ev::Todo(c) => self.todo_told(&c),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),

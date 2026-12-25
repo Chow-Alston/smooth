@@ -1,6 +1,7 @@
 //! Updating. The new version is fetched, checked and tried before anything is replaced. The old file
 //! stays next to it, and that old program watches over the first seconds of the new one: if it does not
 //! start, everything goes back to how it was.
+use crate::install::exe;
 use crate::jobs::{Link, Msg};
 use crate::{guard, win};
 use smooth_core::i18n::tr;
@@ -14,6 +15,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
 
+const FIRST_ASIDE: u32 = 2;
+
 /// What came of looking for a new version.
 pub enum Answer {
     Newest(Release),
@@ -26,9 +29,6 @@ pub enum Answer {
 pub fn memory_file() -> PathBuf {
     crate::app::file("update.json")
 }
-fn exe() -> PathBuf {
-    std::env::current_exe().unwrap_or_default()
-}
 /// The files next to the program that updating needs: the one to come and the one before.
 fn new(exe: &Path) -> PathBuf {
     exe.with_extension("new.exe")
@@ -37,9 +37,28 @@ fn old(exe: &Path) -> PathBuf {
     exe.with_extension("old.exe")
 }
 /// Once nobody needs them any more.
-pub fn clean() {
-    for f in [new(&exe()), old(&exe())] {
+pub fn clean(exe: &Path) {
+    let _ = std::fs::remove_file(new(exe));
+    let Some(files) = exe.parent().and_then(|d| std::fs::read_dir(d).ok()) else { return };
+    for f in files.flatten().map(|f| f.path()).filter(|f| is_old(exe, f)) {
         let _ = std::fs::remove_file(f);
+    }
+}
+fn aside(exe: &Path, n: u32) -> PathBuf {
+    exe.with_extension(format!("old.{n}.exe"))
+}
+fn is_old(exe: &Path, file: &Path) -> bool {
+    let same = |a: &Path| a.file_name().zip(file.file_name()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
+    let number = file.file_stem().and_then(|s| Path::new(s).extension()).and_then(|n| n.to_str()?.parse().ok());
+    same(&old(exe)) || number.is_some_and(|n| n >= FIRST_ASIDE && same(&aside(exe, n)))
+}
+pub fn free(exe: &Path, file: &Path) -> std::io::Result<Option<PathBuf>> {
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            let to = (FIRST_ASIDE..=u32::MAX).map(|n| aside(exe, n)).find(|f| !f.exists()).ok_or(e)?;
+            std::fs::rename(file, &to).map(|_| Some(to))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -106,7 +125,7 @@ fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
 
 fn write(exe: &Path, bytes: &[u8]) -> Result<(), Trouble> {
     use std::io::Write;
-    let done = std::fs::File::create(new(exe)).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
+    let done = free(exe, &new(exe)).and_then(|_| std::fs::File::create(new(exe))).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
     // A folder that belongs to administrators, for example.
     done.map_err(|e| Trouble::Folder(format!("{} {e}", tr("Smooth cannot change its own file:"))))
 }
@@ -125,7 +144,7 @@ fn swap(exe: &Path, r: &Release, trial: bool) -> Result<(), String> {
         let _ = std::fs::remove_file(&new);
         return Err(tr("What arrived is not what was published").into());
     }
-    let _ = std::fs::remove_file(&old);
+    let _ = free(exe, &old);
     // Windows lets a program that is running be renamed, but not overwritten.
     let swapped = std::fs::rename(exe, &old).and_then(|_| std::fs::rename(&new, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))));
     swapped.map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
@@ -188,7 +207,7 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
         return;
     }
     // Its guard may still be busy with the taskbar, so the file can be renamed but not deleted.
-    let _ = std::fs::remove_file(new(&exe));
+    let _ = free(&exe, &new(&exe));
     if std::fs::rename(&exe, new(&exe)).and_then(|_| std::fs::rename(&me, &exe)).is_ok() {
         let mut m: Memory = store::load(&memory_file());
         m.failed = version.into();
@@ -233,6 +252,68 @@ mod tests {
         assert!(swap(&exe, &release(sha256(b"new")), false).is_err());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    fn busy(exe: &Path) -> Child {
+        std::fs::copy(Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\sort.exe"), exe).unwrap();
+        Command::new(exe).stdin(Stdio::piped()).stdout(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).spawn().unwrap()
+    }
+    fn end(mut p: Child) {
+        p.kill().unwrap();
+        p.wait().unwrap();
+    }
+    fn names(dir: &Path) -> Vec<String> {
+        let mut v: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        v.sort();
+        v
+    }
+    fn soon(ok: impl Fn() -> bool) -> bool {
+        (0..100).any(|_| {
+            let yes = ok();
+            if !yes {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            yes
+        })
+    }
+    #[test]
+    fn a_name_in_use_is_freed_and_the_leftovers_go_later() {
+        let (dir, exe) = folder("busy");
+        let foreign = ["other.old.exe", "smooth.old.02.exe", "smooth.old.1.exe", "smooth.old.2.txt", "smooth.old.x.exe", "smooth.older.exe"];
+        for f in foreign {
+            std::fs::write(dir.join(f), "").unwrap();
+        }
+        let first = busy(&exe);
+        assert_eq!(free(&exe, &exe).unwrap(), Some(aside(&exe, 2)));
+        assert!(!exe.exists());
+        let second = busy(&exe);
+        assert_eq!(free(&exe, &exe).unwrap(), Some(aside(&exe, 3)));
+        assert_eq!(free(&exe, &exe).unwrap(), None);
+        std::fs::write(old(&exe), "").unwrap();
+        clean(&exe);
+        assert!(aside(&exe, 2).exists() && aside(&exe, 3).exists() && !old(&exe).exists());
+        end(first);
+        end(second);
+        assert!(soon(|| {
+            clean(&exe);
+            names(&dir) == foreign
+        }));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn an_update_goes_through_while_older_copies_run() {
+        let (dir, exe) = folder("agents");
+        let (before, now) = (busy(&old(&exe)), busy(&exe));
+        std::fs::write(new(&exe), "new").unwrap();
+        assert_eq!(swap(&exe, &release(sha256(b"new")), false), Ok(()));
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
+        assert_eq!(names(&dir), ["smooth.exe", "smooth.old.2.exe", "smooth.old.exe"]);
+        end(before);
+        end(now);
+        assert!(soon(|| {
+            clean(&exe);
+            names(&dir) == ["smooth.exe"]
+        }));
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]

@@ -10,6 +10,7 @@ mod input;
 mod install;
 mod jobs;
 mod layout;
+mod mcp;
 mod overlay;
 mod pick;
 mod render;
@@ -35,6 +36,7 @@ const HELP: &str = "smooth [option]
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
   --uninstall   remove that copy
+  --mcp         let an agent use your to-dos over stdin and stdout, if the settings allow it
   --version";
 
 /// How long to wait for Explorer where there is nothing else to do.
@@ -78,6 +80,7 @@ fn main() {
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
         "--claude-statusline" => install::claude_line(),
+        "--mcp" => mcp::serve(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {

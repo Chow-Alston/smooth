@@ -1,11 +1,13 @@
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
-use smooth_platform::util::{hwnd, id};
+use smooth_core::mcp::{Change, LARGEST};
+use smooth_platform::util::{data_dir, hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
@@ -48,6 +50,7 @@ pub enum Ev {
     Ending,
     /// Another instance was started with this request.
     Call(Call),
+    Todo(Change),
     /// Files or text dragged over a window; `None` when it leaves.
     Drag(isize, Option<(i32, i32)>),
     Drop(isize, Vec<String>, Option<String>),
@@ -73,6 +76,8 @@ thread_local! {
 pub const WAKE: u32 = WM_APP + 1;
 /// Callback of the reserved strips.
 pub const STRIP: u32 = WM_APP + 2;
+const TODO: usize = 0x546f_446f;
+const ANSWER_MS: u32 = 1000;
 
 pub fn push(e: Ev) {
     QUEUE.with_borrow_mut(|q| {
@@ -111,6 +116,17 @@ pub fn text_cursor(on: bool) {
 
 fn call_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
+}
+
+unsafe fn told(l: LPARAM) -> Option<Change> {
+    unsafe {
+        let c = (l.0 as *const COPYDATASTRUCT).as_ref()?;
+        let size = c.cbData as usize;
+        if c.dwData != TODO || c.lpData.is_null() || size > LARGEST {
+            return None;
+        }
+        Change::unpack(std::slice::from_raw_parts(c.lpData as *const u8, size), &data_dir().to_string_lossy())
+    }
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -203,6 +219,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     return r;
                 }
                 return DefWindowProcW(h, m, w, l);
+            }
+            WM_COPYDATA => {
+                let Some(c) = told(l) else { return LRESULT(0) };
+                push(Ev::Todo(c));
+                return LRESULT(1);
             }
             // ABN_FULLSCREENAPP and friends: look at the windows again.
             STRIP => push(Ev::Shell(4, 0)),
@@ -351,6 +372,22 @@ pub fn caret(h: isize, x: i32, y: i32, height: i32) {
 pub fn there() -> bool {
     unsafe { FindWindowW(HOST, &home()).is_ok() }
 }
+pub fn tell(change: &Change) -> bool {
+    let bytes = change.pack(&data_dir().to_string_lossy());
+    let c = COPYDATASTRUCT { dwData: TODO, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as _ };
+    unsafe {
+        let mut after = None;
+        while let Ok(h) = FindWindowExW(None, after, HOST, None) {
+            let mut taken = 0;
+            let sent = SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, ANSWER_MS, Some(&mut taken));
+            if sent.0 != 0 && taken == 1 {
+                return true;
+            }
+            after = Some(h);
+        }
+    }
+    false
+}
 /// Send a request to the instance that is already running.
 pub fn call(c: Call) -> Option<u32> {
     unsafe {
@@ -359,5 +396,29 @@ pub fn call(c: Call) -> Option<u32> {
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
         PostMessageW(Some(h), call_message(), WPARAM(c as usize), LPARAM(0)).ok().map(|_| pid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn send(kind: usize, bytes: &[u8], size: usize) -> isize {
+        let c = COPYDATASTRUCT { dwData: kind, cbData: size as u32, lpData: bytes.as_ptr() as _ };
+        unsafe { proc(HWND::default(), WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize)) }.0
+    }
+    #[test]
+    fn only_a_proper_change_is_taken() {
+        let c = Change::Add { text: "Water the plants".into() };
+        let good = c.pack(&data_dir().to_string_lossy());
+        let other = c.pack("another folder");
+        assert_eq!(send(TODO + 1, &good, good.len()), 0);
+        assert_eq!(send(TODO, &other, other.len()), 0);
+        assert_eq!(send(TODO, &good, good.len() - 1), 0);
+        assert_eq!(send(TODO, &good, LARGEST + 1), 0);
+        assert_eq!(send(TODO, b"\xff\xfe", 2), 0);
+        assert_eq!(unsafe { proc(HWND::default(), WM_COPYDATA, WPARAM(0), LPARAM(0)) }.0, 0);
+        assert_eq!(next(), None);
+        assert_eq!(send(TODO, &good, good.len()), 1);
+        assert_eq!((next(), next()), (Some(Ev::Todo(c)), None));
     }
 }

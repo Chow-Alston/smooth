@@ -6,7 +6,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::desktop::frames;
+use smooth_compose::desktop::{frames, pictures};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
@@ -30,6 +30,10 @@ const LIVELY: Duration = Duration::from_millis(40);
 const HOLD: Duration = Duration::from_millis(300);
 const RARELY: Duration = Duration::from_millis(700);
 const OWN: u64 = 3;
+
+fn stirs(drawn: u64, pictures: u64) -> bool {
+    drawn > OWN * pictures.max(1)
+}
 
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -149,6 +153,7 @@ pub struct Overlay {
     desktop: Option<Desktop>,
     behind_at: Option<Instant>,
     frame: u64,
+    taken: u64,
     moved: Instant,
     pictured: Instant,
     stirred: Instant,
@@ -220,6 +225,7 @@ impl Overlay {
             desktop: None,
             behind_at: None,
             frame: 0,
+            taken: 0,
             moved: Instant::now(),
             pictured: Instant::now(),
             stirred: Instant::now(),
@@ -321,13 +327,14 @@ impl Overlay {
         let moving = now < self.moved + HOLD || self.surfaces().any(|s| s.glass.moving(now));
         let Some(desktop) = &mut self.desktop else { return };
         let frame = frames();
-        let drawn = frame.saturating_sub(self.frame);
+        let taken = pictures();
+        let stirs = stirs(frame.saturating_sub(self.frame), taken.saturating_sub(self.taken));
         if gone {
             desktop.show(&[]);
             self.behind_at = None;
             return;
         }
-        if drawn > OWN || now < self.stirred + CALM || desktop.blank() {
+        if stirs || now < self.stirred + CALM || desktop.blank() {
             let screen = rect(self.m.x as f32, self.m.y as f32, self.m.w as f32, self.m.h as f32);
             if desktop.show(&wins::beneath(self.show, screen)) {
                 self.stirred = now;
@@ -337,12 +344,13 @@ impl Overlay {
             true if moving => Some(GLANCE),
             true => Some(STEP),
             false if moving => Some(RARELY),
-            false => (drawn > OWN).then_some(LIVELY),
+            false => stirs.then_some(LIVELY),
         };
         let again = desktop.blank() || pace.is_some_and(|p| now >= self.pictured + p);
         if again {
             self.pictured = now;
             self.frame = frame;
+            self.taken = taken;
         }
         let waits = desktop.look(again);
         let soon = (self.pictured + LIVELY).checked_duration_since(now).filter(|d| !d.is_zero());
@@ -925,6 +933,12 @@ impl Drop for Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pictures_of_other_screens_are_no_movement() {
+        assert!(!stirs(3, 1) && stirs(4, 1));
+        assert!(!stirs(6, 2) && stirs(7, 2));
+        assert!(!stirs(3, 0) && stirs(4, 0));
+    }
     #[test]
     fn the_bar_leaves_only_when_nobody_needs_it() {
         let away = Scene { away: true, ..Default::default() };
