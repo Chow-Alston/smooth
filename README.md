@@ -64,6 +64,9 @@ The slow frame that was traced came in the first opening after the start of the 
 that because they were measured over one simple test window. While something moves behind the glass, the picture in it changes
 about 20 times per second.
 
+The picture behind the glass is taken only where the glass is. With a moving picture behind an always visible bar, the Windows
+graphics process takes about 28 % of one core more than with plain glass. In 0.5.2 it was 62 %.
+
 ### Tabs that blend
 
 Stash, To do and Notifications blend into each other in place. The panel is not built again. The same happens when you
@@ -200,6 +203,8 @@ far the glass stretches when it moves. The middle of each slider is the usual lo
 
 A settings page you have changed ends with *Reset this page*. *Settings → About* can reset all of them. Your name, pins,
 calendars and accounts stay, and *Undo* brings the old settings back until you change something else or leave the page.
+
+![The page Appearance with the sliders for tint, blur, edge and colour fringe, in dark and in light](docs/images/fork-adjust.webp)
 
 ### Smaller changes
 
