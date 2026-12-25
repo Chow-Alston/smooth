@@ -217,6 +217,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 
 pub const CLASS: PCWSTR = w!("SmoothShell");
 const HOST: PCWSTR = w!("SmoothShellHost");
+const NOT_FULL_SCREEN: PCWSTR = w!("NonRudeHWND");
 
 pub fn register() -> Result<()> {
     unsafe {
@@ -267,6 +268,7 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
             // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
+            let _ = SetPropW(h, NOT_FULL_SCREEN, Some(HANDLE(1 as _)));
         }
         Ok((id(show), id(input)))
     }

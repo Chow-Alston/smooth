@@ -1,7 +1,8 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
-use crate::overlay::{Cargo, Panel, Side, Slot};
+use crate::layout::middle;
+use crate::overlay::{movable, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
@@ -41,6 +42,7 @@ pub enum Grab {
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
+    Sheet((f32, f32)),
 }
 
 /// Pointer travel that turns a click into a drag.
@@ -52,6 +54,7 @@ const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 const TURN: f32 = 0.02;
+const HANDLE: f32 = 66.0;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -171,6 +174,12 @@ impl App {
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
+            }
+            Grab::Sheet(from) => {
+                let by = (x - from.0, y - from.1);
+                if let Some(at) = self.screens[n].drag_sheet(&self.st, self.motion, by) {
+                    self.shown.shift = at;
+                }
             }
             Grab::Window => {}
         }
@@ -356,6 +365,10 @@ impl App {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, rect(x, y, 0.0, 0.0));
             } else {
                 self.set_field(self.home_field());
+                if let Some(from) = self.handle(n, slot, y).filter(|_| button == Button::Left) {
+                    win::capture(Some(h));
+                    self.grab = Grab::Sheet((x - from.0, y - from.1));
+                }
             }
             return;
         };
@@ -388,6 +401,11 @@ impl App {
                 Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
             }
         };
+    }
+    fn handle(&self, n: usize, slot: Slot, y: f32) -> Option<(f32, f32)> {
+        let s = self.screens[n].surface(slot).filter(|s| movable(&s.what) && y < s.rect.y + HANDLE)?;
+        let rest = middle(self.screens[n].ctx, (s.rect.w, s.rect.h));
+        Some((s.rect.x - rest.x, s.rect.y - rest.y))
     }
     /// What was pressed gives way and lights up at that point; `None` when it is let go.
     fn feel(&mut self, n: usize, slot: Slot, place: Place, at: Option<(f32, f32)>) {
@@ -469,6 +487,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Sheet(_) => self.dirty |= topic::VIEW,
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -500,6 +519,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Sheet(_) => self.dirty |= topic::VIEW,
             Grab::Text(..) => {}
         }
     }

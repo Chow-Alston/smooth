@@ -57,6 +57,10 @@ const PRESSED: f32 = 0.55;
 const BULGE: (f32, f32) = (0.2, 80.0);
 const FAR: f32 = 30.0;
 const DROP: (f32, f32, f32) = (0.3, 26.0, 110.0);
+const FLEX: (f32, f32, f32) = (80.0, 0.085, 0.16);
+const FULL: f32 = 160.0;
+const LIMBER: (f32, f32) = (0.28, 0.34);
+const SQUASH: f32 = 0.07;
 
 pub(crate) const LIGHT: [(f32, f32); 5] = [(0.0, 1.0), (0.24, 0.42), (0.5, 0.20), (0.76, 0.34), (1.0, 0.80)];
 
@@ -89,6 +93,12 @@ impl GlassStyle {
         nine.SetSource(layer.brush())?;
         Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: None, fade: Duration::ZERO })
     }
+}
+
+fn stretch([w, h]: [f32; 2], to: (f32, f32), unit: f32) -> f32 {
+    let long = [to.0, to.1, to.0 - w, to.1 - h].into_iter().fold(1.0, f32::max);
+    let most = if h.abs() > w.abs() { -h } else { w };
+    (FLEX.0 * unit / long).clamp(FLEX.1, FLEX.2) * (most / (FULL * unit)).clamp(-1.0, 1.0)
 }
 
 fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
@@ -142,6 +152,7 @@ pub struct Glass {
     before: RefCell<Option<(Refraction, Instant)>>,
     unit: Cell<f32>,
     thick: RefCell<Animated>,
+    flex: RefCell<Animated>,
     tinted: Cell<Option<(Color, Color)>>,
 }
 
@@ -155,6 +166,7 @@ impl Glass {
             props.InsertScalar(n, 0.0)?;
         }
         props.InsertScalar(h!("k"), 1.0)?;
+        props.InsertScalar(h!("f"), 0.0)?;
         let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
             let x = c.CreateExpressionAnimationWithExpression(e)?;
             x.SetReferenceParameter(h!("g"), &props)?;
@@ -193,6 +205,10 @@ impl Glass {
         kids.InsertAtTop(&body)?;
         kids.InsertAtTop(&rim)?;
         kids.InsertAtTop(&above)?;
+        root.StartAnimation(
+            h!("TransformMatrix"),
+            &expr(h!("Matrix4x4.CreateFromTranslation(Vector3(-g.px, -g.py, 0)) * Matrix4x4.CreateFromScale(Vector3(1 + g.f, 1 - g.f, 1)) * Matrix4x4.CreateFromTranslation(Vector3(g.px, g.py, 0))"))?,
+        )?;
         root.SetIsVisible(false)?;
         Ok(Glass {
             gfx: gfx.clone(),
@@ -215,6 +231,7 @@ impl Glass {
             before: RefCell::new(None),
             unit: Cell::new(0.0),
             thick: RefCell::new(Animated::new(1.0)),
+            flex: RefCell::new(Animated::new(0.0)),
             tinted: Cell::new(None),
         })
     }
@@ -259,7 +276,7 @@ impl Glass {
             Backdrop::Desktop(d) => {
                 let unit = s.liquid.unwrap_or(1.0);
                 let patch = d.patch(c, lens::reach(unit), |e| self.expr(e))?;
-                let bent = Refraction::new(c, &self.props, &patch, unit)?;
+                let bent = Refraction::new(c, &self.props, patch, unit)?;
                 let stack = self.backdrop.Parent()?.Children()?;
                 stack.InsertAbove(&bent.visual, &self.backdrop)?;
                 self.bent.replace(Some(bent));
@@ -363,6 +380,12 @@ impl Glass {
     fn swell(&self, by: f32) -> Result<()> {
         launch(&self.props, h!("k"), &mut self.thick.borrow_mut(), 1.0, THICK, THICK.kick(by), Instant::now())
     }
+    fn bend(&self, by: f32, on: Spring) -> Result<()> {
+        let (now, mut flex) = (Instant::now(), self.flex.borrow_mut());
+        let s = Spring::new(on.omega, if on.zeta < 1.0 { LIMBER.0 } else { LIMBER.1 });
+        let push = s.kick(by) - flex.at(now).1;
+        launch(&self.props, h!("f"), &mut flex, 0.0, s, push, now)
+    }
     fn drop_at(&self, (x, y): (f32, f32)) -> Shape {
         let (r, u) = (self.target().rect, self.unit.get());
         let side = |all: f32| (all * DROP.0).clamp(DROP.1 * u, DROP.2 * u).min(all);
@@ -412,8 +435,9 @@ impl Glass {
                 None => drive(&self.gfx.compositor, &self.props, NAMES[i], a, target[i], spring, now)?,
             }
         }
-        if flows && spring.is_some() {
+        if let Some(s) = spring.filter(|_| flows) {
             self.swell(POURED)?;
+            self.bend(stretch(far, (target[2], target[3]), unit), s)?;
         }
         Ok(())
     }
@@ -432,6 +456,9 @@ impl Glass {
     }
     pub fn settled(&self, now: Instant) -> bool {
         self.values.borrow().iter().all(|v| v.settled(now))
+    }
+    pub fn moving(&self, now: Instant) -> bool {
+        (self.visible() || self.leaving()) && !(self.settled(now) && self.flex.borrow().settled(now))
     }
     pub fn visible(&self) -> bool {
         self.visible.get()
@@ -455,8 +482,11 @@ impl Glass {
         }
         let r = self.target().rect;
         self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
-        if down && on.is_some() && self.unit.get() > 0.0 {
-            self.swell(PRESSED)?;
+        if let Some(s) = on.filter(|_| self.unit.get() > 0.0) {
+            if down {
+                self.swell(PRESSED)?;
+            }
+            self.bend(if down { SQUASH } else { -SQUASH }, s)?;
         }
         scale(&self.root, None, if down { 0.955 } else { 1.0 }, on, Duration::ZERO)
     }
@@ -636,6 +666,16 @@ pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn it_stretches_the_way_it_grows() {
+        let tall = stretch([0.0, 700.0], (520.0, 815.0), 1.0);
+        let wide = stretch([300.0, 0.0], (520.0, 48.0), 1.0);
+        assert!(tall < 0.0 && wide > 0.0);
+        assert!(stretch([0.0, -700.0], (520.0, 115.0), 1.0) > 0.0 && stretch([-300.0, 0.0], (220.0, 48.0), 1.0) < 0.0);
+        assert!(stretch([40.0, 0.0], (520.0, 48.0), 1.0) < wide / 2.0);
+        assert!((stretch([0.0, 1400.0], (1040.0, 1630.0), 2.0) - tall).abs() < 1e-4);
+        assert!(tall.abs() * 815.0 <= FLEX.0 + 0.01);
+    }
     #[test]
     fn every_kind_of_glass_can_be_made() {
         use windows::Win32::System::WinRT::*;

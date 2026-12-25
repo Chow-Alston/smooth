@@ -3,6 +3,19 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Better
+
+- Glass stretches and squashes when it opens, closes and is pressed, and then springs back.
+- You can drag the settings window by its top.
+- Liquid Glass opens smoothly with a browser and other large windows behind it. In 0.5.1 it could stutter there.
+
+### Fixed
+
+- Popups of other programs that wait while something fills the screen show up again, such as the message of a download manager
+  that a download is complete. Windows took Smooth for a program in full screen.
+
 ## 0.5.1
 
 ### Better

@@ -9,6 +9,7 @@ use windows::core::*;
 use windows::Foundation::Size;
 use windows::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
 use windows::Graphics::Effects::IGraphicsEffectSource;
+use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{E_FAIL, HMODULE, POINT};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -20,6 +21,7 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::WinRT::Composition::*;
 use windows::Win32::System::WinRT::{IActivationFactory, RoGetActivationFactory};
 use windows::UI::Composition::*;
+use windows_future::IAsyncOperation;
 use windows_numerics::{Matrix3x2, Vector2};
 
 #[interface("22118adf-23f1-4801-bcfa-66cbf48cc51b")]
@@ -127,6 +129,14 @@ impl Gfx {
                 d.Trim();
             }
         }
+    }
+    pub(crate) fn nothing(self: &Rc<Self>) -> Result<ICompositionSurface> {
+        let layer = self.layer()?;
+        layer.paint(1.0, 1.0, 1.0, |_| {})?;
+        layer.brush().Surface()
+    }
+    pub(crate) fn capture(&self, v: &ContainerVisual, size: SizeInt32) -> Result<IAsyncOperation<ICompositionSurface>> {
+        self.surfaces.CaptureAsync(v, size, DirectXPixelFormat::B8G8R8A8UIntNormalized, DirectXAlphaMode::Premultiplied, 1.0)
     }
     fn mixer(&self) -> Result<&CompositionEffectFactory> {
         if self.mixer.get().is_none() {

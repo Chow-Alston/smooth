@@ -81,6 +81,11 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
+pub fn shifted(ctx: Ctx, s: (f32, f32), by: (f32, f32)) -> Rect {
+    let r = middle(ctx, s);
+    let within = |at: f32, all: f32, own: f32| at.clamp(MARGIN, (all - own - MARGIN).max(MARGIN));
+    rect(within(r.x + by.0, ctx.w, s.0), within(r.y + by.1, ctx.h, s.1), s.0, s.1)
+}
 
 #[cfg(test)]
 mod tests {
@@ -92,6 +97,20 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn a_dragged_window_stays_on_the_screen() {
+        let (ctx, _) = screen(1920.0, 1080.0);
+        let s = (880.0, 620.0);
+        assert_eq!(shifted(ctx, s, (0.0, 0.0)), middle(ctx, s));
+        let r = shifted(ctx, s, (100.0, -50.0));
+        assert_eq!((r.x, r.y), (middle(ctx, s).x + 100.0, middle(ctx, s).y - 50.0));
+        for by in [(-5000.0, -5000.0), (5000.0, 5000.0)] {
+            let r = shifted(ctx, s, by);
+            assert!(r.x >= MARGIN && r.y >= MARGIN && r.right() <= ctx.w - MARGIN && r.bottom() <= ctx.h - MARGIN);
+        }
+        let (small, _) = screen(800.0, 500.0);
+        assert_eq!((shifted(small, s, (300.0, 300.0)).x, shifted(small, s, (300.0, 300.0)).y), (MARGIN, MARGIN));
     }
     #[test]
     fn neighbours_make_room_for_an_open_panel() {

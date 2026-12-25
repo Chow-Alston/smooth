@@ -6,6 +6,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
+use smooth_compose::desktop::frames;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
@@ -24,7 +25,11 @@ use windows::UI::Composition::*;
 
 const STEP: Duration = Duration::from_millis(16);
 const CALM: Duration = Duration::from_millis(250);
-const GLANCE: Duration = Duration::from_millis(300);
+const GLANCE: Duration = Duration::from_millis(100);
+const LIVELY: Duration = Duration::from_millis(40);
+const HOLD: Duration = Duration::from_millis(300);
+const RARELY: Duration = Duration::from_millis(700);
+const OWN: u64 = 3;
 
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +63,9 @@ pub fn grows_from(w: &What) -> Option<Island> {
 }
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
+}
+pub fn movable(w: &What) -> bool {
+    matches!(w, What::Settings(_) | What::Welcome(_))
 }
 
 /// How much of the bar a screen shows.
@@ -112,6 +120,7 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
+    pub shift: (f32, f32),
 }
 
 /// The layers of a screen, from the top.
@@ -139,6 +148,9 @@ pub struct Overlay {
     wall: Option<Layer>,
     desktop: Option<Desktop>,
     behind_at: Option<Instant>,
+    frame: u64,
+    moved: Instant,
+    pictured: Instant,
     stirred: Instant,
     lens: Lens,
     strip: Option<Strip>,
@@ -207,6 +219,9 @@ impl Overlay {
             wall: None,
             desktop: None,
             behind_at: None,
+            frame: 0,
+            moved: Instant::now(),
+            pictured: Instant::now(),
             stirred: Instant::now(),
             lens: Lens::new(gfx)?,
             strip: None,
@@ -302,14 +317,40 @@ impl Overlay {
         }
     }
     fn look_behind(&mut self, now: Instant) {
-        let Some(desktop) = &mut self.desktop else { return };
         let gone = self.side == Side::Gone && self.hide_at.is_none();
-        let screen = rect(self.m.x as f32, self.m.y as f32, self.m.w as f32, self.m.h as f32);
-        let list = if gone { vec![] } else { wins::beneath(self.show, screen) };
-        if desktop.show(&list) {
-            self.stirred = now;
+        let moving = now < self.moved + HOLD || self.surfaces().any(|s| s.glass.moving(now));
+        let Some(desktop) = &mut self.desktop else { return };
+        let frame = frames();
+        let drawn = frame.saturating_sub(self.frame);
+        if gone {
+            desktop.show(&[]);
+            self.behind_at = None;
+            return;
         }
-        self.behind_at = (!gone).then_some(now + if now < self.stirred + CALM { STEP } else { GLANCE });
+        if drawn > OWN || now < self.stirred + CALM || desktop.blank() {
+            let screen = rect(self.m.x as f32, self.m.y as f32, self.m.w as f32, self.m.h as f32);
+            if desktop.show(&wins::beneath(self.show, screen)) {
+                self.stirred = now;
+            }
+        }
+        let pace = match now < self.stirred + CALM {
+            true if moving => Some(GLANCE),
+            true => Some(STEP),
+            false if moving => Some(RARELY),
+            false => (drawn > OWN).then_some(LIVELY),
+        };
+        let again = desktop.blank() || pace.is_some_and(|p| now >= self.pictured + p);
+        if again {
+            self.pictured = now;
+            self.frame = frame;
+        }
+        let waits = desktop.look(again);
+        let soon = (self.pictured + LIVELY).checked_duration_since(now).filter(|d| !d.is_zero());
+        let rest = pace.unwrap_or(GLANCE).min(soon.unwrap_or(GLANCE));
+        self.behind_at = Some(now + if waits { STEP } else { rest });
+    }
+    fn surfaces(&self) -> impl Iterator<Item = &Surface> {
+        self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.tip].into_iter().flatten()).chain(self.leaving.iter().map(|l| &l.0))
     }
 
     /// Keep maximised windows off the bar.
@@ -417,6 +458,7 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                w if movable(w) => layout::shifted(cx.ctx, s, shown.shift),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, if p.from.w > 0.0 { p.from.right() - s.0 } else { p.from.x }, p.from.bottom(), s),
                 // Magnified apps reach above the bar.
@@ -590,6 +632,15 @@ impl Overlay {
             Slot::Bar(i) => self.bar.iter().find(|b| b.0 == i).map(|b| &b.1),
         }
     }
+    pub fn drag_sheet(&mut self, st: &State, motion: Motion, by: (f32, f32)) -> Option<(f32, f32)> {
+        let ctx = self.ctx;
+        self.with(st, motion, Slot::Sheet, |cx, s| {
+            let size = (s.rect.w, s.rect.h);
+            let (r, rest, what) = (layout::shifted(ctx, size, by), layout::middle(ctx, size), s.what.clone());
+            s.update(cx, &what, r, 0, None).ok().map(|_| (r.x - rest.x, r.y - rest.y))
+        })
+        .flatten()
+    }
     /// Do something to a surface that may paint.
     pub fn with<R>(&mut self, st: &State, motion: Motion, s: Slot, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
@@ -623,7 +674,8 @@ impl Overlay {
     }
 
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
-    pub fn magnify(&self, x: Option<f32>, motion: Motion) {
+    pub fn magnify(&mut self, x: Option<f32>, motion: Motion) {
+        self.moved = Instant::now();
         let _ = match x {
             Some(x) => {
                 let left = self.island(Island::Apps).map_or(0.0, |r| r.x);
@@ -686,6 +738,7 @@ impl Overlay {
         if was == side {
             return;
         }
+        self.moved = Instant::now();
         if side.shows(Island::Pill) {
             let alone = side == Side::Pill;
             self.unseen |= !was.shows(Island::Pill) && self.alone != alone;

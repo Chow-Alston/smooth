@@ -38,8 +38,8 @@ hairline of light runs around it. It is off by default.
 
 The panels are captured from the running program and laid over the two made up windows that were behind them.
 
-The glass also moves like a liquid. A panel grows out of a drop, its sides move at their own speed, it swells when you press it,
-and the mark on the chosen tab stretches on its way. Dark and light fade into each other.
+The glass also moves like a liquid. A panel grows out of a drop, shoots up tall and thin, swings wide and settles. It gives way
+when you press it, and the mark on the chosen tab stretches on its way. Dark and light fade into each other.
 
 ![Animation: a panel grows out of a drop, in dark and in light glass](docs/images/fork-morph.webp)
 
@@ -49,14 +49,18 @@ This one is captured from the running program too, over a made up picture, and s
 
 This one is drawn without windows behind it.
 
-The glass keeps up with a 165 Hz screen, where one frame lasts 6.06 ms. Opening and closing the home panel, measured on one
-computer with a Radeon RX 9070 XT:
+The glass keeps up with a 165 Hz screen, where one frame lasts 6.06 ms. Opening and closing the home panel over a browser and
+other real windows, measured on one computer with a Radeon RX 9070 XT:
 
-| | Original, wallpaper glass | Liquid |
-|---|---|---|
-| Late frames | 0 % | 0 to 1 % |
-| Slowest frame | 6.3 ms | 23 ms once, 14 ms otherwise |
-| Windows graphics process, share of one processor core | 16 to 22 % | 54 to 58 % |
+| | Original, wallpaper glass | Liquid in 0.5.1 | Liquid now |
+|---|---|---|---|
+| Late frames | 0 %, once 5 % | 21 to 89 % | 0 to 1 %, twice up to 5 % |
+| Slowest frame | 6 to 9 ms, twice about 20 ms | 22 to 35 ms | 7 to 12 ms, twice up to 39 ms |
+| Windows graphics process, share of one processor core | 21 to 28 %, once 60 % | 71 to 102 % | 47 to 66 % |
+
+The slow frame that was traced came in the first opening after the start of the program. The numbers published with 0.5.1 were better than
+that because they were measured over one simple test window. While something moves behind the glass, the picture in it changes
+about 20 times per second.
 
 ### Tabs that blend
 
@@ -179,6 +183,9 @@ new version runs with your settings and a running timer.
 - The tile for night light switches it directly.
 - On the tile for dark mode the sun turns into a moon, and back.
 - The language is chosen from a drop down list.
+- The settings window can be dragged by its top.
+- Popups of other programs that wait while something fills the screen show up, because Windows no longer takes Smooth for a
+  program in full screen.
 - Empty lists say so in one line.
 - The box with the limits of coding assistants fits all accounts without scrolling, and the bar shows them as one circle.
 

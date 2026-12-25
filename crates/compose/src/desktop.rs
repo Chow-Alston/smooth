@@ -3,15 +3,20 @@ use crate::gfx::Gfx;
 use crate::thumbs::Live;
 use smooth_shapes::color::{boost, tone, Color};
 use smooth_shapes::Rect;
+use std::cell::RefCell;
 use std::rc::Rc;
 use windows::core::*;
 use windows::Graphics::Effects::IGraphicsEffectSource;
+use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::DirectComposition::{DCompositionGetFrameId, COMPOSITION_FRAME_ID_COMPLETED};
 use windows::UI::Composition::*;
+use windows_future::{AsyncStatus, IAsyncOperation};
 use windows_numerics::{Vector2, Vector3};
 
 pub(crate) const SHRINK: f32 = 3.0;
 pub(crate) const STEP: f32 = 24.0;
+const DETAIL: f32 = 0.5;
 
 struct View {
     source: isize,
@@ -25,9 +30,38 @@ struct Ground {
     scale: Vector2,
 }
 
+struct Sight {
+    nothing: ICompositionSurface,
+    picture: Option<(ICompositionSurface, f32)>,
+    brushes: Vec<(CompositionSurfaceBrush, f32)>,
+}
+
+impl Sight {
+    fn put(&self, (brush, scale): &(CompositionSurfaceBrush, f32)) -> Result<()> {
+        let Some((picture, own)) = &self.picture else { return brush.SetSurface(&self.nothing) };
+        brush.SetScale(Vector2 { X: own * scale, Y: own * scale })?;
+        brush.SetSurface(picture)
+    }
+    fn change(&mut self, picture: Option<(ICompositionSurface, f32)>) -> Result<()> {
+        self.picture = picture;
+        self.brushes.iter().try_for_each(|b| self.put(b))
+    }
+}
+
+pub(crate) struct Seen {
+    sight: Rc<RefCell<Sight>>,
+    brushes: Vec<CompositionSurfaceBrush>,
+}
+
+impl Drop for Seen {
+    fn drop(&mut self) {
+        self.sight.borrow_mut().brushes.retain(|b| !self.brushes.contains(&b.0));
+    }
+}
+
 #[derive(Clone)]
 pub struct Scene {
-    windows: ContainerVisual,
+    sight: Rc<RefCell<Sight>>,
     ground: Option<Ground>,
     size: Vector2,
     clear: CompositionEffectFactory,
@@ -39,6 +73,7 @@ pub struct Patch {
     pub split: CompositionEffectBrush,
     pub origin: [String; 2],
     pub size: [String; 2],
+    pub(crate) seen: Seen,
 }
 
 struct Part {
@@ -80,59 +115,69 @@ impl Scene {
         let near = |i: usize| format!("(g.{} - g.{} * g.{})", sides[i].0, sides[i].1, sides[i].2);
         let origin = [0, 1].map(|i| format!("(Floor({} / {SHRINK}) - {margin})", near(i)));
         let whole = sides.map(|(_, side, ..)| format!("(Ceil(g.{side} / {SHRINK} / {STEP}) * {STEP} + {})", margin * 2.0 + 1.0));
-        let first = [0, 1].map(|i| format!("Clamp({}, 0, {})", origin[i], sides[i].3 - 2.0));
-        let end = [0, 1].map(|i| format!("Clamp({} + {}, 2, {})", origin[i], whole[i], sides[i].3));
-        let [x, y] = &first;
 
-        let live = c.CreateVisualSurface()?;
-        live.SetSourceVisual(&self.windows)?;
-        live.StartAnimation(h!("SourceOffset"), &shape(&HSTRING::from(format!("Vector2({x}, {y})")))?)?;
-        live.StartAnimation(h!("SourceSize"), &shape(&HSTRING::from(format!("Vector2({} - {x}, {} - {y})", end[0], end[1])))?)?;
-
-        let seen = |surface: &ICompositionSurface, size: Vector2, from: &[String; 2], scale: f32| -> Result<CompositionSurfaceBrush> {
-            let b = c.CreateSurfaceBrushWithSurface(surface)?;
+        let aim = |b: &CompositionSurfaceBrush, scale: f32| -> Result<()> {
             b.SetStretch(CompositionStretch::None)?;
             b.SetHorizontalAlignmentRatio(0.0)?;
             b.SetVerticalAlignmentRatio(0.0)?;
-            b.SetScale(Vector2 { X: size.X * scale, Y: size.Y * scale })?;
-            let at = [0, 1].map(|i| format!("({} - {}) * {scale} + (({} + g.{} / 2) / {SHRINK} - {}) * {}", from[i], origin[i], near(i), sides[i].1, origin[i], 1.0 - scale));
-            b.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector2({}, {})", at[0], at[1])))?)?;
-            Ok(b)
+            let at = [0, 1].map(|i| format!("(({} + g.{} / 2) / {SHRINK} - {}) * {} - {} * {scale}", near(i), sides[i].1, origin[i], 1.0 - scale, origin[i]));
+            b.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector2({}, {})", at[0], at[1])))?)
         };
-        let live = live.cast()?;
-        let zero = ["0".to_string(), "0".to_string()];
-        let brush = |factory: &CompositionEffectFactory, parts: &[Part]| -> Result<CompositionEffectBrush> {
+        let mut seen = Seen { sight: self.sight.clone(), brushes: vec![] };
+        let mut brush = |factory: &CompositionEffectFactory, parts: &[Part]| -> Result<CompositionEffectBrush> {
             let b = factory.CreateBrush()?;
             for p in parts {
-                b.SetSourceParameter(p.windows, &seen(&live, Vector2 { X: 1.0, Y: 1.0 }, &first, p.scale)?)?;
+                let windows = c.CreateSurfaceBrush()?;
+                aim(&windows, p.scale)?;
+                let entry = (windows.clone(), p.scale);
+                let mut sight = self.sight.borrow_mut();
+                sight.put(&entry)?;
+                b.SetSourceParameter(p.windows, &windows)?;
+                sight.brushes.push(entry);
+                seen.brushes.push(windows);
                 if let Some(g) = &self.ground {
-                    b.SetSourceParameter(p.ground, &seen(&g.surface, g.scale, &zero, p.scale)?)?;
+                    let ground = c.CreateSurfaceBrushWithSurface(&g.surface)?;
+                    aim(&ground, p.scale)?;
+                    ground.SetScale(Vector2 { X: g.scale.X * p.scale, Y: g.scale.Y * p.scale })?;
+                    b.SetSourceParameter(p.ground, &ground)?;
                 }
             }
             Ok(b)
         };
-        Ok(Patch { clear: brush(&self.clear, &CLEAR)?, split: brush(&self.split, &SPLIT)?, origin, size: whole })
+        let (clear, split) = (brush(&self.clear, &CLEAR)?, brush(&self.split, &SPLIT)?);
+        Ok(Patch { clear, split, origin, size: whole, seen })
     }
+}
+
+struct Flat {
+    stage: ContainerVisual,
+    size: SizeInt32,
+    next: Option<IAsyncOperation<ICompositionSurface>>,
 }
 
 pub struct Desktop {
     gfx: Rc<Gfx>,
     win: HWND,
     windows: ContainerVisual,
+    flat: Option<Flat>,
     scene: Scene,
     views: Vec<View>,
+}
+
+pub fn frames() -> u64 {
+    unsafe { DCompositionGetFrameId(COMPOSITION_FRAME_ID_COMPLETED) }.unwrap_or(0)
 }
 
 impl Desktop {
     pub fn new(gfx: &Rc<Gfx>, win: isize, size: (f32, f32), wall: Option<&CompositionBrush>, plain: Color, dark: bool) -> Result<Desktop> {
         let c = &gfx.compositor;
         let small = Vector2 { X: (size.0 / SHRINK).ceil(), Y: (size.1 / SHRINK).ceil() };
-        let stage = c.CreateContainerVisual()?;
-        stage.SetSize(small)?;
         let windows = c.CreateContainerVisual()?;
         windows.SetSize(Vector2 { X: size.0, Y: size.1 })?;
-        windows.SetScale(Vector3 { X: 1.0 / SHRINK, Y: 1.0 / SHRINK, Z: 1.0 })?;
-        stage.Children()?.InsertAtTop(&windows)?;
+        windows.SetScale(Vector3 { X: DETAIL, Y: DETAIL, Z: 1.0 })?;
+        let flat = Flat { stage: c.CreateContainerVisual()?, size: SizeInt32 { Width: (size.0 * DETAIL) as i32, Height: (size.1 * DETAIL) as i32 }, next: None };
+        flat.stage.SetSize(Vector2 { X: flat.size.Width as f32, Y: flat.size.Height as f32 })?;
+        flat.stage.Children()?.InsertAtTop(&windows)?;
 
         let ground = match wall.and_then(|w| w.cast::<CompositionSurfaceBrush>().ok()) {
             Some(w) => {
@@ -144,11 +189,42 @@ impl Desktop {
         };
         let bare = ground.is_none().then_some(plain);
         let (clear, split) = (look(c, &CLEAR, bare, dark)?, look(c, &SPLIT, bare, dark)?);
-        Ok(Desktop { gfx: gfx.clone(), win: HWND(win as _), windows, scene: Scene { windows: stage, ground, size: small, clear, split }, views: vec![] })
+        Ok(Desktop {
+            gfx: gfx.clone(),
+            win: HWND(win as _),
+            windows,
+            flat: Some(flat),
+            scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![] })), ground, size: small, clear, split },
+            views: vec![],
+        })
     }
 
     pub fn scene(&self) -> Scene {
         self.scene.clone()
+    }
+
+    pub fn blank(&self) -> bool {
+        !self.views.is_empty() && self.scene.sight.borrow().picture.is_none() && self.flat.as_ref().is_some_and(|f| f.next.is_none())
+    }
+    pub fn look(&mut self, again: bool) -> bool {
+        let again = again && !self.views.is_empty();
+        match self.flat.as_mut().map(|f| f.look(&self.gfx, &self.scene.sight, again)) {
+            Some(Ok(waits)) => waits,
+            Some(Err(_)) => self.direct().is_err(),
+            None => false,
+        }
+    }
+    fn direct(&mut self) -> Result<()> {
+        let Some(flat) = self.flat.take() else { return Ok(()) };
+        flat.stage.Children()?.RemoveAll()?;
+        self.windows.SetScale(Vector3 { X: 1.0 / SHRINK, Y: 1.0 / SHRINK, Z: 1.0 })?;
+        let c = &self.gfx.compositor;
+        let (whole, live) = (c.CreateContainerVisual()?, c.CreateVisualSurface()?);
+        whole.SetSize(self.scene.size)?;
+        whole.Children()?.InsertAtTop(&self.windows)?;
+        live.SetSourceVisual(&whole)?;
+        live.SetSourceSize(self.scene.size)?;
+        self.scene.sight.borrow_mut().change(Some((live.cast()?, 1.0)))
     }
 
     pub fn show(&mut self, list: &[(isize, Rect)]) -> bool {
@@ -168,6 +244,10 @@ impl Desktop {
             };
             self.views.extend(view);
         }
+        if let Some(f) = self.flat.as_mut().filter(|_| self.views.is_empty()) {
+            f.next = None;
+            let _ = self.scene.sight.borrow_mut().change(None);
+        }
         if !old.is_empty() || self.views.iter().map(|v| v.source).ne(order) {
             let _ = self.stack();
         }
@@ -184,6 +264,23 @@ impl Desktop {
         let live = Live::new(&self.gfx, self.win, source, at.w as i32, at.h as i32)?;
         live.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })?;
         Ok(View { source, at, live })
+    }
+}
+
+impl Flat {
+    fn look(&mut self, gfx: &Gfx, sight: &RefCell<Sight>, again: bool) -> Result<bool> {
+        if let Some(op) = &self.next {
+            match op.Status()? {
+                AsyncStatus::Started => return Ok(true),
+                AsyncStatus::Completed => sight.borrow_mut().change(Some((op.GetResults()?, 1.0 / (SHRINK * DETAIL))))?,
+                _ => return Err(op.ErrorCode()?.into()),
+            }
+            self.next = None;
+        }
+        if again {
+            self.next = Some(gfx.capture(&self.stage, self.size)?);
+        }
+        Ok(again)
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::desktop::{Patch, SHRINK, STEP};
+use crate::desktop::{Patch, Seen, SHRINK, STEP};
 use crate::effect::Effect;
 use windows::core::*;
 use windows::UI::Composition::*;
@@ -31,6 +31,7 @@ pub(crate) fn reach(unit: f32) -> f32 {
 pub(crate) struct Refraction {
     pub visual: ContainerVisual,
     _thick: CompositionPropertySet,
+    _seen: Seen,
 }
 
 struct Ring<'a> {
@@ -105,7 +106,7 @@ impl Ring<'_> {
 }
 
 impl Refraction {
-    pub fn new(c: &Compositor, shape: &CompositionPropertySet, patch: &Patch, unit: f32) -> Result<Refraction> {
+    pub fn new(c: &Compositor, shape: &CompositionPropertySet, patch: Patch, unit: f32) -> Result<Refraction> {
         let r = Ring { c, shape, thick: c.CreatePropertySet()? };
         r.thick.InsertScalar(h!("t"), 1.0)?;
         r.thick.InsertScalar(h!("r"), 0.0)?;
@@ -126,13 +127,13 @@ impl Refraction {
             rings.StartAnimation(h!("Size"), &size)?;
         }
         for i in 0..EDGES.len() {
-            (if i < CRISP { &edge } else { &deep }).Children()?.InsertAtTop(&r.cut(i, patch)?)?;
+            (if i < CRISP { &edge } else { &deep }).Children()?.InsertAtTop(&r.cut(i, &patch)?)?;
         }
         let visual = c.CreateContainerVisual()?;
         visual.StartAnimation(h!("Offset"), &r.expr("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)")?)?;
         visual.Children()?.InsertAtTop(&edge)?;
         visual.Children()?.InsertAtTop(&r.soft(&deep, unit)?)?;
-        Ok(Refraction { visual, _thick: r.thick })
+        Ok(Refraction { visual, _thick: r.thick, _seen: patch.seen })
     }
 }
 
