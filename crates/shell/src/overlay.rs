@@ -8,19 +8,23 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
 use smooth_platform::util::Monitor;
-use smooth_platform::wins::Landing;
+use smooth_platform::wins::{self, Landing};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
+
+const STEP: Duration = Duration::from_millis(16);
+const CALM: Duration = Duration::from_millis(250);
+const GLANCE: Duration = Duration::from_millis(300);
 
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -131,6 +135,9 @@ pub struct Overlay {
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
+    desktop: Option<Desktop>,
+    behind_at: Option<Instant>,
+    stirred: Instant,
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
@@ -195,6 +202,9 @@ impl Overlay {
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
             wall: None,
+            desktop: None,
+            behind_at: None,
+            stirred: Instant::now(),
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
@@ -222,10 +232,11 @@ impl Overlay {
         Ok(o)
     }
     fn shadow(st: &State) -> f32 {
+        let soft = if st.cfg.look.glass == smooth_core::config::Glass::Liquid { 0.7 } else { 1.0 };
         if st.pal.dark {
-            1.0
+            soft
         } else {
-            0.55
+            0.55 * soft
         }
     }
     /// Pixels of the window as units of the interface.
@@ -235,6 +246,13 @@ impl Overlay {
 
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+        let liquid = !solid && st.cfg.look.glass == smooth_core::config::Glass::Liquid;
+        let settled = wall.filter(|_| liquid).map(|b| {
+            let mut px = b.bgra.clone();
+            smooth_core::color::settle(&mut px, st.pal.dark);
+            Bitmap::new(b.w, b.h, px)
+        });
+        let wall = settled.as_ref().or(wall);
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some(b) => {
@@ -247,13 +265,44 @@ impl Overlay {
             }
             None => Backdrop::Live,
         };
+        self.desktop = None;
+        let backdrop = if liquid {
+            let wall = if let Backdrop::Wallpaper(b) = &backdrop { Some(b) } else { None };
+            let size = (self.m.w as f32, self.m.h as f32);
+            let desktop = Desktop::new(&self.gfx, self.show, size, wall, st.pal.solid, st.pal.dark)?;
+            let scene = desktop.scene();
+            self.desktop = Some(desktop);
+            self.stir();
+            Backdrop::Desktop(scene)
+        } else {
+            backdrop
+        };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+        self.style.liquid = liquid.then_some(self.scale);
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
         Ok(())
+    }
+
+    pub fn stir(&mut self) {
+        if self.desktop.is_some() {
+            let now = Instant::now();
+            self.stirred = now;
+            self.behind_at.get_or_insert(now);
+        }
+    }
+    fn look_behind(&mut self, now: Instant) {
+        let Some(desktop) = &mut self.desktop else { return };
+        let gone = self.side == Side::Gone && self.hide_at.is_none();
+        let screen = rect(self.m.x as f32, self.m.y as f32, self.m.w as f32, self.m.h as f32);
+        let list = if gone { vec![] } else { wins::beneath(self.show, screen) };
+        if desktop.show(&list) {
+            self.stirred = now;
+        }
+        self.behind_at = (!gone).then_some(now + if now < self.stirred + CALM { STEP } else { GLANCE });
     }
 
     /// Keep maximised windows off the bar.
@@ -650,6 +699,7 @@ impl Overlay {
     }
     fn wake(&mut self) {
         self.hide_at = None;
+        self.stir();
         win::visible(self.show, true);
         win::raise(self.show);
         win::raise(self.input);
@@ -781,9 +831,14 @@ impl Overlay {
         soon(self.flights.iter().map(|f| f.1).min());
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
+            self.stir();
             win::visible(self.show, false);
         }
         soon(self.hide_at);
+        if self.behind_at.is_some_and(|t| now >= t) {
+            self.look_behind(now);
+        }
+        soon(self.behind_at);
         next
     }
     pub fn raise(&self) {

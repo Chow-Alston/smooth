@@ -1,5 +1,5 @@
 //! The pill's main panel: music, timer, things kept, the day.
-use super::bar::{greeting, music_color};
+use super::bar::{greeting, level_glyph, music_color};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
@@ -17,7 +17,7 @@ fn tabs(st: &State) -> Vec<Tab> {
     [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
-fn tab(st: &State) -> Option<Tab> {
+pub fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
@@ -153,7 +153,11 @@ fn media(ui: &mut Ui, r: Rect) {
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
-        let line = rect(a.x, a.y + 3.0, a.w, 14.0);
+        let end = countdown(t.duration as i64);
+        let w = ui.p.measure(&end, 11.5, 400) + 10.0;
+        let mut line = rect(a.x, a.y + 2.0, a.w, 16.0);
+        ui.text(&countdown(now as i64), line.cut_left(w), 11.5, 400, c.dim);
+        ui.right(&end, line.cut_right(w), 11.5, 400, c.dim);
         let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
         let v = (now / t.duration) as f32;
         ui.p.fill(bar, 2.0, c.track);
@@ -165,11 +169,9 @@ fn media(ui: &mut Ui, r: Rect) {
             s.glow = None;
             s.value = v;
         }
-        let w = 56.0;
-        ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
-        ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     }
-    let m = keys.center(128.0, 32.0);
+    let m = keys.cut_left(128.0).offset(if t.can_prev { -8.0 } else { -48.0 }, 0.0);
+    volume(ui, keys.cut_right(138.0), tint);
     use smooth_platform::media::Cmd;
     let [p, k, n] = [0.0, 48.0, 96.0].map(|x| rect(m.x + x, m.y, 32.0, 32.0));
     if t.can_prev {
@@ -182,6 +184,28 @@ fn media(ui: &mut Ui, r: Rect) {
     if t.can_next {
         ui.icon_button(n, g::NEXT, tr("Next"), Act::Media(Cmd::Next));
     }
+}
+
+fn volume(ui: &mut Ui, mut r: Rect, tint: smooth_core::color::Color) {
+    let (st, c) = (ui.st, ui.c);
+    let (label, level, muted, mute, slide) = match st.player() {
+        Some(s) => (tr("Volume of {}").replace("{}", &st.app_name(st.track.as_ref().map_or("", |t| &t.app))), s.volume, s.muted, Act::MuteApp(s.exe.clone(), !s.muted), Slide::App(s.exe.clone())),
+        None => (tr("Volume").to_string(), st.sound.volume, st.sound.muted, Act::Mute, Slide::Volume),
+    };
+    let button = r.cut_left(28.0).center(28.0, 28.0);
+    ui.icon_button(button, level_glyph(level, muted), if muted { tr("Unmute") } else { tr("Mute") }, mute);
+    r.cut_left(8.0);
+    let v = if muted { 0.0 } else { level.clamp(0.0, 1.0) };
+    let line = rect(r.x, r.cy() - 8.0, r.w - 5.0, 16.0);
+    let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
+    ui.p.fill(bar, 2.0, c.track);
+    ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
+    ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
+    let s = ui.spot(line, &label, 0.0, Act::Slide(slide));
+    s.role = Role::Slider;
+    s.glow = None;
+    s.value = v;
+    s.tip = Some(label.clone());
 }
 
 fn timer(ui: &mut Ui, r: Rect) {

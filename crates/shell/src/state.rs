@@ -2,12 +2,13 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, Config, DateStyle, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
+use smooth_core::scroll::Dial;
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -75,6 +76,7 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Scroll,
     Home,
     Search,
     Alerts,
@@ -85,7 +87,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Scroll, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -108,6 +110,8 @@ pub enum Field {
     Calendar,
     /// A file or address with limits.
     Limits,
+    /// A program for the list of the wheel.
+    Program,
     Name,
     Font,
     Filter,
@@ -122,6 +126,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Wheel(Dial),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,6 +214,8 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
+    /// Whose wheel is being set up.
+    Program(Option<String>),
     Autostart(bool),
     ClaudeSetup,
     /// Ask for a new version now.
@@ -346,6 +353,7 @@ pub struct State {
     pub names: HashMap<String, String>,
     pub active: isize,
     pub attention: HashSet<isize>,
+    pub badges: HashMap<isize, Rc<Bitmap>>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
@@ -413,6 +421,9 @@ pub struct State {
     pub switch: Vec<isize>,
     pub monitor: isize,
     pub claude_ready: bool,
+    pub program: Option<String>,
+    /// The separate program for scrolling has not left yet.
+    pub wheel_taken: bool,
     pub autostart: bool,
 }
 
@@ -433,6 +444,7 @@ impl State {
             names: Default::default(),
             active: 0,
             attention: Default::default(),
+            badges: Default::default(),
             agents: None,
             tasks: vec![],
             order: vec![],
@@ -490,11 +502,20 @@ impl State {
             switch: vec![],
             monitor: 0,
             claude_ready: false,
+            program: None,
+            wheel_taken: false,
             autostart: false,
         }
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)
+    }
+    pub fn date(&self, day: Date, style: DateStyle) -> String {
+        match style {
+            DateStyle::Weekday => format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d),
+            DateStyle::DayMonth => day.day_first(),
+            DateStyle::MonthDay => day.month_first(),
+        }
     }
     pub fn h24(&self) -> bool {
         use smooth_core::config::Clock;
@@ -539,6 +560,14 @@ impl State {
             return a.name.clone();
         }
         self.names.get(id).cloned().unwrap_or_else(|| os::util::file_stem(id))
+    }
+    pub fn player(&self) -> Option<&os::audio::Session> {
+        let app = self.track.as_ref()?.app.as_str();
+        let installed = self.app(app).map(|a| a.target.as_str());
+        let open = self.wins.iter().filter(|w| w.aumid.eq_ignore_ascii_case(app)).map(|w| w.exe.as_str());
+        let programs: Vec<&str> = installed.into_iter().chain(open).collect();
+        let exes: Vec<&str> = self.sound.sessions.iter().map(|s| s.exe.as_str()).collect();
+        smooth_core::tasks::player(app, &programs, &exes).map(|i| &self.sound.sessions[i])
     }
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
@@ -591,6 +620,9 @@ impl State {
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
     }
+    pub fn badge(&self, t: &Task) -> Option<&Rc<Bitmap>> {
+        t.windows.iter().find_map(|w| self.badges.get(w))
+    }
     /// An event starting within the hour.
     fn next_event(&self) -> Option<usize> {
         self.events.iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600)
@@ -616,6 +648,16 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_badge_belongs_to_the_app_of_its_window() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false });
+        let task = |id: &str, windows: &[isize]| Task { id: id.into(), windows: windows.to_vec(), ..Default::default() };
+        let (chat, mail) = (task("chat", &[7, 8]), task("mail", &[9]));
+        st.badges.insert(8, Bitmap::new(1, 1, vec![0, 0, 255, 255]));
+        assert!(st.badge(&chat).is_some() && st.badge(&mail).is_none());
+        st.badges.remove(&8);
+        assert!(st.badge(&chat).is_none());
+    }
     #[test]
     fn a_holiday_lasts_all_day() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false });

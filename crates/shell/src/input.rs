@@ -51,6 +51,7 @@ const TAKE_DRAG: f32 = 6.0;
 const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
+const TURN: f32 = 0.02;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -504,7 +505,7 @@ impl App {
             }
             Slide::App(exe) => {
                 for x in self.st.sound.sessions.iter_mut().filter(|x| x.exe == *exe) {
-                    x.volume = v;
+                    (x.volume, x.muted) = (v, false);
                 }
                 let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
                 self.dirty |= topic::SOUND;
@@ -523,6 +524,10 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Wheel(d) => {
+                let app = self.st.program.clone();
+                self.set(|c| c.scroll.change(app.as_deref(), |f| d.turn(f, v)));
+            }
         }
     }
     fn slide_end(&mut self, s: &Slide) {
@@ -578,7 +583,17 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let shown = self.screens[n].surface(slot);
+        let dial = shown.filter(|s| s.what == What::Home).zip(place).and_then(|(s, p)| s.page.spot(p)).and_then(|s| match &s.act {
+            Act::Slide(to @ (Slide::App(_) | Slide::Volume)) => Some(to.clone()),
+            _ => None,
+        });
+        if let Some(to) = dial {
+            let now = self.st.player().map_or(self.st.sound.volume, |s| s.volume);
+            self.slide_to(&to, (now + delta as f32 / 120.0 * TURN).clamp(0.0, 1.0));
+            return;
+        }
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
         if bar {
             // Fine wheels send many small steps.

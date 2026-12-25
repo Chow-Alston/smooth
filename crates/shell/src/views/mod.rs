@@ -82,7 +82,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE | SOUND,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -135,6 +135,24 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
+    }
+}
+
+pub fn stays(a: &What, b: &What) -> bool {
+    matches!(
+        (a, b),
+        (What::Home, What::Home)
+            | (What::Start, What::Start)
+            | (What::Clips, What::Clips)
+            | (What::Update, What::Update)
+            | (What::Settings(_), What::Settings(_))
+            | (What::Welcome(_), What::Welcome(_))
+    )
+}
+pub fn list(st: &State, w: &What) -> String {
+    match w {
+        What::Home => format!("{:?}", home::tab(st)),
+        w => key(st, w),
     }
 }
 

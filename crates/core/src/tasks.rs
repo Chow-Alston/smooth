@@ -37,6 +37,18 @@ pub fn pins_first(order: &mut [String], pins: &[String]) {
     order.sort_by_key(|id| pins.iter().position(|p| p == id).unwrap_or(pins.len()));
 }
 
+pub fn player(app: &str, programs: &[&str], exes: &[&str]) -> Option<usize> {
+    let name = |p: &str| p.rsplit('\\').next().unwrap_or_default().to_lowercase();
+    let folder = app.split_once('!').and_then(|(family, _)| family.rsplit_once('_')).map(|(n, by)| (format!("\\{n}_").to_lowercase(), format!("__{by}\\").to_lowercase()));
+    let whole = |e: &&str| !e.is_empty() && programs.iter().chain([&app]).any(|p| p.eq_ignore_ascii_case(e));
+    let packed = |e: &&str| {
+        let e = e.to_lowercase();
+        folder.as_ref().is_some_and(|(n, by)| e.contains(n) && e.contains(by))
+    };
+    let named = |e: &&str| !e.is_empty() && programs.iter().chain([&app]).any(|p| name(p) == name(e));
+    exes.iter().position(whole).or_else(|| exes.iter().position(packed)).or_else(|| exes.iter().position(named))
+}
+
 /// Finds the installed app a window belongs to. `apps` are `(id, program behind the shortcut)`.
 pub fn match_app(aumid: &str, exe: &str, apps: &[(&str, &str)]) -> Option<usize> {
     let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
@@ -147,6 +159,16 @@ mod tests {
         let pins = s(&["a", "b", "c"]);
         pins_first(&mut o, &pins);
         assert_eq!(ids(&arrange(&mut o, &pins, &w, &[])), "abcx");
+    }
+    #[test]
+    fn whose_sound() {
+        let exes = [r"C:\Google\chrome.exe", r"C:\Helium\chrome.exe", r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2.3.0_x64__zpdnekdrzrea0\Spotify.exe", ""];
+        assert_eq!(player("Helium.X", &[r"c:\helium\CHROME.exe"], &exes), Some(1));
+        assert_eq!(player("Chrome", &[r"C:\Moved\chrome.exe"], &exes), Some(0));
+        assert_eq!(player("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", &[""], &exes), Some(2));
+        assert_eq!(player("spotify.exe", &[], &exes), Some(2));
+        assert_eq!(player("Other_abc!App", &[], &exes), None);
+        assert_eq!(player("", &[""], &exes), None);
     }
     #[test]
     fn whose_window() {

@@ -2,6 +2,7 @@
 //!
 //! The shape is five numbers in one property set. Springs run on those numbers inside the
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
+use crate::desktop::{Patch, Scene, SHRINK};
 use crate::effect::Effect;
 use crate::gfx::Gfx;
 use smooth_motion::{Animated, Spring};
@@ -34,6 +35,7 @@ pub enum Backdrop {
     Live,
     /// The wallpaper, blurred once. Placed at the origin of the overlay.
     Wallpaper(CompositionBrush),
+    Desktop(Scene),
     Solid,
 }
 
@@ -41,6 +43,19 @@ pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
+    pub liquid: Option<f32>,
+}
+
+const BEND: (f32, f32, usize) = (14.0, 20.0, 5);
+const LIGHT: [(f32, f32); 5] = [(0.0, 1.0), (0.24, 0.30), (0.5, 0.12), (0.76, 0.24), (1.0, 0.70)];
+const INNER_LIGHT: [f32; 3] = [0.36, 0.20, 0.10];
+
+fn bends(unit: f32) -> impl Iterator<Item = (f32, f32)> {
+    let (depth, shift, n) = BEND;
+    (0..=n).map(move |i| {
+        let t = (i as f32 / n as f32).powf(1.6);
+        (depth * t * unit, shift * (1.0 - (1.0 - (1.0 - t).powi(2)).max(0.0).sqrt()) * unit)
+    })
 }
 
 impl GlassStyle {
@@ -55,7 +70,7 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: None })
     }
 }
 
@@ -106,6 +121,7 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    lens: RefCell<Option<ContainerVisual>>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -181,6 +197,7 @@ impl Glass {
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            lens: RefCell::new(None),
         })
     }
 
@@ -203,6 +220,7 @@ impl Glass {
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
         let c = &self.gfx.compositor;
+        let mut behind = None;
         match &s.backdrop {
             Backdrop::Live => {
                 // Raw blur washes colours out; put some life back.
@@ -213,6 +231,11 @@ impl Glass {
                 self.backdrop.SetBrush(&brush)?;
             }
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+            Backdrop::Desktop(d) => {
+                let patch = d.patch(c, |e| self.expr(e))?;
+                self.backdrop.SetBrush(&self.through(&patch, 0.0)?)?;
+                behind = Some(patch);
+            }
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
@@ -243,17 +266,98 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
 
-        let rim = c.CreateLinearGradientBrush()?;
-        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        self.bend(s.liquid.zip(behind))?;
+        let lines = self.rim.Shapes()?;
+        while lines.Size()? > 1 {
+            lines.RemoveAtEnd()?;
+        }
+        let rim = match s.liquid {
+            Some(_) => self.light(p.rim, &LIGHT, 1.0)?,
+            None => self.light(p.rim, &[(0.0, 1.0), (1.0, 0.3)], 0.0)?,
+        };
+        lines.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        if s.liquid.is_some() {
+            for (i, k) in INNER_LIGHT.iter().enumerate() {
+                let shape = c.CreateSpriteShapeWithGeometry(&self.outline(i as f32 + 1.5)?)?;
+                shape.SetStrokeThickness(1.0)?;
+                shape.SetStrokeBrush(&self.light(p.rim.alpha(p.rim.a * k), &LIGHT, 1.0)?)?;
+                lines.Append(&shape)?;
+            }
+        }
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+    }
+
+    fn outline(&self, inset: f32) -> Result<CompositionRoundedRectangleGeometry> {
+        let geo = self.gfx.compositor.CreateRoundedRectangleGeometry()?;
+        let r = format!("Max(Min(g.r, g.h / 2) - {inset}, 0)");
+        for (name, e) in [
+            (h!("Offset"), format!("Vector2(g.px - g.w * g.ax + {inset}, g.py - g.h * g.ay + {inset})")),
+            (h!("Size"), format!("Vector2(Max(g.w - {0}, 0), Max(g.h - {0}, 0))", inset * 2.0)),
+            (h!("CornerRadius"), format!("Vector2({r}, {r})")),
+        ] {
+            geo.StartAnimation(name, &self.expr(&HSTRING::from(e))?)?;
+        }
+        Ok(geo)
+    }
+    fn cut(&self, inset: f32) -> Result<RectangleClip> {
+        let clip = self.gfx.compositor.CreateRectangleClip()?;
+        clip.SetLeft(inset)?;
+        clip.SetTop(inset)?;
+        clip.StartAnimation(h!("Right"), &self.expr(&HSTRING::from(format!("Max(g.w - {inset}, {inset})")))?)?;
+        clip.StartAnimation(h!("Bottom"), &self.expr(&HSTRING::from(format!("Max(g.h - {inset}, {inset})")))?)?;
+        let r = format!("Max(Min(g.r, g.h / 2) - {inset}, 0)");
+        let round = self.expr(&HSTRING::from(format!("Vector2({r}, {r})")))?;
+        for corner in [h!("TopLeftRadius"), h!("TopRightRadius"), h!("BottomLeftRadius"), h!("BottomRightRadius")] {
+            clip.StartAnimation(corner, &round)?;
+        }
+        Ok(clip)
+    }
+    fn through(&self, patch: &Patch, shift: f32) -> Result<CompositionSurfaceBrush> {
+        let b = self.gfx.compositor.CreateSurfaceBrushWithSurface(&patch.surface)?;
+        b.SetStretch(CompositionStretch::None)?;
+        b.SetHorizontalAlignmentRatio(0.0)?;
+        b.SetVerticalAlignmentRatio(0.0)?;
+        let by = format!("Min({shift}, Min(g.w, g.h) * 0.3) * 2");
+        let grown = |side: &str| format!("(1 + {by} / Max(g.{side}, 1))");
+        let start = |at: &str, side: &str, rest: &str, from: &str| format!("g.{side} / 2 - {} * (g.{at} - g.{side} * g.{rest} + g.{side} / 2 - {SHRINK} * {from})", grown(side));
+        let [x, y] = &patch.origin;
+        b.StartAnimation(h!("Scale"), &self.expr(&HSTRING::from(format!("Vector2({} * {k}, {} * {k})", grown("w"), grown("h"), k = SHRINK)))?)?;
+        b.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector2({}, {})", start("px", "w", "ax", x), start("py", "h", "ay", y))))?)?;
+        Ok(b)
+    }
+    fn light(&self, col: Color, stops: &[(f32, f32)], slant: f32) -> Result<CompositionLinearGradientBrush> {
+        let c = &self.gfx.compositor;
+        let b = c.CreateLinearGradientBrush()?;
+        b.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+        b.SetEndPoint(Vector2 { X: slant, Y: 1.0 })?;
+        for (at, k) in stops {
+            b.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(*at, ui_color(col.alpha(col.a * k)))?)?;
+        }
+        Ok(b)
+    }
+    fn bend(&self, how: Option<(f32, Patch)>) -> Result<()> {
+        let c = &self.gfx.compositor;
+        let body = self.backdrop.Parent()?.Children()?;
+        if let Some(old) = self.lens.take() {
+            body.Remove(&old)?;
+        }
+        let Some((unit, patch)) = how else { return Ok(()) };
+        let lens = c.CreateContainerVisual()?;
+        lens.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+        for (inset, shift) in bends(unit) {
+            let view = c.CreateSpriteVisual()?;
+            view.StartAnimation(h!("Size"), &self.expr(h!("Vector2(g.w, g.h)"))?)?;
+            view.SetClip(&self.cut(inset)?)?;
+            view.SetBrush(&self.through(&patch, shift)?)?;
+            lens.Children()?.InsertAtTop(&view)?;
+        }
+        body.InsertAbove(&lens, &self.backdrop)?;
+        self.lens.replace(Some(lens));
+        Ok(())
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
@@ -269,6 +373,11 @@ impl Glass {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - {h} * g.ay, 0)")))?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
         v.StartAnimation(h!("Offset"), &x)
+    }
+
+    pub fn top(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
+        v.SetSize(Vector2 { X: w, Y: h })?;
+        v.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)
     }
 
     fn numbers(&self, s: Shape) -> [f32; 5] {
@@ -487,4 +596,16 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
 /// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_edge_bends_most_outside_and_not_at_all_inside() {
+        let v: Vec<_> = bends(1.5).collect();
+        assert_eq!(v.len(), BEND.2 + 1);
+        assert_eq!((v[0], v[BEND.2]), ((0.0, BEND.1 * 1.5), (BEND.0 * 1.5, 0.0)));
+        assert!(v.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 > w[1].1), "{v:?}");
+    }
 }

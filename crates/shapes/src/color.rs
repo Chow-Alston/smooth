@@ -115,6 +115,35 @@ pub fn vivid(c: Color) -> Color {
     out
 }
 
+const SYSTEM_BLUE: (Color, Color) = (rgb(0x0091ff), rgb(0x0088ff));
+const FORMER_BLUE: (Color, Color) = (rgb(0x0a84ff), rgb(0x007aff));
+
+const BEHIND: (f32, f32) = (0.52, 0.72);
+pub const VIVID: f32 = 1.35;
+
+pub fn tone(dark: bool) -> (f32, f32, f32) {
+    if dark {
+        (BEHIND.0, 0.8, 0.0)
+    } else {
+        (1.0 - BEHIND.1, 1.0, BEHIND.1)
+    }
+}
+
+pub fn settle(bgra: &mut [u8], dark: bool) {
+    for p in bgra.as_chunks_mut::<4>().0 {
+        let grey = 0.0722 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.2126 * p[2] as f32;
+        p[..3].iter_mut().for_each(|v| *v = (grey + (*v as f32 - grey) * VIVID).round().clamp(0.0, 255.0) as u8);
+        let luma = (0.0722 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.2126 * p[2] as f32) / 255.0;
+        if dark && luma > BEHIND.0 {
+            let k = BEHIND.0 / luma;
+            p[..3].iter_mut().for_each(|v| *v = (*v as f32 * k).round() as u8);
+        } else if !dark && luma < BEHIND.1 {
+            let k = (BEHIND.1 - luma) / (1.0 - luma);
+            p[..3].iter_mut().for_each(|v| *v = (*v as f32 + (255.0 - *v as f32) * k).round() as u8);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -143,6 +172,49 @@ pub struct Palette {
 }
 
 impl Palette {
+    pub fn liquid(dark: bool, accent: Color, strength: f32) -> Self {
+        let own = [SYSTEM_BLUE.0, SYSTEM_BLUE.1, FORMER_BLUE.0, FORMER_BLUE.1].contains(&accent);
+        let accent = match (own, dark) {
+            (false, _) => accent,
+            (true, true) => SYSTEM_BLUE.0,
+            (true, false) => SYSTEM_BLUE.1,
+        };
+        let p = Self::new(dark, accent, strength);
+        let strength = strength.clamp(0.3, 0.95);
+        let deep = (strength + 0.06).min(0.97);
+        let on_accent = if accent.contrast(Color::WHITE) >= 3.0 { Color::WHITE } else { rgb(0x1c1c1e) };
+        if dark {
+            Self {
+                text: Color::WHITE,
+                dim: Color::WHITE.alpha(0.78),
+                faint: Color::WHITE.alpha(0.62),
+                accent,
+                on_accent,
+                tint: (rgb(0x2c2c2e).alpha(strength), rgb(0x1c1c1e).alpha(deep)),
+                solid: rgb(0x1c1c1e),
+                rim: Color::WHITE.alpha(0.86),
+                good: rgb(0x30d158),
+                warn: rgb(0xff9230),
+                bad: rgb(0xff4245),
+                ..p
+            }
+        } else {
+            Self {
+                text: rgb(0x1c1c1e),
+                dim: Color::BLACK.alpha(0.70),
+                faint: Color::BLACK.alpha(0.56),
+                accent,
+                on_accent,
+                tint: (Color::WHITE.alpha(strength), rgb(0xf2f2f7).alpha(deep)),
+                solid: rgb(0xf2f2f7),
+                rim: Color::WHITE.alpha(0.95),
+                good: rgb(0x008932),
+                warn: rgb(0xc55300),
+                bad: rgb(0xe9152d),
+                ..p
+            }
+        }
+    }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
@@ -222,6 +294,53 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn liquid_glass_knows_the_system_blue_of_each_mode() {
+        for blue in [0x0091ff, 0x0088ff, 0x0a84ff, 0x007aff] {
+            assert_eq!(Palette::liquid(true, rgb(blue), 0.5).accent.hex(), "#0091ff");
+            assert_eq!(Palette::liquid(false, rgb(blue), 0.5).accent.hex(), "#0088ff");
+        }
+        assert_eq!(Palette::liquid(true, rgb(0xfacc15), 0.5).accent.hex(), "#facc15");
+        for dark in [true, false] {
+            assert_eq!(Palette::liquid(dark, rgb(0x0091ff), 0.5).on_accent, Color::WHITE);
+        }
+    }
+    #[test]
+    fn text_on_liquid_glass_is_readable_over_any_picture() {
+        for hex in [0xffffff, 0x000000, 0xffff00, 0x0000ff, 0x808080, 0xff0000, 0x00ff00] {
+            for dark in [true, false] {
+                let mut px = [hex as u8, (hex >> 8) as u8, (hex >> 16) as u8, 255];
+                settle(&mut px, dark);
+                assert_eq!(px[3], 255);
+                let behind = rgb((px[2] as u32) << 16 | (px[1] as u32) << 8 | px[0] as u32);
+                for (strength, least) in [(0.3, 4.0), (0.55, 6.0)] {
+                    let p = Palette::liquid(dark, rgb(0x0091ff), strength);
+                    for t in [p.tint.0, p.tint.1] {
+                        let seen = behind.mix(t.alpha(1.0), t.a);
+                        assert!(p.text.contrast(seen) >= least, "{hex:06x} dark {dark} strength {strength}: {}", p.text.contrast(seen));
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn text_on_liquid_glass_is_readable_over_any_window() {
+        for dark in [true, false] {
+            let (amplitude, exponent, offset) = tone(dark);
+            let through = |v: f32| amplitude * v.powf(exponent) + offset;
+            for bits in 0..8 {
+                let on = |n: u32| through((bits >> n & 1) as f32);
+                let behind = Color { r: on(2), g: on(1), b: on(0), a: 1.0 };
+                for (strength, least) in [(0.3, 4.0), (0.45, 5.0)] {
+                    let p = Palette::liquid(dark, rgb(0x0091ff), strength);
+                    for t in [p.tint.0, p.tint.1] {
+                        let seen = behind.mix(t.alpha(1.0), t.a);
+                        assert!(p.text.contrast(seen) >= least, "{bits:03b} dark {dark} strength {strength}: {}", p.text.contrast(seen));
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn text_is_readable_on_every_accent() {

@@ -35,6 +35,10 @@ impl Icon {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Icons(Vec<Icon>),
+    Badge {
+        hwnd: isize,
+        image: Option<std::sync::Arc<Pixels>>,
+    },
     /// An old-style balloon: icon owner, title, text.
     Balloon {
         hwnd: isize,
@@ -159,6 +163,40 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     LRESULT(out as isize)
 }
 
+const TASKBAND: PCWSTR = w!("TaskbandHWND");
+const BADGES: PCWSTR = w!("SmoothBadges");
+const SET_BADGE: u32 = WM_USER + 79;
+
+unsafe extern "system" fn badges(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if m == SET_BADGE {
+            let image = if l.0 == 0 { None } else { image::from_hicon(HICON(l.0 as _)).map(Into::into) };
+            let post = HOST.with_borrow(|host| host.as_ref().map(|host| host.post.clone()));
+            if let Some(post) = post {
+                post(Event::Badge { hwnd: w.0 as isize, image });
+            }
+            let band = explorer().map(|e| HWND(GetPropW(e, TASKBAND).0)).filter(|b| !b.is_invalid());
+            if let Some(band) = band {
+                SendMessageTimeoutW(band, m, w, l, SMTO_ABORTIFHUNG, 200, None);
+            }
+        }
+        if m >= WM_USER {
+            return LRESULT(0);
+        }
+        DefWindowProcW(h, m, w, l)
+    }
+}
+
+unsafe fn take_badges(tray: HWND, hi: HINSTANCE) {
+    unsafe {
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(badges), hInstance: hi, lpszClassName: BADGES, ..Default::default() });
+        if let Ok(b) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, BADGES, None, WS_POPUP, 0, 0, 0, 0, Some(tray), None, Some(hi), None) {
+            let _ = ChangeWindowMessageFilterEx(b, SET_BADGE, MSGFLT_ALLOW, None);
+            let _ = SetPropW(tray, TASKBAND, Some(HANDLE(b.0)));
+        }
+    }
+}
+
 const RAISE: usize = 1;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -215,6 +253,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DESTROY => {
+                let _ = RemovePropW(h, TASKBAND);
                 PostQuitMessage(0);
                 LRESULT(0)
             }
@@ -240,6 +279,7 @@ pub fn start(post: Post<Event>) {
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
         // Programs running as administrator are allowed to talk to us, and so are the ones below.
         let _ = ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None);
+        take_badges(h, hi.into());
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
@@ -249,6 +289,7 @@ pub fn start(post: Post<Event>) {
             DispatchMessageW(&m);
         }
         WINDOW.store(0, Relaxed);
+        let _ = UnregisterClassW(BADGES, Some(hi.into()));
         let _ = UnregisterClassW(w!("Shell_TrayWnd"), Some(hi.into()));
     });
 }

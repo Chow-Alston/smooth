@@ -4,9 +4,10 @@ use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
-use smooth_core::date::minutes;
+use smooth_core::date::{minutes, Date};
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
+use smooth_core::scroll::{file_name, is, Dial};
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -20,6 +21,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
+        Page::Scroll => (g::MOUSE, tr("Scrolling")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -188,6 +190,8 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
+            let example = st.date(Date::of(st.now), DateStyle::Weekday);
+            l.pick(tr("Date"), "", picks!(cfg.general.date, general.date; &example => DateStyle::Weekday, "DD/MM/YY" => DateStyle::DayMonth, "MM/DD/YY" => DateStyle::MonthDay));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
@@ -199,8 +203,8 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
                 tr("Background"),
-                tr("Live blurs what is behind; wallpaper costs less"),
-                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
+                tr("What shows through the glass"),
+                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid, tr("Liquid") => Glass::Liquid),
             );
             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
@@ -245,6 +249,7 @@ fn rows(l: &mut List, p: Page) {
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
             }
         }
+        Page::Scroll => scrolling(l),
         Page::Home => {
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
@@ -444,9 +449,9 @@ const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "use
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 290.0) else { return };
+    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 321.0) else { return };
     let c = l.ui.c;
-    let choices = ["", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    let choices = ["", "#0091ff", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
@@ -463,6 +468,109 @@ fn accent(l: &mut List) {
         let name = if hex.is_empty() { tr("Automatic") } else { hex };
         l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
     }
+}
+
+const MOST_OPEN: usize = 8;
+
+/// Programs with a window: what they are called for the wheel, and for people.
+fn open_programs(st: &State) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = vec![];
+    for w in &st.wins {
+        let exe = file_name(&w.exe);
+        if !exe.is_empty() && !v.iter().any(|o| o.0.eq_ignore_ascii_case(exe)) {
+            let app = st.tasks.iter().find(|t| t.windows.contains(&w.hwnd));
+            v.push((exe.into(), app.map_or_else(|| smooth_platform::util::file_stem(exe), |t| st.app_name(&t.id))));
+        }
+    }
+    v.sort_by_key(|o| o.1.to_lowercase());
+    v
+}
+
+fn scrolling(l: &mut List) {
+    let st = l.ui.st;
+    let c = &st.cfg.scroll;
+    let open = open_programs(st);
+    let name = |app: &str| open.iter().find(|o| is(&o.0, app) || is(app, &o.0)).map_or_else(|| smooth_platform::util::file_stem(app), |o| o.1.clone());
+
+    l.section(tr("Smooth scrolling"));
+    l.toggle(tr("Scroll smoothly"), tr("Pages glide on after a turn of the wheel"), c.on, |c| c.scroll.on ^= true);
+    l.note(if st.wheel_taken { tr("Waiting for the separate SmoothScroll to close.") } else { tr("The separate SmoothScroll closes while this is on, so that only one of them turns the wheel.") });
+
+    l.section(tr("Where"));
+    l.pick(tr("Works in"), "", picks!(c.reach, scroll.reach; tr("Only these apps") => Reach::Listed, tr("All except these") => Reach::Others));
+    for app in c.listed() {
+        let gone = app.clone();
+        l.button(&name(app), app, tr("Remove"), Act::Set(Rc::new(move |c| c.scroll.listed_mut().retain(|x| *x != gone))));
+    }
+    l.field(tr("Add an app"), tr("The name of its program, then Enter"), Field::Program, "app.exe");
+    let mut free = open.iter().filter(|o| !c.listed().iter().any(|a| is(&o.0, a))).take(MOST_OPEN).peekable();
+    if free.peek().is_some() {
+        l.section(tr("Open now"));
+    }
+    for (exe, name) in free {
+        let new = exe.clone();
+        l.button(name, exe, tr("Add"), Act::Set(Rc::new(move |c| c.scroll.list(&new))));
+    }
+
+    l.section(tr("How it feels"));
+    let app = st.program.as_deref();
+    let own = app.and_then(|a| c.own_name(a)).is_some();
+    whose(l, app, own, &open, &name);
+    let f = c.feel_of(app);
+    for d in Dial::ALL {
+        let title = match d {
+            Dial::Speed => tr("Speed"),
+            Dial::Glide => tr("Glide"),
+            Dial::Boost => tr("Boost for quick turns"),
+            Dial::Soft => tr("Soft start"),
+        };
+        if let Some(q) = l.row(title, d.text(f).as_deref().unwrap_or(tr("Off")), 230.0) {
+            l.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), d.place(f), None, title, Slide::Wheel(d));
+        }
+    }
+    let flip = |g: fn(&mut Feel)| {
+        let app = st.program.clone();
+        Act::Set(Rc::new(move |c: &mut Config| c.scroll.change(app.as_deref(), g)))
+    };
+    l.switch(tr("Shift scrolls sideways"), "", f.shift_sideways, flip(|f| f.shift_sideways ^= true));
+    l.switch(tr("Reverse up and down"), "", f.reverse, flip(|f| f.reverse ^= true));
+    l.switch(tr("Reverse left and right"), "", f.reverse_sideways, flip(|f| f.reverse_sideways ^= true));
+    if let Some(a) = app.filter(|_| own).map(String::from) {
+        l.button(tr("Settings of its own"), "", tr("Use the shared ones"), Act::Set(Rc::new(move |c| c.scroll.share(&a))));
+    } else if app.is_none() && *f != Feel::default() {
+        l.button(tr("Changed by you"), "", tr("Start over"), Act::Set(Rc::new(|c| c.scroll.feel = Feel::default())));
+    }
+    l.section(tr("Good to know"));
+    l.note(tr(
+        "Chrome, Edge and Brave glide by themselves too. Switch off “Smooth Scrolling” at chrome://flags there, or pages glide twice. Programs that run as administrator keep the wheel of Windows.",
+    ));
+}
+
+/// Choose the app whose wheel is set up: all of them, or one after the other.
+fn whose(l: &mut List, app: Option<&str>, own: bool, open: &[(String, String)], name: &dyn Fn(&str) -> String) {
+    let c = &l.ui.st.cfg.scroll;
+    let sub = match app {
+        None => tr("Shared by all without settings of their own"),
+        Some(_) if own => tr("Has settings of its own"),
+        Some(_) => tr("Follows the shared ones until you change something"),
+    };
+    let mut all: Vec<Option<&str>> = vec![None];
+    let listed = c.apps.iter().filter(|_| c.reach == Reach::Listed);
+    let covered = open.iter().map(|o| &o.0).filter(|o| c.covers(o));
+    for a in listed.chain(c.own.keys()).chain(covered).map(String::as_str).chain(app) {
+        if !all.iter().flatten().any(|x| is(file_name(x), a)) {
+            all.push(Some(a));
+        }
+    }
+    let Some(q) = l.row(tr("Settings for"), sub, 230.0) else { return };
+    let mut r = rect(q.right() - 230.0, q.cy() - 17.0, 230.0, 34.0);
+    l.ui.p.fill(r, 12.0, l.ui.c.well);
+    let n = all.len();
+    let at = all.iter().position(|x| x.zip(app).map_or(*x == app, |(x, a)| is(file_name(x), a))).unwrap_or(0);
+    for (r, glyph, label, to) in [(r.cut_left(34.0), g::LEFT, tr("Previous app"), at + n - 1), (r.cut_right(34.0), g::RIGHT, tr("Next app"), at + 1)] {
+        l.ui.icon_button(r, glyph, label, Act::Program(all[to % n].map(String::from)));
+    }
+    l.ui.center(&app.map_or_else(|| tr("All apps").to_string(), name), r, 12.5, 600, l.ui.c.text);
 }
 
 fn short_url(u: &str) -> String {

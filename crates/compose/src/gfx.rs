@@ -1,20 +1,43 @@
 //! Devices shared by the whole process, and surfaces to paint on.
+use crate::effect::{Effect, MIXED};
 use crate::painter::{Painter, Shared};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::c_void;
 use std::rc::Rc;
+use std::time::Duration;
 use windows::core::*;
 use windows::Foundation::Size;
 use windows::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
-use windows::Win32::Foundation::{HMODULE, POINT};
+use windows::Graphics::Effects::IGraphicsEffectSource;
+use windows::Win32::Foundation::{E_FAIL, HMODULE, POINT};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::IDCompositionDesktopDevice;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::WinRT::Composition::*;
+use windows::Win32::System::WinRT::{IActivationFactory, RoGetActivationFactory};
 use windows::UI::Composition::*;
 use windows_numerics::{Matrix3x2, Vector2};
+
+#[interface("22118adf-23f1-4801-bcfa-66cbf48cc51b")]
+unsafe trait ICompositorPartner: IUnknown {
+    unsafe fn iids(&self) -> HRESULT;
+    unsafe fn class_name(&self) -> HRESULT;
+    unsafe fn trust(&self) -> HRESULT;
+    unsafe fn create(&self, device: *mut c_void, callback: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT;
+}
+
+fn open_compositor() -> Result<Compositor> {
+    unsafe {
+        let f: IActivationFactory = RoGetActivationFactory(h!("Windows.UI.Composition.Compositor"))?;
+        let mut out = std::ptr::null_mut();
+        f.cast::<ICompositorPartner>()?.create(std::ptr::null_mut(), std::ptr::null_mut(), &Compositor::IID, &mut out).ok()?;
+        Type::from_abi(out)
+    }
+}
 
 pub struct Gfx {
     pub compositor: Compositor,
@@ -25,6 +48,7 @@ pub struct Gfx {
     pub shared: Rc<Shared>,
     /// Bumped when the graphics device is replaced; every surface must be painted again.
     generation: Cell<u64>,
+    mixer: OnceCell<CompositionEffectFactory>,
 }
 
 /// Painting happens on the processor: a page is a few milliseconds of work, once, and every
@@ -48,17 +72,29 @@ impl Gfx {
     /// The calling thread needs a dispatcher queue.
     pub fn new() -> Result<Rc<Gfx>> {
         unsafe {
-            let compositor = Compositor::new()?;
+            let compositor = open_compositor().or_else(|_| Compositor::new())?;
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let d3d = d3d_device()?;
             let device = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let surfaces = compositor.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&device)?;
-            Ok(Rc::new(Gfx { compositor, shared: Rc::new(Shared::new(&factory)?), factory, device: RefCell::new(device), d3d: RefCell::new(d3d), surfaces, generation: Cell::new(1) }))
+            Ok(Rc::new(Gfx {
+                compositor,
+                shared: Rc::new(Shared::new(&factory)?),
+                factory,
+                device: RefCell::new(device),
+                d3d: RefCell::new(d3d),
+                surfaces,
+                generation: Cell::new(1),
+                mixer: OnceCell::new(),
+            }))
         }
     }
     /// Only what is needed to measure text.
     pub fn fonts() -> Result<Shared> {
         unsafe { Shared::new(&D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?) }
+    }
+    pub fn device(&self) -> Option<IDCompositionDesktopDevice> {
+        self.compositor.cast().ok()
     }
     pub fn generation(&self) -> u64 {
         self.generation.get()
@@ -91,6 +127,14 @@ impl Gfx {
                 d.Trim();
             }
         }
+    }
+    fn mixer(&self) -> Result<&CompositionEffectFactory> {
+        if self.mixer.get().is_none() {
+            let source = |name: &HSTRING| CompositionEffectSourceParameter::Create(name)?.cast::<IGraphicsEffectSource>();
+            let names: windows_collections::IIterable<HSTRING> = vec![MIXED.clone()].into();
+            let _ = self.mixer.set(self.compositor.CreateEffectFactoryWithProperties(&Effect::mix(source(FROM)?, source(TO)?), &names)?);
+        }
+        self.mixer.get().ok_or_else(|| E_FAIL.into())
     }
     pub fn layer(self: &Rc<Self>) -> Result<Layer> {
         Ok(Layer {
@@ -130,6 +174,20 @@ impl Gfx {
     }
 }
 
+const FROM: &HSTRING = h!("from");
+const TO: &HSTRING = h!("to");
+
+fn lay(b: &CompositionSurfaceBrush) -> Result<()> {
+    b.SetStretch(CompositionStretch::None)?;
+    b.SetHorizontalAlignmentRatio(0.0)?;
+    b.SetVerticalAlignmentRatio(0.0)
+}
+
+pub struct Held {
+    brush: CompositionSurfaceBrush,
+    size: (i32, i32),
+}
+
 /// A piece of painted content: one visual, one surface.
 pub struct Layer {
     pub visual: SpriteVisual,
@@ -149,9 +207,7 @@ impl Layer {
             if slot.is_none() {
                 let s = self.gfx.surfaces.CreateDrawingSurface(Size { Width: px.0 as f32, Height: px.1 as f32 }, DirectXPixelFormat::B8G8R8A8UIntNormalized, DirectXAlphaMode::Premultiplied)?;
                 self.brush.SetSurface(&s)?;
-                self.brush.SetStretch(CompositionStretch::None)?;
-                self.brush.SetHorizontalAlignmentRatio(0.0)?;
-                self.brush.SetVerticalAlignmentRatio(0.0)?;
+                lay(&self.brush)?;
                 self.visual.SetBrush(&self.brush)?;
                 *slot = Some(s);
                 self.size.set(px);
@@ -173,6 +229,31 @@ impl Layer {
             self.painted.set(self.gfx.generation());
             Ok(())
         }
+    }
+    pub fn hold(&self) -> Result<Option<Held>> {
+        let Some(s) = self.surface.take() else { return Ok(None) };
+        let brush = self.gfx.compositor.CreateSurfaceBrushWithSurface(&s)?;
+        lay(&brush)?;
+        Ok(Some(Held { brush, size: self.size.get() }))
+    }
+    pub fn mix(&self, from: Held, time: Duration) -> Result<()> {
+        let both = self.gfx.mixer()?.CreateBrush()?;
+        both.SetSourceParameter(FROM, &from.brush)?;
+        both.SetSourceParameter(TO, &self.brush)?;
+        let c = &self.gfx.compositor;
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        a.InsertKeyFrame(0.0, 0.0)?;
+        a.InsertKeyFrameWithEasingFunction(1.0, 1.0, &c.CreateLinearEasingFunction()?)?;
+        a.SetDuration(crate::glass::span(time))?;
+        both.Properties()?.StartAnimation(MIXED, &a)?;
+        let (w, h) = self.size.get();
+        self.visual.SetSize(Vector2 { X: w.max(from.size.0) as f32, Y: h.max(from.size.1) as f32 })?;
+        self.visual.SetBrush(&both)
+    }
+    pub fn settle(&self) -> Result<()> {
+        let (w, h) = self.size.get();
+        self.visual.SetSize(Vector2 { X: w as f32, Y: h as f32 })?;
+        self.visual.SetBrush(&self.brush)
     }
     /// Pixels that scale with the visual, for things that get magnified.
     pub fn stretch(&self) -> Result<()> {

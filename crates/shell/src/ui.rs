@@ -9,6 +9,7 @@ use std::rc::Rc;
 pub mod g {
     //! Glyphs of Segoe Fluent Icons.
     pub const SETTINGS: char = '\u{E713}';
+    pub const MOUSE: char = '\u{E962}';
     pub const SEARCH: char = '\u{E721}';
     pub const WIFI: [char; 5] = ['\u{EB5E}', '\u{E872}', '\u{E873}', '\u{E874}', '\u{E701}'];
     pub const ETHERNET: char = '\u{E839}';
@@ -134,6 +135,7 @@ pub struct Sprite {
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
+    Badged(Box<Drawn>, Rc<Bitmap>),
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
@@ -144,6 +146,7 @@ impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
         match (self, o) {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
+            (Drawn::Badged(a, x), Drawn::Badged(b, y)) => Rc::ptr_eq(x, y) && a == b,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
@@ -383,9 +386,16 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
+const BADGE: f32 = 0.56;
+
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
+        Drawn::Badged(d, b) => {
+            draw_sprite(p, c, d, r);
+            let s = r.h * BADGE;
+            p.image_fit(b, rect(r.right() - s, r.y, s, s), 1.0);
+        }
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         // Four drops around a point.

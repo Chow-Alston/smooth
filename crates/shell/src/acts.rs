@@ -355,6 +355,10 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
+            Act::Program(app) => {
+                self.st.program = app;
+                self.dirty |= topic::VIEW;
+            }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
                     self.say(tr("That did not work"), &e.message());
@@ -561,6 +565,11 @@ impl App {
                 } else if !from.is_empty() {
                     self.say(tr("There is no such file"), &from);
                 }
+            }
+            Field::Program => {
+                clear(self);
+                self.set_field(None);
+                self.set(|c| c.scroll.list(&text));
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
         }

@@ -40,11 +40,16 @@ choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
-choice!(Glass { Live, Wallpaper, Solid });
+choice!(Glass { Live, Wallpaper, Solid, Liquid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
+choice!(DateStyle { Weekday, DayMonth, MonthDay });
+choice!(
+    /// Which programs the wheel glides in.
+    Reach { Listed, Others }
+);
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
@@ -119,6 +124,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub scroll: Scroll,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -134,6 +140,7 @@ pub struct General {
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
     pub clock: Clock,
+    pub date: DateStyle,
     pub week_starts_monday: bool,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
@@ -247,6 +254,38 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+/// How the wheel feels.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Feel {
+    pub step: f64,
+    pub step_sideways: f64,
+    pub friction: f64,
+    pub boost: f64,
+    pub soften_ms: f64,
+    pub shift_sideways: bool,
+    pub reverse: bool,
+    pub reverse_sideways: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scroll {
+    pub on: bool,
+    pub reach: Reach,
+    /// Names of programs, or their full paths.
+    pub apps: Vec<String>,
+    pub except: Vec<String>,
+    pub boost_window_ms: f64,
+    pub boost_curve: f64,
+    pub max_speed: f64,
+    pub stop_speed: f64,
+    pub at_once: f64,
+    pub feel: Feel,
+    /// By program, for those that feel different.
+    pub own: BTreeMap<String, Feel>,
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -259,6 +298,7 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             clock: Clock::Auto,
+            date: DateStyle::Weekday,
             week_starts_monday: true,
             welcomed: false,
             updates: true,
@@ -334,6 +374,28 @@ impl Default for Ai {
         Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
+impl Default for Feel {
+    fn default() -> Self {
+        Self { step: 1.25, step_sideways: 1.15, friction: 7.2, boost: 2.0, soften_ms: 20.0, shift_sideways: true, reverse: false, reverse_sideways: false }
+    }
+}
+impl Default for Scroll {
+    fn default() -> Self {
+        Self {
+            on: false,
+            reach: Reach::Listed,
+            apps: ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"].map(String::from).to_vec(),
+            except: vec![],
+            boost_window_ms: 115.0,
+            boost_curve: 1.6,
+            max_speed: 4000.0,
+            stop_speed: 23.0,
+            at_once: 0.35,
+            feel: Feel::default(),
+            own: BTreeMap::new(),
+        }
+    }
+}
 impl Ai {
     /// What to show for a limit of which this share, 0–1, is used.
     pub fn shown(&self, used: f32) -> f32 {
@@ -374,6 +436,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            scroll: section(&t, "scroll"),
         };
         c.repair();
         c
@@ -392,6 +455,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.scroll.repair();
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -416,6 +480,7 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
+        c.scroll.change(Some("C:\\a b\\x.exe"), |f| f.reverse = true);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

@@ -21,7 +21,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, keys, media, net, notify, power, scroll, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -73,6 +73,8 @@ pub enum Tick {
     Update,
     /// What an update has left behind can go.
     Clean,
+    /// Has the wheel been handed over?
+    Wheel,
     Save,
     Restyle,
     Display,
@@ -620,6 +622,16 @@ impl App {
             }
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
+            Tick::Wheel => {
+                let taken = scroll::waiting();
+                if taken != self.st.wheel_taken {
+                    self.st.wheel_taken = taken;
+                    self.dirty |= topic::VIEW;
+                }
+                if taken {
+                    self.after(Tick::Wheel, 500);
+                }
+            }
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
@@ -730,7 +742,11 @@ impl App {
                 s.raise();
             }
         }
+        self.stir();
         self.after(Tick::Windows, 40);
+    }
+    fn stir(&mut self) {
+        self.screens.iter_mut().for_each(|s| s.stir());
     }
     /// Something is about to be started: its window is to have the keyboard.
     pub fn expect(&mut self) {
@@ -851,8 +867,16 @@ impl App {
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
-            Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
-            Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
+            Msg::Windows(wins::Change::List) => {
+                self.stir();
+                self.after(Tick::Windows, 40);
+            }
+            Msg::Windows(wins::Change::Moved) => {
+                self.stir();
+                if self.st.cfg.bar.hide == Hide::Covered {
+                    self.after(Tick::Look, 60);
+                }
+            }
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
                     taskbar::cover();
@@ -1031,24 +1055,32 @@ impl App {
             },
             reduced: !sys.animations,
         };
-        self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        let palette = if cfg.look.glass == Glass::Liquid { Palette::liquid } else { Palette::new };
+        self.st.pal = palette(dark, accent, cfg.look.tint);
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+        match self.st.cfg.look.glass {
+            Glass::Solid => true,
+            Glass::Liquid => false,
+            _ => !self.st.look.transparency,
+        }
+    }
+    fn pictured(&self) -> bool {
+        matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Liquid)
     }
     pub fn restyle(&mut self) {
-        let solid = self.solid();
+        let (solid, pictured) = (self.solid(), self.pictured());
         for s in &mut self.screens {
-            let wall = self.walls.get(&s.m.id).filter(|_| self.st.cfg.look.glass == Glass::Wallpaper);
+            let wall = self.walls.get(&s.m.id).filter(|_| pictured);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.st.cfg.look.glass == Glass::Wallpaper { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let v = if self.pictured() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.glass == Glass::Liquid);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1139,13 +1171,24 @@ impl App {
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
+            self.st.badges.clear();
         }
+        self.glide();
         self.reserve();
+    }
+    /// Let things glide, if that is wanted.
+    fn glide(&mut self) {
+        if self.st.cfg.scroll.on && !self.run.trial && !self.game {
+            scroll::start(&self.st.cfg.scroll);
+        } else {
+            scroll::stop();
+        }
+        self.after(Tick::Wheel, 200);
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.glass == Glass::Liquid, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1205,6 +1248,7 @@ impl App {
             self.dirty |= topic::APPS;
         }
         st.attention.retain(|h| owner.contains_key(h));
+        st.badges.retain(|h, _| wins::exists(*h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.activated();
         if let Some(p) = &self.passing {
@@ -1240,6 +1284,7 @@ impl App {
             if game {
                 self.close(false);
                 keys::stop();
+                scroll::stop();
             } else {
                 self.take_over();
             }
@@ -1421,7 +1466,7 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
-        let watch = matches!(w, What::Quick(Quick::Sound));
+        let watch = matches!(w, What::Quick(Quick::Sound) | What::Home);
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
@@ -1597,6 +1642,13 @@ impl App {
                 drop(icons);
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
+            }
+            tray::Event::Badge { hwnd, image } => {
+                match image {
+                    Some(p) => self.st.badges.insert(hwnd, Bitmap::new(p.w, p.h, p.bgra.clone())),
+                    None => self.st.badges.remove(&hwnd),
+                };
+                self.dirty |= topic::APPS;
             }
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
@@ -1787,6 +1839,9 @@ impl App {
             self.take_over();
             self.look_around();
         }
+        if was.scroll != now.scroll {
+            self.glide();
+        }
         if was.weather.town != now.weather.town {
             self.st.weather = None;
             self.st.towns.clear();
@@ -1855,6 +1910,7 @@ impl App {
         self.save();
         audio::stop_listening();
         keys::stop();
+        scroll::stop();
         tray::stop();
         self.screens.clear();
         if !self.run.trial {

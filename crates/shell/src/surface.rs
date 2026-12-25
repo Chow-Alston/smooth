@@ -234,6 +234,7 @@ pub struct Page {
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
+    mixed: Option<Instant>,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
     pub out: Out,
@@ -262,6 +263,7 @@ impl Page {
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
+            mixed: None,
             held: None,
             out: Out::default(),
         })
@@ -320,6 +322,34 @@ impl Page {
             }
         }
         Ok(())
+    }
+
+    fn change(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, list: bool) -> Result<()> {
+        let (time, size) = (cx.motion.content_out() + cx.motion.content_in(), self.size);
+        let old = self.chrome.hold()?.filter(|_| !time.is_zero());
+        let was = if list { self.body.take() } else { None };
+        self.paint(cx, glass, w, at)?;
+        self.mixed = None;
+        self.chrome.settle()?;
+        if let Some(old) = old {
+            if self.chrome.mix(old, time).is_ok() {
+                self.mixed = Some(Instant::now() + time);
+            } else {
+                self.chrome.settle()?;
+            }
+        }
+        if self.size != size {
+            glass.top(&self.root, self.size.w, self.size.h)?;
+            glass.top(&self.above, self.size.w, self.size.h)?;
+        }
+        if let Some(b) = was {
+            fade(&b.clip, None, 0.0, time, Duration::ZERO)?;
+            self.gone.push((self.root.clone(), b.clip.cast()?, Instant::now() + time));
+        }
+        match &self.body {
+            Some(b) if list => fade(&b.clip, Some(0.0), 1.0, time, Duration::ZERO),
+            _ => Ok(()),
+        }
     }
 
     fn parts(&mut self, cx: &Cx) -> Result<()> {
@@ -732,13 +762,18 @@ impl Page {
             }
             now < *t
         });
-        self.gone.iter().map(|g| g.2).min()
+        if self.mixed.is_some_and(|t| now >= t) {
+            self.mixed = None;
+            let _ = self.chrome.settle();
+        }
+        self.gone.iter().map(|g| g.2).chain(self.mixed).min()
     }
 }
 
 pub struct Surface {
     pub what: What,
     key: String,
+    list: String,
     pub glass: Glass,
     pub page: Page,
     old: Vec<(Page, Instant)>,
@@ -755,7 +790,7 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), list: views::list(cx.st, what), page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r)?;
         Ok(s)
@@ -768,9 +803,16 @@ impl Surface {
         let key = views::key(cx.st, what);
         let same = self.key == key && (self.what == *what || views::flows(&self.what, what));
         let other = self.what != *what;
+        let stays = views::stays(&self.what, what);
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
-        if !same {
+        let list = views::list(cx.st, what);
+        let relist = self.list != list;
+        self.list = list;
+        if !same && stays {
+            self.key = key;
+            self.page.change(cx, &self.glass, what, r, relist)?;
+        } else if !same {
             self.key = key;
             let ring = self.page.ring.as_ref().and_then(|f| f.at());
             let mut next = Page::new(cx, &self.glass)?;
