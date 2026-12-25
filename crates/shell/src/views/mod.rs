@@ -182,6 +182,10 @@ pub fn turns(w: &What) -> bool {
     matches!(w, What::Home | What::Widget(I::Alarms | I::Shutdown))
 }
 
+pub fn glides(from: &What, to: &What) -> bool {
+    matches!((from, to), (What::Island(_), What::Island(_)))
+}
+
 /// Whether one simply takes the place of the other, as colours under a moving pointer do.
 pub fn flows(a: &What, b: &What) -> bool {
     matches!((a, b), (What::Tip(a), What::Tip(b)) if swatch(a).is_some() && swatch(b).is_some())
@@ -246,6 +250,12 @@ pub fn body(ui: &mut Ui, w: &What) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_an_island_that_stays_one_glides() {
+        let pill = What::Island(smooth_core::config::Island::Pill);
+        assert!(glides(&pill, &pill));
+        assert!(!glides(&pill, &What::Home) && !glides(&What::Home, &pill) && !glides(&What::Home, &What::Home));
+    }
     #[test]
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false };

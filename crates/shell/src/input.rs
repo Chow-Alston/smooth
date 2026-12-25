@@ -559,6 +559,7 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Knob(k) => self.set(|c| k.turn(c, v)),
             Slide::Wheel(d) => {
                 let app = self.st.program.clone();
                 self.set(|c| c.scroll.change(app.as_deref(), |f| d.turn(f, v)));

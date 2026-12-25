@@ -57,8 +57,8 @@ fn pixels(area: Rect) -> SizeInt32 {
     SizeInt32 { Width: side(area.w), Height: side(area.h) }
 }
 
-pub fn area(glass: impl Iterator<Item = (Rect, Rect)>, unit: f32, size: (f32, f32)) -> Option<Rect> {
-    let more = lens::reach(unit) + MARGIN * unit;
+pub fn area(glass: impl Iterator<Item = (Rect, Rect)>, unit: f32, bend: f32, size: (f32, f32)) -> Option<Rect> {
+    let more = lens::reach(unit, bend) + MARGIN * unit;
     glass.map(|(now, to)| swung(now, to)).reduce(around).map(|r| tiled(r.inset(-more, -more), size))
 }
 
@@ -131,15 +131,19 @@ struct Part {
     windows: &'static HSTRING,
     ground: &'static HSTRING,
     share: [f32; 3],
-    scale: f32,
+    side: f32,
+}
+
+impl Part {
+    fn scale(&self, amount: f32) -> f32 {
+        1.0 + self.side * SPREAD * amount
+    }
 }
 
 const SPREAD: f32 = 0.016;
-const CLEAR: [Part; 1] = [Part { windows: h!("windows"), ground: h!("ground"), share: [1.0, 1.0, 1.0], scale: 1.0 }];
-const SPLIT: [Part; 2] = [
-    Part { windows: h!("warm"), ground: h!("warmground"), share: [1.0, 0.5, 0.0], scale: 1.0 + SPREAD },
-    Part { windows: h!("cold"), ground: h!("coldground"), share: [0.0, 0.5, 1.0], scale: 1.0 - SPREAD },
-];
+const CLEAR: [Part; 1] = [Part { windows: h!("windows"), ground: h!("ground"), share: [1.0, 1.0, 1.0], side: 0.0 }];
+const SPLIT: [Part; 2] =
+    [Part { windows: h!("warm"), ground: h!("warmground"), share: [1.0, 0.5, 0.0], side: 1.0 }, Part { windows: h!("cold"), ground: h!("coldground"), share: [0.0, 0.5, 1.0], side: -1.0 }];
 
 fn joined(parts: &[Part], name: impl Fn(&Part) -> &'static HSTRING) -> Result<IGraphicsEffectSource> {
     let seen = |p: &Part| Effect::mirror(CompositionEffectSourceParameter::Create(name(p))?.cast()?).cast::<IGraphicsEffectSource>();
@@ -160,7 +164,7 @@ fn look(c: &Compositor, parts: &[Part], plain: Option<Color>, dark: bool) -> Res
 }
 
 impl Scene {
-    pub fn patch(&self, c: &Compositor, reach: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
+    pub fn patch(&self, c: &Compositor, reach: f32, fringe: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
         let margin = (reach / SHRINK).ceil() + 1.0;
         let sides = [("px", "w", "ax", self.size.X), ("py", "h", "ay", self.size.Y)];
         let near = |i: usize| format!("(g.{} - g.{} * g.{})", sides[i].0, sides[i].1, sides[i].2);
@@ -179,8 +183,9 @@ impl Scene {
             let b = factory.CreateBrush()?;
             for p in parts {
                 let windows = c.CreateSurfaceBrush()?;
-                aim(&windows, p.scale)?;
-                let entry = (windows.clone(), p.scale);
+                let scale = p.scale(fringe);
+                aim(&windows, scale)?;
+                let entry = (windows.clone(), scale);
                 let mut sight = self.sight.borrow_mut();
                 sight.put(&entry)?;
                 b.SetSourceParameter(p.windows, &windows)?;
@@ -188,8 +193,8 @@ impl Scene {
                 seen.brushes.push(windows);
                 if let Some(g) = &self.ground {
                     let ground = c.CreateSurfaceBrushWithSurface(&g.surface)?;
-                    aim(&ground, p.scale)?;
-                    ground.SetScale(Vector2 { X: g.scale.X * p.scale, Y: g.scale.Y * p.scale })?;
+                    aim(&ground, scale)?;
+                    ground.SetScale(Vector2 { X: g.scale.X * scale, Y: g.scale.Y * scale })?;
                     b.SetSourceParameter(p.ground, &ground)?;
                 }
             }
@@ -393,7 +398,7 @@ mod tests {
     fn an_area_holds_all_glass_where_it_is_and_where_it_goes() {
         let bar = rect(900.0, 1380.0, 700.0, 48.0);
         let (small, large) = (rect(1200.0, 1380.0, 200.0, 48.0), rect(1000.0, 700.0, 600.0, 728.0));
-        let all = |v: &[(Rect, Rect)]| area(v.iter().copied(), 1.0, SCREEN);
+        let all = |v: &[(Rect, Rect)]| area(v.iter().copied(), 1.0, 1.0, SCREEN);
         assert_eq!(all(&[]), None);
         let rest = all(&[(bar, bar)]).unwrap();
         assert!(rest.y > 1100.0 && rest.bottom() == 1440.0);
@@ -452,7 +457,7 @@ mod tests {
         }
         let patch = d
             .scene
-            .patch(c, 20.0, |e| {
+            .patch(c, 20.0, 1.0, |e| {
                 let x = c.CreateExpressionAnimationWithExpression(e)?;
                 x.SetReferenceParameter(h!("g"), &shape)?;
                 Ok(x)
@@ -480,5 +485,11 @@ mod tests {
             let most = whole.iter().zip(&part).map(|(a, b)| a.abs_diff(*b)).max();
             assert!(most <= Some(2), "{most:?}");
         }
+    }
+    #[test]
+    fn no_fringe_means_no_split() {
+        assert!(SPLIT.iter().all(|p| p.scale(0.0) == 1.0));
+        assert_eq!(SPLIT.each_ref().map(|p| p.scale(1.0)), [1.0 + SPREAD, 1.0 - SPREAD]);
+        assert_eq!(CLEAR[0].scale(2.0), 1.0);
     }
 }

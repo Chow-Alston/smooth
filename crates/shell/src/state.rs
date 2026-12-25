@@ -8,6 +8,7 @@ use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
+use smooth_core::knob::Knob;
 use smooth_core::release::{Release, Version};
 use smooth_core::scroll::Dial;
 use smooth_core::stash::{Sort, Stash};
@@ -129,6 +130,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Knob(Knob),
     Wheel(Dial),
 }
 
@@ -234,6 +236,8 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
+    Reset(Option<Page>),
+    Undo,
     Program(Option<String>),
     Autostart(bool),
     ClaudeSetup,
@@ -480,6 +484,7 @@ pub struct State {
     pub monitor: isize,
     pub claude_ready: bool,
     pub program: Option<String>,
+    pub undo: Option<(Option<Page>, Config)>,
     pub wheel_taken: bool,
     pub autostart: bool,
 }
@@ -573,6 +578,7 @@ impl State {
             monitor: 0,
             claude_ready: false,
             program: None,
+            undo: None,
             wheel_taken: false,
             autostart: false,
         }

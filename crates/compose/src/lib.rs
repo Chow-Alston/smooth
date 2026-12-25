@@ -13,7 +13,7 @@ pub mod thumbs;
 
 pub use desktop::{Desktop, Scene};
 pub use gfx::{Gfx, Layer};
-pub use glass::{Backdrop, Glass, GlassStyle, Shape};
+pub use glass::{Amount, Backdrop, Glass, GlassStyle, Shape};
 pub use orb::{Orb, Sky};
 pub use painter::{Align, Bitmap, Painter, Step, TextStyle};
 pub use thumbs::Preview;

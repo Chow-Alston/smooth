@@ -21,6 +21,7 @@ original text follows [further down](#the-original-smooth).
 | [To-dos for agents](#to-dos-for-agents) | *Settings → Privacy*. Off by default |
 | [Shut down timer](#shut-down-timer) | power menu, search, or an island you switch on under *Settings → Bar* |
 | [Silent updates](#silent-updates) | *Settings → About*. On by default |
+| [More to adjust](#more-to-adjust) | *Settings → Appearance*, and the end of every settings page |
 | [Smaller changes](#smaller-changes) | always on |
 
 It also has the fixes that the original received after version 0.4.1.
@@ -39,7 +40,7 @@ hairline of light runs around it. It is off by default.
 
 The panels are captured from the running program and laid over the two made up windows that were behind them.
 
-The glass also moves like a liquid. A panel grows out of a drop, shoots up tall and thin, swings wide and settles. It gives way
+The glass also moves like a liquid. A panel grows out of a drop, stretches a little, swings back once and settles. It gives way
 when you press it, and the mark on the chosen tab stretches on its way. Dark and light fade into each other.
 
 ![Animation: a panel grows out of a drop, in dark and in light glass](docs/images/fork-morph.webp)
@@ -191,6 +192,14 @@ new version runs with your settings and a running timer.
 - **Your choice:** switch *Automatic updates* off, and nothing is fetched until you press *Check for updates*.
 
 ![The page About with the button to check for updates and the switch for automatic updates](docs/images/fork-updates.webp)
+
+### More to adjust
+
+With the *Liquid* background, *Settings → Appearance* has sliders for the blur, the bend of the edge, its colour fringe and how
+far the glass stretches when it moves. The middle of each slider is the usual look.
+
+A settings page you have changed ends with *Reset this page*. *Settings → About* can reset all of them. Your name, pins,
+calendars and accounts stay, and *Undo* brings the old settings back until you change something else or leave the page.
 
 ### Smaller changes
 

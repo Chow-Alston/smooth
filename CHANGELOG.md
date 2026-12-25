@@ -7,11 +7,16 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
+- With the Liquid background you can set the blur, the bend and the colour of the edge, and how far the glass stretches, under
+  Settings, Appearance.
+- Every page of the settings can go back to how it was in the beginning, and About has a button for all of them. Undo brings your
+  settings back.
 - Agents can read your to-do list, add to it and tick entries off, if you let them. It is off until you switch it on under
   *Settings → Privacy*.
 
 ### Better
 
+- Calmer motion: the song and the other islands glide when their content changes, and panels stretch less.
 - Liquid Glass needs less power while something plays behind an always visible bar.
 
 ### Fixed

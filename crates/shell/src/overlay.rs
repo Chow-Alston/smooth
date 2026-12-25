@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::desktop::{area, frames, pictures};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
+use smooth_compose::{Amount, Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -303,6 +303,8 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         self.style.liquid = liquid.then_some(self.scale);
+        let look = &st.cfg.look;
+        self.style.amount = Amount { blur: look.blur, bend: look.bend, fringe: look.fringe, flex: look.flex };
         let turned = self.dark.replace(st.pal.dark).is_some_and(|was| was != st.pal.dark);
         let time = if turned { motion.content_in() * 2 } else { Duration::ZERO };
         self.style.fade = time;
@@ -327,7 +329,7 @@ impl Overlay {
         let bar = self.bar.iter().filter(|b| seen(b.0)).map(|b| &b.1);
         let rest = [&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten().chain(self.leaving.iter().map(|l| &l.0));
         let glass = bar.chain(rest).map(|s| &s.glass).filter(|g| g.visible() || g.leaving());
-        area(glass.map(|g| (g.shape(now).rect, g.target().rect)), self.scale, (self.m.w as f32, self.m.h as f32))
+        area(glass.map(|g| (g.shape(now).rect, g.target().rect)), self.scale, self.style.amount.bend, (self.m.w as f32, self.m.h as f32))
     }
     fn uncovered(&self, now: Instant) -> bool {
         self.behind_at.is_some() && self.desktop.as_ref().is_some_and(|d| self.glass(now).is_some_and(|g| !d.covers(g)))
@@ -433,6 +435,7 @@ impl Overlay {
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,
+                        _ if views::glides(&s.what, &what) => motion.glide(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };

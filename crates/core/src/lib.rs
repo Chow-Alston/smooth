@@ -9,6 +9,7 @@ pub mod edit;
 pub mod feeds;
 pub mod i18n;
 pub mod ics;
+pub mod knob;
 pub mod layout;
 pub mod mcp;
 pub mod nightlight;

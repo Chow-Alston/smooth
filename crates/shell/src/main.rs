@@ -14,6 +14,7 @@ mod mcp;
 mod overlay;
 mod pick;
 mod render;
+mod reset;
 mod search;
 mod state;
 mod surface;
