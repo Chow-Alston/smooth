@@ -2,6 +2,7 @@
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::Sky;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -22,7 +23,7 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
 fn brightness_never_controls_a_different_screen() {
     let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false };
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: true };
     st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
@@ -91,11 +92,20 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
     ui.text(sub, rect(a.x, a.cy() + 1.0, a.w, 16.0), 11.5, 400, c.dim);
 }
 
-fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: Act) {
+enum Face {
+    Glyph(char),
+    Sky(Sky),
+}
+
+fn small(ui: &mut Ui, r: Rect, face: Face, label: &str, on: Option<bool>, act: Act) {
     let c = ui.c;
     let lit = on == Some(true);
     ui.p.fill(r, 15.0, if lit { c.accent } else { c.card });
-    ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.on_accent } else { c.text });
+    let (at, ink) = (rect(r.x, r.y + 9.0, r.w, 24.0), if lit { c.on_accent } else { c.text });
+    match face {
+        Face::Glyph(g) => ui.p.icon(g, at, 17.0, ink),
+        Face::Sky(s) => ui.out.skies.push((at, ink, s)),
+    }
     ui.center(label, rect(r.x + 3.0, r.bottom() - 25.0, r.w - 6.0, 16.0), 10.8, 400, if lit { c.on_accent } else { c.dim });
     let s = ui.spot(r, label, 15.0, act);
     if let Some(v) = on {
@@ -164,18 +174,19 @@ fn main(ui: &mut Ui, mut a: Rect) {
     a.cut_top(10.0);
 
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
-    let tiles: [(char, &str, Option<bool>, Act); 8] = [
-        (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
-        (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
-        (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
+    let night = st.night == Some(true);
+    let tiles: [(Face, &str, Option<bool>, Act); 8] = [
+        (Face::Glyph(g::BELL), tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
+        (Face::Glyph(g::FOCUS), tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
+        (Face::Sky(Sky { moon: c.dark, rays: !c.dark, stars: c.dark }), if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
             let dark = c.dark;
             Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
         }),
-        (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
-        (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
-        (g::NIGHT, tr("Night light"), None, Act::Url("ms-settings:nightlight".into())),
-        (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
-        (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
+        (Face::Glyph(g::PICTURE), tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
+        (Face::Glyph(g::PICKER), tr("Colour picker"), None, Act::ColorPicker),
+        (Face::Sky(Sky { moon: true, rays: night, stars: false }), tr("Night light"), st.night, st.night.map_or(Act::Url("ms-settings:nightlight".into()), |on| Act::NightLight(!on))),
+        (Face::Glyph(g::CAST), tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
+        (Face::Glyph(g::ACCESS), tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
     ];
     let mut it = tiles.into_iter();
     for _ in 0..2 {

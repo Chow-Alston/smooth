@@ -301,7 +301,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: true };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -348,6 +348,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             let view = serde_json::json!({
                 "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
+                "skies": out.skies.iter().map(|(r, c, s)| serde_json::json!({ "at": four(*r), "colour": hex(*c), "moon": s.moon, "rays": s.rays, "stars": s.stars })).collect::<Vec<_>>(),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
                 "windows": out.thumbs.iter().map(|(h, r)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
@@ -413,6 +414,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
         }
+        for (r, c, s) in &out.skies {
+            smooth_compose::orb::still(p, *r, *s, *c);
+        }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);
         }
@@ -442,7 +446,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: true };
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {
@@ -601,6 +605,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);
+    st.night = Some(false);
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB };

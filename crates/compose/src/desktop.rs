@@ -1,8 +1,7 @@
 use crate::effect::Effect;
 use crate::gfx::Gfx;
-use crate::glass::ui_color;
 use crate::thumbs::Live;
-use smooth_shapes::color::{tone, Color, VIVID};
+use smooth_shapes::color::{boost, tone, Color};
 use smooth_shapes::Rect;
 use std::rc::Rc;
 use windows::core::*;
@@ -12,8 +11,7 @@ use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
 
 pub(crate) const SHRINK: f32 = 3.0;
-const MARGIN: f32 = 8.0;
-const SOFTEN: f32 = 2.5;
+pub(crate) const STEP: f32 = 24.0;
 
 struct View {
     source: isize,
@@ -22,50 +20,98 @@ struct View {
 }
 
 #[derive(Clone)]
+struct Ground {
+    surface: ICompositionSurface,
+    scale: Vector2,
+}
+
+#[derive(Clone)]
 pub struct Scene {
     windows: ContainerVisual,
-    ground: CompositionBrush,
+    ground: Option<Ground>,
     size: Vector2,
-    tone: CompositionEffectFactory,
+    clear: CompositionEffectFactory,
+    split: CompositionEffectFactory,
 }
 
 pub struct Patch {
-    pub surface: CompositionVisualSurface,
-    pub along: [[String; 2]; 2],
+    pub clear: CompositionEffectBrush,
+    pub split: CompositionEffectBrush,
+    pub origin: [String; 2],
+    pub size: [String; 2],
+}
+
+struct Part {
+    windows: &'static HSTRING,
+    ground: &'static HSTRING,
+    share: [f32; 3],
+    scale: f32,
+}
+
+const SPREAD: f32 = 0.016;
+const CLEAR: [Part; 1] = [Part { windows: h!("windows"), ground: h!("ground"), share: [1.0, 1.0, 1.0], scale: 1.0 }];
+const SPLIT: [Part; 2] = [
+    Part { windows: h!("warm"), ground: h!("warmground"), share: [1.0, 0.5, 0.0], scale: 1.0 + SPREAD },
+    Part { windows: h!("cold"), ground: h!("coldground"), share: [0.0, 0.5, 1.0], scale: 1.0 - SPREAD },
+];
+
+fn joined(parts: &[Part], name: impl Fn(&Part) -> &'static HSTRING) -> Result<IGraphicsEffectSource> {
+    let seen = |p: &Part| Effect::mirror(CompositionEffectSourceParameter::Create(name(p))?.cast()?).cast::<IGraphicsEffectSource>();
+    match parts {
+        [one] => seen(one),
+        _ => Effect::sum(parts.iter().map(|p| Effect::only(seen(p)?, p.share, parts.len()).cast()).collect::<Result<_>>()?).cast(),
+    }
+}
+
+fn look(c: &Compositor, parts: &[Part], plain: Option<Color>, dark: bool) -> Result<CompositionEffectFactory> {
+    let windows = joined(parts, |p| p.windows)?;
+    let windows = if dark { Effect::tone(Effect::saturation(windows, boost(dark)).cast()?, tone(dark)) } else { Effect::saturation(Effect::tone(windows, tone(dark)).cast()?, boost(dark)) };
+    let ground = match plain {
+        Some(p) => Effect::fill([p.r, p.g, p.b, 1.0]).cast()?,
+        None => joined(parts, |p| p.ground)?,
+    };
+    c.CreateEffectFactory(&Effect::over(ground, windows.cast()?))
 }
 
 impl Scene {
-    pub fn patch(&self, c: &Compositor, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
-        let origin = [("px", "w", "ax"), ("py", "h", "ay")].map(|(at, side, rest)| format!("(Floor((g.{at} - g.{side} * g.{rest}) / {SHRINK}) - {MARGIN})"));
-        let [x, y] = &origin;
-        let place = shape(&HSTRING::from(format!("Vector2({x}, {y})")))?;
-        let [w, h] = ["w", "h"].map(|side| format!("(Ceil(g.{side} / {SHRINK}) + {})", MARGIN * 2.0 + 1.0));
-        let size = shape(&HSTRING::from(format!("Vector2({w}, {h})")))?;
+    pub fn patch(&self, c: &Compositor, reach: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
+        let margin = (reach / SHRINK).ceil() + 1.0;
+        let sides = [("px", "w", "ax", self.size.X), ("py", "h", "ay", self.size.Y)];
+        let near = |i: usize| format!("(g.{} - g.{} * g.{})", sides[i].0, sides[i].1, sides[i].2);
+        let origin = [0, 1].map(|i| format!("(Floor({} / {SHRINK}) - {margin})", near(i)));
+        let whole = sides.map(|(_, side, ..)| format!("(Ceil(g.{side} / {SHRINK} / {STEP}) * {STEP} + {})", margin * 2.0 + 1.0));
+        let first = [0, 1].map(|i| format!("Clamp({}, 0, {})", origin[i], sides[i].3 - 2.0));
+        let end = [0, 1].map(|i| format!("Clamp({} + {}, 2, {})", origin[i], whole[i], sides[i].3));
+        let [x, y] = &first;
 
         let live = c.CreateVisualSurface()?;
         live.SetSourceVisual(&self.windows)?;
-        live.StartAnimation(h!("SourceOffset"), &place)?;
-        live.StartAnimation(h!("SourceSize"), &size)?;
-        let live = c.CreateSurfaceBrushWithSurface(&live)?;
-        live.SetStretch(CompositionStretch::Fill)?;
-        let toned = self.tone.CreateBrush()?;
-        toned.SetSourceParameter(h!("windows"), &live)?;
+        live.StartAnimation(h!("SourceOffset"), &shape(&HSTRING::from(format!("Vector2({x}, {y})")))?)?;
+        live.StartAnimation(h!("SourceSize"), &shape(&HSTRING::from(format!("Vector2({} - {x}, {} - {y})", end[0], end[1])))?)?;
 
-        let all = c.CreateContainerVisual()?;
-        let (ground, windows) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
-        ground.SetSize(self.size)?;
-        ground.SetBrush(&self.ground)?;
-        ground.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector3(-{x}, -{y}, 0)")))?)?;
-        windows.StartAnimation(h!("Size"), &size)?;
-        windows.SetBrush(&toned)?;
-        all.StartAnimation(h!("Size"), &size)?;
-        all.Children()?.InsertAtTop(&ground)?;
-        all.Children()?.InsertAtTop(&windows)?;
-        let surface = c.CreateVisualSurface()?;
-        surface.SetSourceVisual(&all)?;
-        surface.StartAnimation(h!("SourceSize"), &size)?;
-        let [x, y] = origin;
-        Ok(Patch { surface, along: [[x, w], [y, h]] })
+        let seen = |surface: &ICompositionSurface, size: Vector2, from: &[String; 2], scale: f32| -> Result<CompositionSurfaceBrush> {
+            let b = c.CreateSurfaceBrushWithSurface(surface)?;
+            b.SetStretch(CompositionStretch::None)?;
+            b.SetHorizontalAlignmentRatio(0.0)?;
+            b.SetVerticalAlignmentRatio(0.0)?;
+            b.SetScale(Vector2 { X: size.X * scale, Y: size.Y * scale })?;
+            let at = [0, 1].map(|i| format!("({} - {}) * {scale} + (({} + g.{} / 2) / {SHRINK} - {}) * {}", from[i], origin[i], near(i), sides[i].1, origin[i], 1.0 - scale));
+            b.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector2({}, {})", at[0], at[1])))?)?;
+            Ok(b)
+        };
+        let live = live.cast()?;
+        let zero = ["0".to_string(), "0".to_string()];
+        let brush = |factory: &CompositionEffectFactory, parts: &[Part]| -> Result<CompositionEffectBrush> {
+            let b = factory.CreateBrush()?;
+            for p in parts {
+                b.SetSourceParameter(p.windows, &seen(&live, Vector2 { X: 1.0, Y: 1.0 }, &first, p.scale)?)?;
+                if let Some(g) = &self.ground {
+                    b.SetSourceParameter(p.ground, &seen(&g.surface, g.scale, &zero, p.scale)?)?;
+                }
+            }
+            Ok(b)
+        };
+        Ok(Patch { clear: brush(&self.clear, &CLEAR)?, split: brush(&self.split, &SPLIT)?, origin, size: whole })
     }
 }
 
@@ -88,15 +134,17 @@ impl Desktop {
         windows.SetScale(Vector3 { X: 1.0 / SHRINK, Y: 1.0 / SHRINK, Z: 1.0 })?;
         stage.Children()?.InsertAtTop(&windows)?;
 
-        let source = CompositionEffectSourceParameter::Create(h!("windows"))?;
-        let soft = Effect::blur(source.cast::<IGraphicsEffectSource>()?, SOFTEN);
-        let rich = Effect::saturation(soft.cast()?, VIVID);
-        let tone = c.CreateEffectFactory(&Effect::tone(rich.cast()?, tone(dark)))?;
-        let ground = match wall {
-            Some(w) => w.clone(),
-            None => c.CreateColorBrushWithColor(ui_color(plain))?.cast()?,
+        let ground = match wall.and_then(|w| w.cast::<CompositionSurfaceBrush>().ok()) {
+            Some(w) => {
+                let surface = w.Surface()?;
+                let own = surface.cast::<CompositionDrawingSurface>()?.Size()?;
+                Some(Ground { surface, scale: Vector2 { X: small.X / own.Width, Y: small.Y / own.Height } })
+            }
+            None => None,
         };
-        Ok(Desktop { gfx: gfx.clone(), win: HWND(win as _), windows, scene: Scene { windows: stage, ground, size: small, tone }, views: vec![] })
+        let bare = ground.is_none().then_some(plain);
+        let (clear, split) = (look(c, &CLEAR, bare, dark)?, look(c, &SPLIT, bare, dark)?);
+        Ok(Desktop { gfx: gfx.clone(), win: HWND(win as _), windows, scene: Scene { windows: stage, ground, size: small, clear, split }, views: vec![] })
     }
 
     pub fn scene(&self) -> Scene {

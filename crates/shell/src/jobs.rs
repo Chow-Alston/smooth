@@ -455,7 +455,7 @@ fn codex() -> Option<Plan> {
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, clear: bool) {
-    let (part, blur) = if clear { (3, 3) } else { (8, 9) };
+    let (part, blur) = if clear { (3, 1) } else { (8, 9) };
     let link = link.clone();
     thread("wallpaper", move || {
         let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);

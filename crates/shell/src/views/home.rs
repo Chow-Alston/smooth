@@ -98,7 +98,7 @@ pub fn draw(ui: &mut Ui) {
         let mut top = a.cut_top(36.0);
         clear(ui, top.cut_right(36.0), on);
         top.cut_right(8.0);
-        ui.segments(top, &items);
+        ui.tabs(top, &items);
         a.cut_top(10.0);
         let mut list = a.cut_top(list_height);
         a.cut_top(10.0);

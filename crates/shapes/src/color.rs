@@ -157,8 +157,18 @@ pub fn vivid(c: Color) -> Color {
 const SYSTEM_BLUE: (Color, Color) = (rgb(0x0091ff), rgb(0x0088ff));
 const FORMER_BLUE: (Color, Color) = (rgb(0x0a84ff), rgb(0x007aff));
 
-const BEHIND: (f32, f32) = (0.52, 0.72);
-pub const VIVID: f32 = 1.35;
+const BEHIND: (f32, f32) = (0.50, 0.68);
+const LIT: f32 = 0.23;
+const CLEAR: f32 = 0.55;
+const VIVID: (f32, f32) = (1.7, 2.6);
+
+pub fn boost(dark: bool) -> f32 {
+    if dark {
+        VIVID.0
+    } else {
+        VIVID.1
+    }
+}
 
 pub fn tone(dark: bool) -> (f32, f32, f32) {
     if dark {
@@ -168,18 +178,27 @@ pub fn tone(dark: bool) -> (f32, f32, f32) {
     }
 }
 
+fn rich(p: [f32; 3], dark: bool) -> [f32; 3] {
+    let grey = grey(p);
+    p.map(|v| (grey + (v - grey) * boost(dark)).clamp(0.0, 1.0))
+}
+fn grey([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 pub fn settle(bgra: &mut [u8], dark: bool) {
     for p in bgra.as_chunks_mut::<4>().0 {
-        let grey = 0.0722 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.2126 * p[2] as f32;
-        p[..3].iter_mut().for_each(|v| *v = (grey + (*v as f32 - grey) * VIVID).round().clamp(0.0, 255.0) as u8);
-        let luma = (0.0722 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.2126 * p[2] as f32) / 255.0;
-        if dark && luma > BEHIND.0 {
-            let k = BEHIND.0 / luma;
-            p[..3].iter_mut().for_each(|v| *v = (*v as f32 * k).round() as u8);
-        } else if !dark && luma < BEHIND.1 {
-            let k = (BEHIND.1 - luma) / (1.0 - luma);
-            p[..3].iter_mut().for_each(|v| *v = (*v as f32 + (255.0 - *v as f32) * k).round() as u8);
+        let mut c = [p[2], p[1], p[0]].map(|v| v as f32 / 255.0);
+        if dark {
+            c = rich(c, dark);
+            let k = (LIT / grey(c.map(|v| v * v)).max(LIT)).sqrt();
+            c = c.map(|v| v * k);
+        } else {
+            let k = ((BEHIND.1 - grey(c)) / (1.0 - grey(c)).max(0.001)).max(0.0);
+            c = rich(c.map(|v| v + (1.0 - v) * k), dark);
         }
+        let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
+        p[..3].copy_from_slice(&[b, g, r]);
     }
 }
 
@@ -219,8 +238,8 @@ impl Palette {
             (true, false) => SYSTEM_BLUE.1,
         };
         let p = Self::new(dark, accent, strength);
-        let strength = strength.clamp(0.3, 0.95);
-        let deep = (strength + 0.06).min(0.97);
+        let strength = strength.clamp(0.3, 0.95) * CLEAR;
+        let deep = strength + 0.06;
         let on_accent = if accent.contrast(Color::WHITE) >= 3.0 { Color::WHITE } else { rgb(0x1c1c1e) };
         if dark {
             Self {
@@ -353,7 +372,7 @@ mod tests {
                 settle(&mut px, dark);
                 assert_eq!(px[3], 255);
                 let behind = rgb((px[2] as u32) << 16 | (px[1] as u32) << 8 | px[0] as u32);
-                for (strength, least) in [(0.3, 4.0), (0.55, 6.0)] {
+                for (strength, least) in [(0.3, 4.5), (0.45, 5.0)] {
                     let p = Palette::liquid(dark, rgb(0x0091ff), strength);
                     for t in [p.tint.0, p.tint.1] {
                         let seen = behind.mix(t.alpha(1.0), t.a);
@@ -367,11 +386,12 @@ mod tests {
     fn text_on_liquid_glass_is_readable_over_any_window() {
         for dark in [true, false] {
             let (amplitude, exponent, offset) = tone(dark);
-            let through = |v: f32| amplitude * v.powf(exponent) + offset;
+            let toned = |c: [f32; 3]| c.map(|v| amplitude * v.powf(exponent) + offset);
             for bits in 0..8 {
-                let on = |n: u32| through((bits >> n & 1) as f32);
-                let behind = Color { r: on(2), g: on(1), b: on(0), a: 1.0 };
-                for (strength, least) in [(0.3, 4.0), (0.45, 5.0)] {
+                let c = [2, 1, 0].map(|n| (bits >> n & 1) as f32);
+                let [r, g, b] = if dark { toned(rich(c, dark)) } else { rich(toned(c), dark) };
+                let behind = Color { r, g, b, a: 1.0 };
+                for (strength, least) in [(0.3, 4.5), (0.45, 5.0)] {
                     let p = Palette::liquid(dark, rgb(0x0091ff), strength);
                     for t in [p.tint.0, p.tint.1] {
                         let seen = behind.mix(t.alpha(1.0), t.a);

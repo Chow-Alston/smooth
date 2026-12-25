@@ -4,17 +4,20 @@ use windows::core::*;
 use windows::Foundation::{IPropertyValue, PropertyValue};
 use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectSource_Impl, IGraphicsEffect_Impl};
 use windows::Win32::Foundation::E_INVALIDARG;
+use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED, D2D1_COMPOSITE_MODE_DESTINATION_OUT, D2D1_COMPOSITE_MODE_PLUS, D2D1_COMPOSITE_MODE_SOURCE_OVER};
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::System::WinRT::Graphics::Direct2D::*;
 
 const NAME: &str = "fx";
 const WEIGHT: &str = "Weight";
+const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 pub const MIXED: &HSTRING = h!("fx.Weight");
 
 pub enum Value {
     F32(f32),
     U32(u32),
     Bool(bool),
+    Many(Vec<f32>),
 }
 
 #[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
@@ -26,7 +29,17 @@ pub struct Effect {
 
 impl Effect {
     pub fn saturation(source: IGraphicsEffectSource, amount: f32) -> IGraphicsEffect {
-        Effect { id: CLSID_D2D1Saturation, values: vec![Value::F32(amount)], sources: vec![source] }.into()
+        let mut m = vec![0.0; 20];
+        for (i, weight) in LUMA.iter().enumerate() {
+            (0..3).for_each(|o| m[i * 4 + o] = weight * (1.0 - amount));
+            m[i * 5] += amount;
+        }
+        m[15] = 1.0;
+        Effect::matrix(source, m, true)
+    }
+    fn matrix(source: IGraphicsEffectSource, m: Vec<f32>, clamp: bool) -> IGraphicsEffect {
+        let alpha = D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED.0 as u32;
+        Effect { id: CLSID_D2D1ColorMatrix, values: vec![Value::Many(m), Value::U32(alpha), Value::Bool(clamp)], sources: vec![source] }.into()
     }
     pub fn blur(source: IGraphicsEffectSource, sigma: f32) -> IGraphicsEffect {
         // Deviation, optimisation (balanced), border (hard: no transparent edge creeping in).
@@ -37,6 +50,29 @@ impl Effect {
         let alpha = [Value::F32(1.0), Value::F32(1.0), Value::F32(0.0), Value::Bool(true)];
         let values = colour().into_iter().chain(colour()).chain(colour()).chain(alpha).chain([Value::Bool(true)]).collect();
         Effect { id: CLSID_D2D1GammaTransfer, values, sources: vec![source] }.into()
+    }
+    pub fn mirror(source: IGraphicsEffectSource) -> IGraphicsEffect {
+        let edge = D2D1_BORDER_EDGE_MODE_MIRROR.0 as u32;
+        Effect { id: CLSID_D2D1Border, values: vec![Value::U32(edge), Value::U32(edge)], sources: vec![source] }.into()
+    }
+    pub fn only(source: IGraphicsEffectSource, part: [f32; 3], shares: usize) -> IGraphicsEffect {
+        let shares = shares as f32;
+        let mut m = vec![0.0; 20];
+        part.iter().enumerate().for_each(|(i, p)| m[i * 5] = p * shares);
+        m[15] = 1.0 / shares;
+        Effect::matrix(source, m, false)
+    }
+    pub fn sum(sources: Vec<IGraphicsEffectSource>) -> IGraphicsEffect {
+        Effect { id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_PLUS.0 as u32)], sources }.into()
+    }
+    pub fn over(below: IGraphicsEffectSource, above: IGraphicsEffectSource) -> IGraphicsEffect {
+        Effect { id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_SOURCE_OVER.0 as u32)], sources: vec![below, above] }.into()
+    }
+    pub fn fill(colour: [f32; 4]) -> IGraphicsEffect {
+        Effect { id: CLSID_D2D1Flood, values: vec![Value::Many(colour.to_vec())], sources: vec![] }.into()
+    }
+    pub fn without(from: IGraphicsEffectSource, what: IGraphicsEffectSource) -> IGraphicsEffect {
+        Effect { id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_DESTINATION_OUT.0 as u32)], sources: vec![from, what] }.into()
     }
     pub fn mix(from: IGraphicsEffectSource, to: IGraphicsEffectSource) -> IGraphicsEffect {
         Effect { id: CLSID_D2D1CrossFade, values: vec![Value::F32(0.0)], sources: vec![from, to] }.into()
@@ -76,6 +112,7 @@ impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
             Some(Value::F32(v)) => PropertyValue::CreateSingle(*v)?.cast(),
             Some(Value::U32(v)) => PropertyValue::CreateUInt32(*v)?.cast(),
             Some(Value::Bool(v)) => PropertyValue::CreateBoolean(*v)?.cast(),
+            Some(Value::Many(v)) => PropertyValue::CreateSingleArray(v)?.cast(),
             None => Err(E_INVALIDARG.into()),
         }
     }

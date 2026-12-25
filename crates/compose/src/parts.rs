@@ -118,6 +118,59 @@ impl Frame {
     }
 }
 
+const THIN: f32 = 0.74;
+
+pub struct Blob {
+    pub visual: ShapeVisual,
+    props: CompositionPropertySet,
+    shape: CompositionSpriteShape,
+    at: Cell<Rect>,
+}
+impl Blob {
+    pub fn new(gfx: &Gfx, area: (f32, f32), r: Rect, radius: f32, col: Color) -> Result<Blob> {
+        let c = &gfx.compositor;
+        let visual = c.CreateShapeVisual()?;
+        visual.SetSize(v2(area.0, area.1))?;
+        let props = c.CreatePropertySet()?;
+        for (n, v) in [(h!("a"), r.x), (h!("b"), r.right()), (h!("w"), r.w), (h!("h"), r.h), (h!("y"), r.cy()), (h!("r"), radius)] {
+            props.InsertScalar(n, v)?;
+        }
+        let geo = c.CreateRoundedRectangleGeometry()?;
+        let long = "Max(p.b - p.a, 1)";
+        let high = format!("(p.h * Clamp(p.w / {long}, {THIN}, 1.08))");
+        for (n, e) in [
+            (h!("Offset"), format!("Vector2(p.a, p.y - {high} / 2)")),
+            (h!("Size"), format!("Vector2({long}, {high})")),
+            (h!("CornerRadius"), format!("Vector2(Min(p.r * p.h / {high}, {high} / 2), Min(p.r * p.h / {high}, {high} / 2))")),
+        ] {
+            let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+            e.SetReferenceParameter(h!("p"), &props)?;
+            geo.StartAnimation(n, &e)?;
+        }
+        let shape = c.CreateSpriteShapeWithGeometry(&geo)?;
+        visual.Shapes()?.Append(&shape)?;
+        let b = Blob { visual, props, shape, at: Cell::new(r) };
+        b.color(gfx, col)?;
+        Ok(b)
+    }
+    pub fn color(&self, gfx: &Gfx, col: Color) -> Result<()> {
+        self.shape.SetFillBrush(&gfx.compositor.CreateColorBrushWithColor(ui_color(col))?)
+    }
+    pub fn go(&self, r: Rect, on: Option<(Spring, Spring)>) -> Result<()> {
+        let was = self.at.replace(r);
+        if was == r {
+            return Ok(());
+        }
+        let right = r.x > was.x;
+        let pace = |first: bool| on.map(|(lead, trail)| if first { lead } else { trail });
+        for (n, v) in [(h!("w"), r.w), (h!("h"), r.h), (h!("y"), r.cy())] {
+            go(&self.props, n, None, v, pace(true), Duration::ZERO)?;
+        }
+        go(&self.props, h!("a"), None, r.x, pace(!right), Duration::ZERO)?;
+        go(&self.props, h!("b"), None, r.right(), pace(right), Duration::ZERO)
+    }
+}
+
 /// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,

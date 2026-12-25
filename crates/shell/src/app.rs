@@ -22,7 +22,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, scroll, taskbar, tray, util, wins};
+use smooth_platform::{audio, keys, media, net, nightlight, notify, power, scroll, taskbar, tray, util, wins};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -1620,6 +1620,7 @@ impl App {
             What::Quick(q) => {
                 self.st.mode = power::mode();
                 self.st.plans = power::plans();
+                self.st.night = nightlight::on();
                 let _ = self.to.light.send(power::Cmd::Refresh);
                 match q {
                     Quick::Wifi | Quick::Bluetooth => {

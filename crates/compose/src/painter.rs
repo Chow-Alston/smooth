@@ -1,7 +1,7 @@
 //! A small vocabulary for drawing interface: rounded boxes, text, icons, rings, charts.
 //! All coordinates are device-independent pixels.
 use crate::gfx::Gfx;
-use crate::glass::{INNER_LIGHT, LIGHT};
+use crate::glass::LIGHT;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::RefCell;
@@ -255,13 +255,11 @@ impl<'a> Painter<'a> {
     pub fn shine(&self, a: Rect, radius: f32, width: f32, col: Color) {
         let (x, y) = (0.5 / a.w.max(1.0), 0.5 / a.h.max(1.0));
         let long = 1.0 / (x * x + y * y);
-        for (i, k) in std::iter::once(1.0).chain(INNER_LIGHT).enumerate() {
-            let stops = LIGHT.map(|(at, l)| (at, col.alpha(col.a * l * k)));
-            let inset = (i as f32 + 0.5) * width;
-            let (line, q) = (a.inset(inset, inset), (radius - inset).max(0.0));
-            if let Some(b) = self.gradient(&stops, (a.x, a.y), (a.x + x * long, a.y + y * long)) {
-                unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(line), radiusX: q, radiusY: q }, &b, width, None) }
-            }
+        let stops = LIGHT.map(|(at, l)| (at, col.alpha(col.a * l)));
+        let inset = width / 2.0;
+        let (line, q) = (a.inset(inset, inset), (radius - inset).max(0.0).min(a.h / 2.0 - inset));
+        if let Some(b) = self.gradient(&stops, (a.x, a.y), (a.x + x * long, a.y + y * long)) {
+            unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(line), radiusX: q, radiusY: q }, &b, width, None) }
         }
     }
     pub fn circle(&self, x: f32, y: f32, radius: f32, col: Color) {

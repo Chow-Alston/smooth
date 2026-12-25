@@ -75,6 +75,16 @@ fn main() {
                 let _ = tx.send(power::Cmd::Refresh);
                 wait(2500);
             }
+            "night" => {
+                let was = nightlight::on();
+                println!("{was:?}");
+                if let Some(was) = was {
+                    for on in [!was, was] {
+                        println!("{} {:?}", nightlight::set(on), nightlight::on());
+                        wait(3000);
+                    }
+                }
+            }
             "stats" => {
                 let mut s = stats::Sampler::default();
                 s.sample();

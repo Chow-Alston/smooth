@@ -4,9 +4,10 @@ use crate::state::{Field, State, Tab, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Rows, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::orb::Turn;
+use smooth_compose::parts::{glide, soft_edges, Blob, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
-use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Preview, Shape};
+use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Orb, Preview, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
 use smooth_core::{rect, Rect};
@@ -300,6 +301,9 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
+    skies: Vec<(Rect, Color, Orb)>,
+    turns: Vec<Turn>,
+    chosen: Option<(Color, Blob)>,
     sprites: HashMap<String, Live>,
     previews: Vec<Preview>,
     gone: Vec<Gone>,
@@ -330,6 +334,9 @@ impl Page {
             caret: None,
             wave: None,
             marquee: None,
+            skies: vec![],
+            turns: vec![],
+            chosen: None,
             sprites: HashMap::new(),
             previews: vec![],
             gone: vec![],
@@ -518,6 +525,31 @@ impl Page {
                 }
             }
         }
+        self.skies(cx)?;
+        match self.out.chosen {
+            Some((r, q, col)) => {
+                let at = px(r, k);
+                match &mut self.chosen {
+                    Some((was, b)) => {
+                        if *was != col {
+                            *was = col;
+                            b.color(cx.gfx, col)?;
+                        }
+                        b.go(at, cx.motion.slide())?;
+                    }
+                    None => {
+                        let b = Blob::new(cx.gfx, area, at, q * k, col)?;
+                        kids.InsertAtBottom(&b.visual)?;
+                        self.chosen = Some((col, b));
+                    }
+                }
+            }
+            None => {
+                if let Some((_, b)) = self.chosen.take() {
+                    self.drop_part(&b.visual);
+                }
+            }
+        }
         match self.out.caret {
             Some(r) => {
                 if self.caret.is_none() {
@@ -532,6 +564,39 @@ impl Page {
                     self.drop_part(&c.visual);
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn skies(&mut self, cx: &Cx) -> Result<()> {
+        let (k, kids) = (cx.scale, self.root.Children()?);
+        let mut old = std::mem::take(&mut self.skies).into_iter();
+        let mut turns = std::mem::take(&mut self.turns).into_iter();
+        for (r, col, sky) in self.out.skies.clone() {
+            let at = px(r, k);
+            let was = old.next();
+            let turn = was.as_ref().map(|(_, _, o)| o.turn()).or_else(|| turns.next());
+            let orb = match was {
+                Some((place, was, orb)) if place == at && !orb.stale() => {
+                    if was != col {
+                        orb.color(col)?;
+                    }
+                    orb
+                }
+                other => {
+                    if let Some((_, _, o)) = other {
+                        self.drop_part(&o.visual);
+                    }
+                    let orb = Orb::new(cx.gfx, (at.cx(), at.cy()), k, col, sky, turn)?;
+                    kids.InsertAtTop(&orb.visual)?;
+                    orb
+                }
+            };
+            orb.go(sky, cx.motion.dusk())?;
+            self.skies.push((at, col, orb));
+        }
+        for (_, _, o) in old {
+            self.drop_part(&o.visual);
         }
         Ok(())
     }
@@ -974,15 +1039,23 @@ impl Surface {
         self.rect = r;
         self.glass.move_to(self.shape(cx, r), spring)
     }
-    /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }
         let mut next = Page::new(cx, &self.glass)?;
+        next.turns = self.page.skies.iter().map(|s| s.2.turn()).collect();
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
-        std::mem::replace(&mut self.page, next).remove(&self.glass);
+        let was = std::mem::replace(&mut self.page, next);
+        if style.fade.is_zero() {
+            was.remove(&self.glass);
+            return Ok(());
+        }
+        was.skies.iter().for_each(|s| was.drop_part(&s.2.visual));
+        fade(&self.page.root, Some(0.0), 1.0, style.fade, Duration::ZERO)?;
+        was.leave(style.fade)?;
+        self.old.push((was, Instant::now() + style.fade));
         Ok(())
     }
     /// A point of the overlay as a point of the page, if it is on this glass.

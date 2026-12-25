@@ -1,7 +1,7 @@
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
-use smooth_compose::{Align, Bitmap, Painter, Step, TextStyle};
+use smooth_compose::{Align, Bitmap, Painter, Sky, Step, TextStyle};
 use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -173,6 +173,8 @@ pub struct Out {
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
+    pub skies: Vec<(Rect, Color, Sky)>,
+    pub chosen: Option<(Rect, f32, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
@@ -201,6 +203,7 @@ pub struct Ctx {
     pub monitor: isize,
     pub w: f32,
     pub h: f32,
+    pub flat: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -305,11 +308,19 @@ impl<'a, 'p> Ui<'a, 'p> {
         s.value = v;
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
+        self.choices(r, items, false);
+    }
+    pub fn tabs(&mut self, r: Rect, items: &[(String, bool, Act)]) {
+        self.choices(r, items, !self.ctx.flat);
+    }
+    fn choices(&mut self, r: Rect, items: &[(String, bool, Act)], slides: bool) {
         self.p.fill(r, 12.0, self.c.well);
         let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
         for ((label, on, act), cell) in items.iter().zip(cells) {
-            if *on {
-                self.p.fill(cell, 9.5, self.c.raised);
+            match *on {
+                true if slides => self.out.chosen = Some((cell, 9.5, self.c.raised)),
+                true => self.p.fill(cell, 9.5, self.c.raised),
+                false => {}
             }
             self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
             let s = self.spot(cell, label, 9.5, act.clone());

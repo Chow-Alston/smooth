@@ -165,6 +165,7 @@ pub struct Overlay {
     alone: bool,
     /// What was out of sight goes to its new place unseen.
     unseen: bool,
+    dark: Option<bool>,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
@@ -192,7 +193,7 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
-            ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
+            ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale, flat: false },
             m: m.clone(),
             scale,
             show,
@@ -225,6 +226,7 @@ impl Overlay {
             side: Side::Here,
             alone: false,
             unseen: false,
+            dark: None,
             kept_off: false,
             hide_at: None,
         };
@@ -280,10 +282,14 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         self.style.liquid = liquid.then_some(self.scale);
+        let turned = self.dark.replace(st.pal.dark).is_some_and(|was| was != st.pal.dark);
+        let time = if turned { motion.content_in() * 2 } else { Duration::ZERO };
+        self.style.fade = time;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
+        self.style.fade = Duration::ZERO;
         self.target = None;
         Ok(())
     }
@@ -387,7 +393,7 @@ impl Overlay {
                         c.stow()?;
                         s.glass.show()?;
                     } else {
-                        s.glass.pop_in(px(*r, self.scale).center_point(), motion.popover())?;
+                        s.glass.pop_in(px(*r, self.scale).center_point(), motion.popover(), motion.panel())?;
                     }
                     self.carriers.push((*i, c));
                     self.bar.push((*i, s));
@@ -395,7 +401,7 @@ impl Overlay {
             }
         }
         for (i, s) in old {
-            s.glass.pop_out(motion.popover())?;
+            s.glass.pop_out(motion.popover(), motion.retreat())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             self.leaving.push((s, c));
         }
@@ -436,12 +442,12 @@ impl Overlay {
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time, motion.panel())?;
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    s.glass.pop_out(motion.popover().mul_f32(0.8), motion.retreat())?;
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
@@ -482,7 +488,7 @@ impl Overlay {
             }
             (Some(_), None) => {
                 let s = self.cargo.take().unwrap();
-                s.glass.pop_out(motion.popover())?;
+                s.glass.pop_out(motion.popover(), motion.retreat())?;
                 self.leaving.push((s, None));
             }
             (None, None) => {}

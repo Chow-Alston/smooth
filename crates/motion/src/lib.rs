@@ -55,6 +55,12 @@ impl Spring {
         -eps.ln() / decay
     }
 
+    pub fn kick(&self, height: f32) -> f32 {
+        let z = self.zeta.min(0.999);
+        let w = (1.0 - z * z).sqrt();
+        height * self.omega * (z / w * z.acos()).exp()
+    }
+
     pub fn overshoot(&self) -> f32 {
         if self.zeta >= 1.0 {
             0.0
@@ -77,6 +83,11 @@ pub struct Animated {
 }
 
 impl Animated {
+    pub fn push(&mut self, by: f32) -> f32 {
+        self.velocity += by;
+        self.instant &= by == 0.0;
+        self.velocity
+    }
     pub fn new(value: f32) -> Self {
         Self { spring: Spring::new(15.0, 1.0), from: value, velocity: 0.0, target: value, start: Instant::now(), instant: true }
     }
@@ -211,6 +222,12 @@ impl Motion {
     pub fn swing(&self) -> Option<Spring> {
         self.spring(13.0, 0.5)
     }
+    pub fn slide(&self) -> Option<(Spring, Spring)> {
+        self.spring(24.0, 0.86).zip(self.spring(12.5, 0.8))
+    }
+    pub fn dusk(&self) -> Option<Spring> {
+        self.spring(10.0, 0.62)
+    }
     /// One hop of an icon, from the ground to the ground.
     pub fn hop(&self) -> Duration {
         if self.style == Style::Calm {
@@ -241,6 +258,19 @@ impl Motion {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_kick_reaches_its_height() {
+        for zeta in [0.6, 0.78, 1.0] {
+            let s = Spring::new(9.0, zeta);
+            let mut a = Animated::new(1.0);
+            let now = a.start;
+            a.go(now, 1.0, Some(s));
+            a.push(s.kick(0.8));
+            let peak = (0..1500).map(|ms| a.value(now + Duration::from_millis(ms))).fold(0.0, f32::max);
+            assert!((peak - 1.8).abs() < 0.01, "{zeta}: {peak}");
+            assert!((a.value(now + Duration::from_secs(4)) - 1.0).abs() < 1e-3);
+        }
+    }
     #[test]
     fn arrives_and_overshoots_as_configured() {
         let s = Spring::new(15.0, 0.7);

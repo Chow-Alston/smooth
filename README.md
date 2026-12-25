@@ -30,12 +30,20 @@ The pictures below are drawn by the program itself with made up data.
 
 ### Liquid Glass look
 
-A look modelled on Apple's dark and light interface. The glass is live: it shows the app windows behind it, blurred, and
-bends them at its edge. Light falls only on two opposite corners. It is off by default.
+A look modelled on Apple's dark and light interface. The glass is clear and live. It shows the app windows behind it, bends
+them in a sharp band along its edge with a thin fringe of colour, and blurs them only in the middle, where the text is. A
+hairline of light runs around it. It is off by default.
 
-![The same panel in dark and in light glass, two app windows shine through it](docs/images/fork-glass.webp)
+![The same panel in dark and in light glass, two app windows shine through it and bend at its edge](docs/images/fork-glass.webp)
 
 The panels are captured from the running program and laid over the two made up windows that were behind them.
+
+The glass also moves like a liquid. A panel grows out of a drop, its sides move at their own speed, it swells when you press it,
+and the mark on the chosen tab stretches on its way. Dark and light fade into each other.
+
+![Animation: a panel grows out of a drop, in dark and in light glass](docs/images/fork-morph.webp)
+
+This one is captured from the running program too, over a made up picture, and slowed down.
 
 ![Home panel with the Liquid look, dark on the left and light on the right](docs/images/fork-look.webp)
 
@@ -46,9 +54,9 @@ computer with a Radeon RX 9070 XT:
 
 | | Original, wallpaper glass | Liquid |
 |---|---|---|
-| Late frames | 0 % | 0 to 2 % |
-| Slowest frame | 7.5 ms | 12.8 ms |
-| Windows graphics process, share of one processor core | 17 to 21 % | 22 to 63 % |
+| Late frames | 0 % | 0 to 1 % |
+| Slowest frame | 6.3 ms | 23 ms once, 14 ms otherwise |
+| Windows graphics process, share of one processor core | 16 to 22 % | 54 to 58 % |
 
 ### Tabs that blend
 
@@ -168,6 +176,8 @@ new version runs with your settings and a running timer.
 - A new logo.
 - The power panel shows the modes only for a plan that uses them. Windows ignores them in plans such as High performance.
 - The live pictures of an app's windows move, fade and close together with their card.
+- The tile for night light switches it directly.
+- On the tile for dark mode the sun turns into a moon, and back.
 - The language is chosen from a drop down list.
 - Empty lists say so in one line.
 - The box with the limits of coding assistants fits all accounts without scrolling, and the bar shows them as one circle.
@@ -347,7 +357,8 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 ## Known limits
 
 - Virtual desktops and Win+Tab stay with Windows.
-- Night light and casting have no public interface, so those tiles open the page Windows has for them.
+- Casting has no public interface, so its tile opens the page Windows has for it. Night light has none either; its tile changes what the
+  settings of Windows keep, and opens their page if that looks different from what it knows.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
   Alt+Tab behave as usual there.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:

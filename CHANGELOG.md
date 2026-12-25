@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Better
+
+- Liquid Glass is clear now, in light mode too. The windows behind it keep their colours, bend and fold at its edge with a thin
+  fringe of colour, and only the middle is blurred so that text stays easy to read.
+- Glass moves like a liquid. Panels and menus grow out of a drop, swell when you press them, and the mark on the chosen tab
+  stretches on its way.
+- Dark and light fade into each other, and the sun on that tile turns into a moon.
+- The tile for night light in Quick settings switches it on and off directly, and shows whether it is on.
+
 ## 0.5.0
 
 What this modified version adds to 0.4.1 of the [original](https://github.com/fursonek/smooth).
