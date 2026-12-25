@@ -6,7 +6,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::desktop::{frames, pictures};
+use smooth_compose::desktop::{area, frames, pictures};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
@@ -322,9 +322,21 @@ impl Overlay {
             self.behind_at.get_or_insert(now);
         }
     }
+    fn glass(&self, now: Instant) -> Option<Rect> {
+        let seen = |i: Island| self.side.shows(i) || self.carriers.iter().any(|c| c.0 == i && c.1.seen(now));
+        let bar = self.bar.iter().filter(|b| seen(b.0)).map(|b| &b.1);
+        let rest = [&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten().chain(self.leaving.iter().map(|l| &l.0));
+        let glass = bar.chain(rest).map(|s| &s.glass).filter(|g| g.visible() || g.leaving());
+        area(glass.map(|g| (g.shape(now).rect, g.target().rect)), self.scale, (self.m.w as f32, self.m.h as f32))
+    }
+    fn uncovered(&self, now: Instant) -> bool {
+        self.behind_at.is_some() && self.desktop.as_ref().is_some_and(|d| self.glass(now).is_some_and(|g| !d.covers(g)))
+    }
     fn look_behind(&mut self, now: Instant) {
         let gone = self.side == Side::Gone && self.hide_at.is_none();
         let moving = now < self.moved + HOLD || self.surfaces().any(|s| s.glass.moving(now));
+        let need = self.glass(now);
+        let growing = moving || !self.leaving.is_empty();
         let Some(desktop) = &mut self.desktop else { return };
         let frame = frames();
         let taken = pictures();
@@ -346,13 +358,17 @@ impl Overlay {
             false if moving => Some(RARELY),
             false => stirs.then_some(LIVELY),
         };
-        let again = desktop.blank() || pace.is_some_and(|p| now >= self.pictured + p);
+        let Some(need) = need else {
+            self.behind_at = Some(now + GLANCE);
+            return;
+        };
+        let again = desktop.blank() || !desktop.covers(need) || pace.is_some_and(|p| now >= self.pictured + p);
         if again {
             self.pictured = now;
             self.frame = frame;
             self.taken = taken;
         }
-        let waits = desktop.look(again);
+        let waits = desktop.look(again, need, growing);
         let soon = (self.pictured + LIVELY).checked_duration_since(now).filter(|d| !d.is_zero());
         let rest = pace.unwrap_or(GLANCE).min(soon.unwrap_or(GLANCE));
         self.behind_at = Some(now + if waits { STEP } else { rest });
@@ -904,7 +920,7 @@ impl Overlay {
             win::visible(self.show, false);
         }
         soon(self.hide_at);
-        if self.behind_at.is_some_and(|t| now >= t) {
+        if self.behind_at.is_some_and(|t| now >= t) || self.uncovered(now) {
             self.look_behind(now);
         }
         soon(self.behind_at);

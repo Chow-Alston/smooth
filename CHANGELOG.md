@@ -10,6 +10,10 @@ those who use Smooth: what they will notice, in plain words.
 - Agents can read your to-do list, add to it and tick entries off, if you let them. It is off until you switch it on under
   *Settings → Privacy*.
 
+### Better
+
+- Liquid Glass needs less power while something plays behind an always visible bar.
+
 ### Fixed
 
 - With more than one screen, Liquid Glass rests when nothing moves behind it.
