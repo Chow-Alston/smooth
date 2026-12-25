@@ -1,4 +1,4 @@
-param([string]$Version)
+param([string]$Version, [int]$WaitMinutes = 30)
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
@@ -44,4 +44,17 @@ Invoke-Step git (@('add') + $files)
 Invoke-Step git 'commit', '--quiet', '-m', "Smooth $Version"
 Invoke-Step git 'tag', "v$Version"
 Invoke-Step git 'push', '--quiet', '--atomic', 'origin', 'main', "v$Version"
-Write-Output "v$Version is on its way. GitHub tests, builds and publishes it in about ten minutes."
+Write-Output "v$Version is pushed. GitHub tests, builds and publishes it now."
+
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { return }
+$repo = (git remote get-url origin) -replace '^.*github\.com[:/]' -replace '\.git$'
+$end = (Get-Date).AddMinutes($WaitMinutes)
+while ((Get-Date) -lt $end) {
+    Start-Sleep -Seconds 15
+    $run = gh run list --repo $repo --workflow release.yml --branch "v$Version" --limit 1 --json conclusion,url | ConvertFrom-Json
+    if (-not $run -or -not $run.conclusion) { continue }
+    if ($run.conclusion -ne 'success') { throw "The release failed: $($run.url)" }
+    Write-Output "Published: https://github.com/$repo/releases/tag/v$Version"
+    return
+}
+throw "GitHub has not finished v$Version after $WaitMinutes minutes: https://github.com/$repo/actions"
