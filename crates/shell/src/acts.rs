@@ -424,6 +424,20 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
+            Act::Reset(page) => {
+                self.set_field(None);
+                let was = self.st.cfg.clone();
+                self.set(|c| *c = crate::reset::reset(page, c));
+                self.st.undo = Some((page, was));
+                self.st.drafts.insert(Field::Font, TextBox::new(&self.st.cfg.look.font));
+            }
+            Act::Undo => {
+                self.set_field(None);
+                if let Some((_, was)) = self.st.undo.take() {
+                    self.set(|c| *c = was);
+                    self.st.drafts.insert(Field::Font, TextBox::new(&self.st.cfg.look.font));
+                }
+            }
             Act::Program(app) => {
                 self.st.program = app;
                 self.dirty |= topic::VIEW;

@@ -1,11 +1,13 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
+use crate::reset::reset;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::{minutes, Date};
 use smooth_core::i18n::{plural, tr};
+use smooth_core::knob::Knob;
 use smooth_core::release::Version;
 use smooth_core::scroll::{file_name, is, Dial};
 use smooth_core::usage::seats;
@@ -164,6 +166,20 @@ impl List<'_, '_, '_> {
             }
         }
     }
+    fn knob(&mut self, title: &str, sub: &str, k: Knob) {
+        if let Some(q) = self.row(title, sub, 230.0) {
+            let place = k.place(&self.ui.st.cfg.look);
+            self.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), place, None, title, Slide::Knob(k));
+        }
+    }
+    fn reset(&mut self, title: &str, sub: &str, page: Option<Page>) {
+        let st = self.ui.st;
+        if st.undo.as_ref().is_some_and(|u| u.0 == page) {
+            self.button(title, sub, tr("Undo"), Act::Undo);
+        } else if reset(page, &st.cfg) != st.cfg {
+            self.button(title, sub, tr("Reset"), Act::Reset(page));
+        }
+    }
     fn note(&mut self, s: &str) {
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
@@ -228,11 +244,20 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
+            let liquid = cfg.look.glass == Glass::Liquid;
+            if liquid {
+                l.knob(tr("Blur"), tr("How soft things look behind the text"), Knob::Blur);
+                l.knob(tr("Edge"), tr("How strongly the edge bends what is behind it"), Knob::Bend);
+                l.knob(tr("Colour fringe"), tr("The thin rainbow at the edge"), Knob::Fringe);
+            }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+            if liquid {
+                l.knob(tr("Stretch"), tr("How far the glass stretches when it moves"), Knob::Flex);
+            }
             l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             if !st.look.animations {
@@ -470,6 +495,11 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
+    }
+    l.a.cut_top(8.0);
+    l.reset(tr("Reset this page"), "", Some(p));
+    if p == Page::About {
+        l.reset(tr("Reset all settings"), tr("Your name, pins, calendars and accounts stay"), None);
     }
 }
 

@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- With the Liquid background you can set the blur, the bend and the colour of the edge, and how far the glass stretches, under
+  Settings, Appearance.
+- Every page of the settings can go back to how it was in the beginning, and About has a button for all of them. Undo brings your
+  settings back.
+
 ## 0.5.2
 
 ### Better

@@ -40,11 +40,25 @@ pub enum Backdrop {
     Solid,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Amount {
+    pub blur: f32,
+    pub bend: f32,
+    pub fringe: f32,
+    pub flex: f32,
+}
+impl Default for Amount {
+    fn default() -> Self {
+        Self { blur: 1.0, bend: 1.0, fringe: 1.0, flex: 1.0 }
+    }
+}
+
 pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
     pub liquid: Option<f32>,
+    pub amount: Amount,
     pub fade: Duration,
 }
 
@@ -91,7 +105,7 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: None, fade: Duration::ZERO })
+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: None, amount: Amount::default(), fade: Duration::ZERO })
     }
 }
 
@@ -153,6 +167,7 @@ pub struct Glass {
     unit: Cell<f32>,
     thick: RefCell<Animated>,
     flex: RefCell<Animated>,
+    limber: Cell<f32>,
     tinted: Cell<Option<(Color, Color)>>,
 }
 
@@ -232,6 +247,7 @@ impl Glass {
             unit: Cell::new(0.0),
             thick: RefCell::new(Animated::new(1.0)),
             flex: RefCell::new(Animated::new(0.0)),
+            limber: Cell::new(1.0),
             tinted: Cell::new(None),
         })
     }
@@ -258,6 +274,7 @@ impl Glass {
         self.clear()?;
         let old = self.bent.take();
         self.unit.set(s.liquid.unwrap_or(0.0));
+        self.limber.set(s.amount.flex);
         self.backdrop.SetIsVisible(!matches!(s.backdrop, Backdrop::Desktop(_)))?;
         match &s.backdrop {
             Backdrop::Live => {
@@ -275,8 +292,8 @@ impl Glass {
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
             Backdrop::Desktop(d) => {
                 let unit = s.liquid.unwrap_or(1.0);
-                let patch = d.patch(c, lens::reach(unit), |e| self.expr(e))?;
-                let bent = Refraction::new(c, &self.props, patch, unit)?;
+                let patch = d.patch(c, lens::reach(unit, s.amount.bend), s.amount.fringe, |e| self.expr(e))?;
+                let bent = Refraction::new(c, &self.props, patch, unit, s.amount)?;
                 let stack = self.backdrop.Parent()?.Children()?;
                 stack.InsertAbove(&bent.visual, &self.backdrop)?;
                 self.bent.replace(Some(bent));
@@ -383,7 +400,7 @@ impl Glass {
     fn bend(&self, by: f32, on: Spring) -> Result<()> {
         let (now, mut flex) = (Instant::now(), self.flex.borrow_mut());
         let s = Spring::new(on.omega, if on.zeta < 1.0 { LIMBER.0 } else { LIMBER.1 });
-        let push = s.kick(by) - flex.at(now).1;
+        let push = s.kick(by * self.limber.get()) - flex.at(now).1;
         launch(&self.props, h!("f"), &mut flex, 0.0, s, push, now)
     }
     fn drop_at(&self, (x, y): (f32, f32)) -> Shape {
@@ -691,7 +708,13 @@ mod tests {
                 let desktop = crate::desktop::Desktop::new(&gfx, 0, (1920.0, 1080.0), wall, p.solid, dark).unwrap();
                 let mut style = GlassStyle::new(&gfx, Backdrop::Desktop(desktop.scene()), 1.5, 0.5).unwrap();
                 style.liquid = Some(1.5);
-                Glass::new(&gfx, (1920.0, 1080.0)).unwrap().style(&style, &p).unwrap();
+                for all in [0.0, 1.0, 2.0] {
+                    style.amount = Amount { blur: all, bend: all, fringe: all, flex: all };
+                    let glass = Glass::new(&gfx, (1920.0, 1080.0)).unwrap();
+                    glass.style(&style, &p).unwrap();
+                    glass.press(true, Some(Spring::new(10.0, 0.6))).unwrap();
+                    assert_eq!(glass.flex.borrow().settled(Instant::now()), all == 0.0);
+                }
             }
             for scale in [1.0, 1.5] {
                 let sky = |moon| crate::Sky { moon, rays: !moon, stars: moon };

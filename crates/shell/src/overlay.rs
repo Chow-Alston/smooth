@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::desktop::frames;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
+use smooth_compose::{Amount, Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -297,6 +297,8 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         self.style.liquid = liquid.then_some(self.scale);
+        let look = &st.cfg.look;
+        self.style.amount = Amount { blur: look.blur, bend: look.bend, fringe: look.fringe, flex: look.flex };
         let turned = self.dark.replace(st.pal.dark).is_some_and(|was| was != st.pal.dark);
         let time = if turned { motion.content_in() * 2 } else { Duration::ZERO };
         self.style.fade = time;

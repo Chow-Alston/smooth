@@ -1564,6 +1564,9 @@ impl App {
             s.island(island).or_else(|| s.island(Island::Pill))
         });
         let fresh = self.panel() != Some(&what);
+        if fresh {
+            self.st.undo = None;
+        }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
@@ -1593,6 +1596,7 @@ impl App {
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
         self.shown.panel = Some(Panel { what, monitor, from });
+        self.st.undo = None;
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
@@ -1662,6 +1666,7 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        self.st.undo = None;
         self.commit_field();
         self.set_field(None);
         self.forget_password();
@@ -2066,6 +2071,7 @@ impl App {
         if was == now {
             return;
         }
+        self.st.undo = None;
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         if was.look != now.look || was.general.language != now.general.language {

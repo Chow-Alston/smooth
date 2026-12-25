@@ -1,5 +1,6 @@
 use crate::desktop::{Patch, Seen, SHRINK, STEP};
 use crate::effect::Effect;
+use crate::glass::Amount;
 use windows::core::*;
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
@@ -24,8 +25,8 @@ fn bend(depth: f32) -> f32 {
     BEND * u * u * (0.2 + 0.8 * f * f * (3.0 - 2.0 * f))
 }
 
-pub(crate) fn reach(unit: f32) -> f32 {
-    BEND * SWELL * unit
+pub(crate) fn reach(unit: f32, amount: f32) -> f32 {
+    BEND * SWELL * unit * amount
 }
 
 pub(crate) struct Refraction {
@@ -38,6 +39,7 @@ struct Ring<'a> {
     c: &'a Compositor,
     shape: &'a CompositionPropertySet,
     thick: CompositionPropertySet,
+    amount: Amount,
 }
 
 impl Ring<'_> {
@@ -68,7 +70,7 @@ impl Ring<'_> {
         ring.SetRelativeSizeAdjustment(WHOLE)?;
         seen.SetRelativeSizeAdjustment(WHOLE)?;
         seen.SetBrush(if middle < SPLIT { &patch.split } else { &patch.clear })?;
-        let f = format!("(b.half - {middle} * b.deep) / (b.half - {} * b.deep)", middle - bend(middle));
+        let f = format!("(b.half - {middle} * b.deep) / (b.half - {} * b.deep)", middle - self.amount.bend * bend(middle));
         seen.StartAnimation(h!("Scale.XY"), &self.expr(format!("Vector2({SHRINK}, {SHRINK}) * {f}"))?)?;
         seen.StartAnimation(h!("Offset.XY"), &self.expr(format!("b.half + b.from * {f}"))?)?;
         ring.Children()?.InsertAtTop(&seen)?;
@@ -81,7 +83,7 @@ impl Ring<'_> {
         Ok(ring)
     }
     fn soft(&self, rings: &ContainerVisual, unit: f32) -> Result<SpriteVisual> {
-        let (c, spare) = (self.c, SPARE * unit);
+        let (c, spare) = (self.c, SPARE * unit * self.amount.blur);
         rings.SetScale(Vector3 { X: 1.0 / SHRINK, Y: 1.0 / SHRINK, Z: 1.0 })?;
         rings.SetOffset(Vector3 { X: spare / SHRINK, Y: spare / SHRINK, Z: 0.0 })?;
         let room = c.CreateContainerVisual()?;
@@ -93,7 +95,7 @@ impl Ring<'_> {
         bent.StartAnimation(h!("SourceSize"), &size)?;
         let source = c.CreateSurfaceBrushWithSurface(&bent)?;
         source.SetStretch(CompositionStretch::Fill)?;
-        let blur = Effect::blur(CompositionEffectSourceParameter::Create(h!("bent"))?.cast()?, SOFTEN * unit / SHRINK);
+        let blur = Effect::blur(CompositionEffectSourceParameter::Create(h!("bent"))?.cast()?, SOFTEN * unit * self.amount.blur / SHRINK);
         let brush = c.CreateEffectFactory(&blur)?.CreateBrush()?;
         brush.SetSourceParameter(h!("bent"), &source)?;
         let sheet = c.CreateSpriteVisual()?;
@@ -106,8 +108,8 @@ impl Ring<'_> {
 }
 
 impl Refraction {
-    pub fn new(c: &Compositor, shape: &CompositionPropertySet, patch: Patch, unit: f32) -> Result<Refraction> {
-        let r = Ring { c, shape, thick: c.CreatePropertySet()? };
+    pub fn new(c: &Compositor, shape: &CompositionPropertySet, patch: Patch, unit: f32, amount: Amount) -> Result<Refraction> {
+        let r = Ring { c, shape, thick: c.CreatePropertySet()?, amount };
         r.thick.InsertScalar(h!("t"), 1.0)?;
         r.thick.InsertScalar(h!("r"), 0.0)?;
         for name in [h!("half"), h!("deep"), h!("from")] {
@@ -146,6 +148,26 @@ mod tests {
         assert!(EDGES.windows(2).all(|e| e[0] < e[1]));
         let most = (0..440).map(|i| bend(i as f32 / 10.0)).fold(0.0, f32::max);
         assert!(bend(0.0) < most * 0.5 && most < BEND);
-        assert!(reach(1.0) > most * SWELL);
+        assert!(reach(1.0, 1.0) > most * SWELL);
+    }
+    #[test]
+    fn the_strongest_edge_stays_within_reach() {
+        const STEPS: usize = 440;
+        const STRONGEST: f32 = 2.0;
+        for amount in [0.0, 0.5, 1.0, 1.5, STRONGEST] {
+            let from = |i: usize| {
+                let depth = BAND * i as f32 / STEPS as f32;
+                (depth, depth - amount * bend(depth))
+            };
+            assert_eq!(from(STEPS), (BAND, BAND));
+            for (depth, seen) in (0..=STEPS).map(from) {
+                assert!(seen <= depth && seen * SWELL >= -reach(1.0, amount));
+                let half = BAND / MOST / 2.0;
+                let shrunk = (half - depth) / (half - seen);
+                assert!(shrunk > 0.0 && shrunk <= 1.0);
+            }
+            let inner = STEPS / 4..STEPS;
+            assert!(inner.map(|i| from(i + 1).1 - from(i).1).all(|d| d > 0.0));
+        }
     }
 }
