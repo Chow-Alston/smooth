@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Feel, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -190,6 +190,7 @@ pub struct App {
     pub focus_name: String,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
+    pub trying: Option<Feel>,
     /// Whose keyboard it was before a panel took it.
     before: isize,
     active: bool,
@@ -299,6 +300,7 @@ impl App {
             focus: None,
             focus_name: String::new(),
             soft: false,
+            trying: None,
             before: 0,
             passing: None,
             active: false,
@@ -1292,7 +1294,17 @@ impl App {
         } else {
             scroll::stop();
         }
+        self.trying = None;
+        self.try_wheel();
         self.after(Tick::Wheel, 200);
+    }
+    pub fn try_wheel(&mut self) {
+        let here = matches!(self.panel(), Some(What::Settings(Page::Scroll))) && matches!(self.hover, Some((_, Slot::Pop | Slot::Sheet, _)));
+        let feel = (here && self.st.cfg.scroll.on).then(|| self.st.cfg.scroll.feel_of(self.st.program.as_deref()).clone());
+        if feel != self.trying {
+            scroll::try_here(feel.as_ref());
+            self.trying = feel;
+        }
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {

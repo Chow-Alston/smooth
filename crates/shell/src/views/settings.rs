@@ -108,6 +108,14 @@ impl List<'_, '_, '_> {
             self.ui.text(s, r.inset(4.0, 0.0), 12.5, 600, self.ui.c.dim);
         }
     }
+    fn section_with(&mut self, s: &str, label: &str, act: Option<Act>) {
+        let r = rect(self.a.x, self.a.y + 8.0, self.a.w, 28.0);
+        self.section(s);
+        if let Some(act) = act.filter(|_| !self.dry) {
+            let w = self.ui.p.measure(label, 13.0, 600) + 28.0;
+            self.ui.button(rect(r.right() - w, r.cy() - 14.0, w, 26.0), None, label, Kind::Normal, act).detail = s.into();
+        }
+    }
     /// Inline controls use the padded content area. A switch uses the entire card.
     fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
@@ -597,9 +605,13 @@ fn scrolling(l: &mut List) {
         l.button(name, exe, tr("Add"), Act::Set(Rc::new(move |c| c.scroll.list(&new))));
     }
 
-    l.section(tr("How it feels"));
     let app = st.program.as_deref();
     let own = app.and_then(|a| c.own_name(a)).is_some();
+    let reset: Option<Act> = match app.map(String::from) {
+        Some(a) => own.then(|| Act::Set(Rc::new(move |c| c.scroll.share(&a)))),
+        None => (c.feel != Feel::default()).then(|| Act::Set(Rc::new(|c| c.scroll.feel = Feel::default()))),
+    };
+    l.section_with(tr("How it feels"), tr("Reset"), reset);
     whose(l, app, own, &open, &name);
     let f = c.feel_of(app);
     for d in Dial::ALL {
@@ -620,11 +632,6 @@ fn scrolling(l: &mut List) {
     l.switch(tr("Shift scrolls sideways"), "", f.shift_sideways, flip(|f| f.shift_sideways ^= true));
     l.switch(tr("Reverse up and down"), "", f.reverse, flip(|f| f.reverse ^= true));
     l.switch(tr("Reverse left and right"), "", f.reverse_sideways, flip(|f| f.reverse_sideways ^= true));
-    if let Some(a) = app.filter(|_| own).map(String::from) {
-        l.button(tr("Settings of its own"), "", tr("Use the shared ones"), Act::Set(Rc::new(move |c| c.scroll.share(&a))));
-    } else if app.is_none() && *f != Feel::default() {
-        l.button(tr("Changed by you"), "", tr("Start over"), Act::Set(Rc::new(|c| c.scroll.feel = Feel::default())));
-    }
     l.section(tr("Good to know"));
     l.note(tr(
         "Chrome, Edge and Brave glide by themselves too. Switch off “Smooth Scrolling” at chrome://flags there, or pages glide twice. Programs that run as administrator keep the wheel of Windows.",

@@ -57,6 +57,7 @@ struct Run {
     hz: u32,
     lines: u32,
     measured: Option<Instant>,
+    trying: Option<Arc<Feel>>,
     quit: bool,
 }
 
@@ -76,12 +77,30 @@ pub fn start(c: &Scroll) {
         r.known.clear();
         return;
     }
-    let run = Run { conf: Arc::new(c.clone()), known: HashMap::new(), wheel: Wheel::default(), pid: 0, feel: Arc::new(c.feel.clone()), monitor: 0, hz: HZ, lines: LINES, measured: None, quit: false };
+    let run = Run {
+        conf: Arc::new(c.clone()),
+        known: HashMap::new(),
+        wheel: Wheel::default(),
+        pid: 0,
+        feel: Arc::new(c.feel.clone()),
+        monitor: 0,
+        hz: HZ,
+        lines: LINES,
+        measured: None,
+        trying: None,
+        quit: false,
+    };
     let shared = Arc::new(Shared { run: Mutex::new(run), wake: Condvar::new() });
     let s = shared.clone();
     match std::thread::Builder::new().name("wheel".into()).stack_size(512 * 1024).spawn(move || listen(s)) {
         Ok(thread) => *hooked = Some(Hooked { shared, thread }),
         Err(e) => eprintln!("cannot start a thread: {e}"),
+    }
+}
+
+pub fn try_here(f: Option<&Feel>) {
+    if let Some(h) = lock(&HOOKED).as_ref() {
+        lock(&h.shared.run).trying = f.cloned().map(Arc::new);
     }
 }
 
@@ -226,10 +245,13 @@ impl Shared {
 
 impl Run {
     fn feel_in(&mut self, pid: u32) -> Option<Arc<Feel>> {
+        if pid == std::process::id() {
+            return self.trying.clone();
+        }
         if let Some((f, _)) = self.known.get(&pid).filter(|k| k.1.elapsed() < KNOWN) {
             return f.clone();
         }
-        let other = pid != 0 && pid != std::process::id() && !crate::wins::elevated(pid);
+        let other = pid != 0 && !crate::wins::elevated(pid);
         let feel = other.then(|| crate::util::process_path(pid)).flatten().and_then(|p| self.conf.feel_in(&p).cloned()).map(Arc::new);
         if self.known.len() >= MOST_KNOWN {
             self.known.clear();

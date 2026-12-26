@@ -145,6 +145,11 @@ impl Scroll {
     }
 }
 
+fn fastest(c: &Scroll, f: &Feel) -> f64 {
+    let usual = Feel::default();
+    [(f.step, usual.step), (f.friction, usual.friction), (f.boost, usual.boost)].iter().fold(c.max_speed, |v, (now, usual)| v * (now / usual).max(1.0))
+}
+
 #[derive(Clone, Debug, Default)]
 struct Axis {
     speed: f64,
@@ -170,7 +175,7 @@ impl Axis {
         };
         self.last = Some((now, way));
         let more = delta as f64 * step * scale * boost * f.friction;
-        let most = c.max_speed * scale;
+        let most = fastest(c, f) * scale;
         let at_once = if f.soften_ms > 0.0 { c.at_once } else { 1.0 };
         self.speed = (self.speed + more * at_once).clamp(-most, most);
         self.bank = (self.speed + self.bank + more * (1.0 - at_once)).clamp(-most, most) - self.speed;
@@ -179,7 +184,7 @@ impl Axis {
         if dt <= 0.0 || !self.moving() {
             return 0;
         }
-        let most = c.max_speed * scale;
+        let most = fastest(c, f) * scale;
         let slow = f.friction;
         if f.soften_ms <= 0.0 {
             self.speed = (self.speed + self.bank).clamp(-most, most);
@@ -320,6 +325,34 @@ mod tests {
         };
         assert!(far(20, 120) > far(300, 120) + 50);
         assert_eq!(far(20, 30), far(300, 30), "small steps of a fine wheel are not a flick");
+    }
+    #[test]
+    fn every_dial_can_be_felt() {
+        let far = |f: &Feel, notches: u64| {
+            let c = Scroll { feel: f.clone(), ..Scroll::default() };
+            let (mut w, now) = (Wheel::default(), Instant::now());
+            for n in 0..notches {
+                w.turn(UP, 3, now + Duration::from_millis(n * 50), &c, f);
+            }
+            let s = run(&mut w, 165.0, 3, &c);
+            (s.iter().map(|s| s.0).sum::<i32>() as f64, s.len() as f64)
+        };
+        let usual = Feel::default();
+        let with = |g: fn(&mut Feel)| {
+            let mut f = usual.clone();
+            g(&mut f);
+            f
+        };
+        for glide in [25.0, 100.0, 300.0] {
+            let slow = Feel { friction: usual.friction * PERCENT / glide, ..usual.clone() };
+            let fast = Feel { step: usual.step * 3.0, ..slow.clone() };
+            for notches in [1, 6] {
+                let times = far(&fast, notches).0 / far(&slow, notches).0;
+                assert!((2.5..3.6).contains(&times), "three times the speed goes {times} times as far, glide {glide}, notches {notches}");
+            }
+        }
+        assert!(far(&with(|f| f.boost = 5.0), 6).0 > 1.5 * far(&usual, 6).0);
+        assert!(far(&with(|f| f.friction *= 4.0), 1).1 < 0.5 * far(&usual, 1).1);
     }
     #[test]
     fn directions() {
