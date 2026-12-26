@@ -1,10 +1,9 @@
 //! Quick settings: what the status island grows into.
-use super::bar::{battery_glyph, charge_color, charge_glyph, charges, level_glyph, net_glyph, percent, volume_glyph};
+use super::bar::{battery_glyph, level_glyph, net_glyph, percent, volume_glyph};
+use super::charge::{level, wireless, DEVICE_GAP};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Sky;
-use smooth_core::charge::Charge;
-use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -13,8 +12,6 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
-const DEVICES: usize = 3;
-const DEVICE_GAP: f32 = 12.0;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -263,43 +260,6 @@ fn told(ui: &mut Ui, foot: &mut Rect, s: &str) {
     foot.cut_left(DEVICE_GAP.min(foot.w));
 }
 
-fn lowest(st: &State) -> Vec<(&Charge, u8)> {
-    let mut all: Vec<_> = st.charges.iter().filter_map(Charge::level).collect();
-    all.sort_by_key(|(_, percent)| *percent);
-    all.truncate(DEVICES);
-    all
-}
-
-fn wireless(ui: &mut Ui, foot: Rect) {
-    let c = ui.c;
-    let pad = DEVICE_GAP / 2.0;
-    let (mut x, mut shown) = (foot.x, vec![]);
-    for (d, percent) in lowest(ui.st) {
-        let level = smooth_core::i18n::percent(percent);
-        let w = ui.p.measure(&level, 12.5, 400).ceil() + 1.0;
-        let sign = rect(x, foot.y, 16.0, foot.h);
-        let text = rect(sign.right() + 5.0, foot.y, w, foot.h);
-        if text.right() + pad > foot.right() {
-            break;
-        }
-        let ink = charge_color(&c, d, percent);
-        ui.p.icon(charge_glyph(d.kind), sign, 15.0, if ink == c.accent { c.text } else { ink });
-        ui.text(&level, text, 12.5, 400, c.dim);
-        shown.push((d, percent));
-        x = text.right() + DEVICE_GAP;
-    }
-    if !shown.is_empty() {
-        let r = rect(foot.x - pad, foot.y, x - foot.x, foot.h);
-        let s = ui.spot(r, tr("Device charge"), 14.0, Act::Open(What::Widget(Island::Charge)));
-        s.detail = charges(shown);
-    }
-}
-
-fn level(st: &State, d: &smooth_platform::net::Bluetooth) -> Option<u8> {
-    let name = d.name.to_lowercase();
-    d.battery.or_else(|| st.charges.iter().find(|x| x.name.to_lowercase() == name).and_then(|x| x.percent))
-}
-
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
@@ -542,7 +502,9 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::charge::lowest;
     use super::*;
+    use smooth_core::charge::Charge;
 
     #[test]
     fn devices_fill_in_without_making_the_panel_taller() {

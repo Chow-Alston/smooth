@@ -6,7 +6,6 @@ use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use smooth_core::alarm::Remind;
-use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
@@ -205,43 +204,8 @@ impl App {
                 self.todos_changed();
             }
             Act::TodoRename(i) => self.rename(i),
-            Act::AlarmAdd(text) => {
-                if self.add_alarm(&text) {
-                    self.open(What::Widget(Island::Alarms), Some(at.monitor), None);
-                }
-            }
-            Act::AlarmOpen(i) => {
-                self.st.alarm_open = (self.st.alarm_open != Some(i)).then_some(i);
-                self.dirty |= topic::TURN;
-            }
-            Act::AlarmToggle(i) => self.change_alarm(i, |a| a.on ^= true),
-            Act::AlarmDay(i, d) => self.change_alarm(i, |a| (a.days, a.on) = (a.days ^ 1 << d, true)),
-            Act::AlarmDelete(i) => {
-                if i < self.st.alarms.list.len() {
-                    self.st.alarms.list.remove(i);
-                }
-                self.st.alarm_open = None;
-                self.alarms_changed();
-            }
-            Act::RingStop => {
-                self.ring_stop();
-            }
-            Act::RingSnooze => self.ring_snooze(),
-            Act::Later(secs) => {
-                self.plan(secs);
-                if self.panel() != Some(&What::Widget(Island::Shutdown)) {
-                    self.open(What::Widget(Island::Shutdown), Some(at.monitor), None);
-                }
-            }
-            Act::LaterKind(s) => {
-                self.st.later_act = s;
-                if let Some(l) = &mut self.st.later {
-                    l.act = s;
-                }
-                self.dirty |= topic::TIMER | topic::TURN;
-            }
-            Act::LaterMore => self.plan_more(),
-            Act::LaterStop => self.plan_stop(),
+            a @ (Act::AlarmAdd(_) | Act::AlarmOpen(_) | Act::AlarmToggle(_) | Act::AlarmDay(..) | Act::AlarmDelete(_)) => self.alarm_act(a, at.monitor),
+            a @ (Act::RingStop | Act::RingSnooze | Act::Later(_) | Act::LaterKind(_) | Act::LaterMore | Act::LaterStop) => self.alarm_act(a, at.monitor),
             Act::TodoClear => {
                 self.st.todos.retain(|t| !t.done);
                 self.todos_changed();
@@ -613,27 +577,7 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
-    pub fn todo_told(&mut self, c: &smooth_core::mcp::Change) {
-        let today = self.st.today();
-        if self.st.cfg.home.agents && c.apply(&mut self.st.todos, today) {
-            self.todos_changed();
-            self.save();
-        }
-    }
-    pub fn rename(&mut self, i: usize) {
-        let Some(t) = self.st.todos.get(i) else { return };
-        let (f, mut draft) = (Field::Rename(t.id), TextBox::new(&t.text));
-        if self.st.field == Some(f) {
-            return;
-        }
-        draft.select_all();
-        self.set_field(None);
-        self.st.drafts.insert(f, draft);
-        self.set_field(Some(f));
-        self.renamed_from = self.focus;
-        self.show_focus(None);
-    }
-    fn todos_changed(&mut self) {
+    pub fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
         self.dirty |= topic::LISTS | topic::TURN;

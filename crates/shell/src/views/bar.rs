@@ -1,11 +1,13 @@
 //! The bar: the islands and the pill at rest.
+use super::alarms::{call, clocks, urgent};
+use super::charge::{charge_rings, charges};
 use crate::alarms::session_name;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::{Painter, Shared};
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
-use smooth_core::charge::{self, Charge};
+use smooth_core::charge::Charge;
 use smooth_core::color::{vivid, washed, Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
@@ -25,33 +27,33 @@ pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
-struct Flow<'u, 'a, 'p> {
-    ui: Option<&'u mut Ui<'a, 'p>>,
-    sh: &'u Shared,
-    c: Palette,
-    x: f32,
-    h: f32,
+pub(super) struct Flow<'u, 'a, 'p> {
+    pub(super) ui: Option<&'u mut Ui<'a, 'p>>,
+    pub(super) sh: &'u Shared,
+    pub(super) c: Palette,
+    pub(super) x: f32,
+    pub(super) h: f32,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
-    fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
+    pub(super) fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
         let r = rect(self.x, 0.0, w, self.h);
         if let Some(ui) = &mut self.ui {
             f(ui, r);
         }
         self.x += w;
     }
-    fn gap(&mut self, w: f32) {
+    pub(super) fn gap(&mut self, w: f32) {
         self.x += w;
     }
-    fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
+    pub(super) fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
         self.sized(s, s, size, weight, col);
     }
     /// Text in the space `like` would take, so that the island does not twitch with every digit.
-    fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
+    pub(super) fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
-    fn icon(&mut self, glyph: char, size: f32, col: Color) {
+    pub(super) fn icon(&mut self, glyph: char, size: f32, col: Color) {
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
 }
@@ -230,51 +232,18 @@ pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
 }
 
-const GAUGE: f32 = 24.0;
-const GAUGE_GAP: f32 = 7.0;
+pub(super) const GAUGE: f32 = 24.0;
+pub(super) const GAUGE_GAP: f32 = 7.0;
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
     let fill = load_color(&f.c, v);
     ringed(f, v, fill, glyph);
 }
-fn ringed(f: &mut Flow, v: f32, fill: Color, glyph: char) {
+pub(super) fn ringed(f: &mut Flow, v: f32, fill: Color, glyph: char) {
     let c = f.c;
     f.add(GAUGE, |ui, r| {
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, fill, c.track);
         ui.p.icon(glyph, r, 10.0, c.dim);
     });
-}
-
-pub fn charge_glyph(k: charge::Kind) -> char {
-    match k {
-        charge::Kind::Headphones => g::HEADPHONES,
-        charge::Kind::Gamepad => g::GAMEPAD,
-        charge::Kind::Mouse => g::MOUSE,
-        charge::Kind::Keyboard => g::KEYBOARD,
-        charge::Kind::Other => g::DEVICE,
-    }
-}
-pub fn charge_color(c: &Palette, d: &Charge, percent: u8) -> Color {
-    match percent {
-        _ if d.charging => c.good,
-        p if p <= charge::LOW[0] => c.bad,
-        _ => c.accent,
-    }
-}
-pub fn charges<'a>(all: impl IntoIterator<Item = (&'a Charge, u8)>) -> String {
-    all.into_iter().map(|(d, percent)| format!("{} {}", d.name, smooth_core::i18n::percent(percent))).collect::<Vec<_>>().join(", ")
-}
-fn charge_rings(f: &mut Flow, st: &State) {
-    if st.charges.iter().all(|d| d.percent.is_none()) {
-        return;
-    }
-    let edge = (f.h - GAUGE) / 2.0;
-    f.gap(edge);
-    for (i, (d, percent)) in st.charges.iter().filter_map(Charge::level).enumerate() {
-        f.gap(if i > 0 { GAUGE_GAP } else { 0.0 });
-        let fill = charge_color(&f.c, d, percent);
-        ringed(f, f32::from(percent) / 100.0, fill, charge_glyph(d.kind));
-    }
-    f.gap(edge);
 }
 
 fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -661,80 +630,6 @@ pub fn music_wash(st: &State, pal: &Palette) -> Vec<Color> {
         Some(c) if st.cfg.look.album_colour => washed(&c.2, pal.dark),
         _ => vec![pal.accent.alpha(0.26), pal.accent.alpha(0.07)],
     }
-}
-
-fn clocks(f: &mut Flow, st: &State, i: Island) {
-    let c = f.c;
-    let (glyph, text, busy) = match i {
-        Island::Alarms => (g::BELL, super::alarms::when(st), st.ring.is_some()),
-        _ => (super::alarms::glyph(st.later_act), st.later.as_ref().map(|l| span(l.left().as_secs_f32().ceil() as i64)), st.later.as_ref().is_some_and(|l| l.warned)),
-    };
-    let ink = if busy { c.warn } else { c.dim };
-    let edge = (f.h - 17.0) / 2.0;
-    f.gap(edge);
-    f.icon(glyph, 15.0, ink);
-    match text {
-        Some(t) => {
-            f.gap(7.0);
-            f.text(&t, 13.0, 600, c.text);
-            f.gap(14.0);
-        }
-        None => f.gap(edge),
-    }
-}
-pub struct Call {
-    pub title: String,
-    pub sub: String,
-    widest: String,
-    pub buttons: [(String, Act); 2],
-}
-pub fn call(st: &State) -> Option<Call> {
-    if let Some(r) = &st.ring {
-        let title = if r.label.is_empty() { tr("Alarm").to_string() } else { r.label.clone() };
-        let at = st.clock(minutes(r.at));
-        return Some(Call { title, sub: at.clone(), widest: at, buttons: [(tr("Snooze").into(), Act::RingSnooze), (tr("Stop").into(), Act::RingStop)] });
-    }
-    let l = st.later.as_ref().filter(|l| l.warned)?;
-    let title = match l.act {
-        Session::Restart => tr("Restarting soon"),
-        Session::Sleep => tr("Going to sleep soon"),
-        _ => tr("Shutting down soon"),
-    };
-    let sub = |s: i64| tr("in {}").replace("{}", &countdown(s));
-    let left = l.left().as_secs_f32().ceil() as i64;
-    let more = format!("+{} min", crate::alarms::MORE);
-    Some(Call { title: title.into(), sub: sub(left), widest: sub(600), buttons: [(more, Act::LaterMore), (tr("Cancel").into(), Act::LaterStop)] })
-}
-pub fn call_mark(ui: &mut Ui, r: Rect) {
-    let (st, c, q) = (ui.st, ui.c, r.center(34.0, 34.0));
-    if st.ring.is_some() {
-        ui.p.fill(q, 17.0, c.accent);
-        ui.p.icon(g::BELL, q, 16.0, c.on_accent);
-    } else if let Some(l) = &st.later {
-        let share = l.left().as_secs_f32() / crate::alarms::NOTICE.as_secs_f32();
-        ui.p.ring(q.cx(), q.cy(), 15.0, 3.0, share, c.warn, c.track);
-        ui.p.icon(super::alarms::glyph(l.act), q, 13.0, c.text);
-    }
-}
-fn urgent(f: &mut Flow, x: Call) {
-    let c = f.c;
-    f.gap(15.0);
-    f.add(34.0, call_mark);
-    f.gap(13.0);
-    let w = f.sh.measure(&x.title, 13.5, 600, None).0.max(f.sh.measure(&x.widest, 12.5, 400, None).0).clamp(70.0, 240.0).ceil() + 2.0;
-    f.add(w, |ui, r| {
-        ui.text(&x.title, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
-        ui.text(&x.sub, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
-    });
-    f.gap(16.0);
-    for ((label, act), kind) in x.buttons.into_iter().zip([Kind::Normal, Kind::Primary]) {
-        let w = f.sh.measure(&label, 13.0, 600, None).0.ceil() + 28.0;
-        f.add(w, |ui, r| {
-            ui.button(r.center(w, 34.0), None, &label, kind, act);
-        });
-        f.gap(8.0);
-    }
-    f.gap(6.0);
 }
 
 /// Where the picture of a screenshot sits in the pill.

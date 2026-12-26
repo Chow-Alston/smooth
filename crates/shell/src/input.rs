@@ -58,7 +58,7 @@ const HANDLE: f32 = 66.0;
 const GUEST_STAYS: u64 = 20_000;
 
 impl App {
-    fn index(&self, win: isize) -> Option<usize> {
+    pub fn index(&self, win: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.input == win)
     }
 
@@ -943,18 +943,6 @@ impl App {
             VK_DOWN => self.go(0.0, 1.0),
             _ => {}
         }
-    }
-    fn renamed(&mut self) {
-        self.set_field(None);
-        let from = self.renamed_from.take();
-        self.show_focus(from);
-    }
-    fn pointed_todo(&self) -> Option<usize> {
-        let at = |(w, slot, p): (isize, Slot, Place)| match self.screens[self.index(w)?].spot(slot, p)?.0.act {
-            Act::TodoDone(i) | Act::TodoRename(i) | Act::TodoDelete(i) => Some(i),
-            _ => None,
-        };
-        self.focus.and_then(at).or_else(|| at(self.hover.and_then(|(w, s, p)| Some((w, s, p?)))?))
     }
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {

@@ -324,7 +324,6 @@ pub struct Ring {
 
 #[derive(Clone, Debug)]
 pub struct Later {
-    pub act: Session,
     pub total: i64,
     pub ends: Instant,
     pub warned: bool,
@@ -332,6 +331,9 @@ pub struct Later {
 impl Later {
     pub fn left(&self) -> Duration {
         self.ends.saturating_duration_since(Instant::now())
+    }
+    pub fn secs(&self) -> i64 {
+        self.left().as_secs_f32().ceil() as i64
     }
 }
 

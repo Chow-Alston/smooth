@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod alarms;
 pub mod bar;
+pub mod charge;
 pub mod clips;
 pub mod home;
 pub mod menu;
@@ -192,11 +193,6 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
     }
-}
-
-pub fn turns(w: &What) -> bool {
-    use smooth_core::config::Island as I;
-    matches!(w, What::Home | What::Widget(I::Alarms | I::Shutdown))
 }
 
 pub fn glides(from: &What, to: &What) -> bool {

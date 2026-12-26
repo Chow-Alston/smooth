@@ -1,5 +1,6 @@
 //! The panels that open above the smaller islands.
 use super::bar::*;
+use super::charge::{devices, DEVICE};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
@@ -13,7 +14,6 @@ use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
-const DEVICE: f32 = 72.0;
 const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
@@ -165,47 +165,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         _ => {}
-    }
-}
-
-fn devices(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    title(ui, &mut a, tr("Device charge"), "");
-    a.cut_top(4.0);
-    if st.charges.is_empty() {
-        return ui.center(tr("No wireless devices"), a, 13.0, 400, c.dim);
-    }
-    for d in &st.charges {
-        let r = a.cut_top(DEVICE).inset(0.0, 4.0);
-        ui.card(r);
-        let mut q = r.inset(14.0, 9.0);
-        ui.p.icon(charge_glyph(d.kind), q.cut_left(22.0), 18.0, c.text);
-        q.cut_left(12.0);
-        let note = match d.percent {
-            _ if d.charging => Some(tr("Charging")),
-            None if d.only_bluetooth => Some(tr("Level only over Bluetooth")),
-            None => Some(tr("Level not reported")),
-            Some(_) => None,
-        };
-        if let Some(percent) = d.percent {
-            let bar = q.cut_bottom(8.0);
-            let (bar, value, color) = (rect(bar.x, bar.y, bar.w, 6.0), f32::from(percent) / 100.0, charge_color(&c, d, percent));
-            if d.charging {
-                ui.charging_meter(bar, value, color);
-            } else {
-                ui.meter(bar, value, color);
-            }
-        } else {
-            q = q.inset(0.0, 5.0);
-        }
-        let mut t = if note.is_some() { q.cut_top(18.0) } else { q };
-        if let Some(percent) = d.percent {
-            ui.right(&smooth_core::i18n::percent(percent), t.cut_right(48.0), 13.0, 600, c.text);
-        }
-        ui.text(&d.name, t, 13.0, 600, c.text);
-        if let Some(note) = note {
-            ui.text(note, q.cut_top(16.0), 11.5, 400, c.dim);
-        }
     }
 }
 

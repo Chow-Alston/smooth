@@ -1,5 +1,6 @@
 //! The pill's main panel: music, timer, things kept, the day.
-use super::bar::{call, call_mark, greeting, level_glyph, music_color, music_wash, Call};
+use super::alarms::{call, call_mark, Call};
+use super::bar::{greeting, level_glyph, music_color, music_wash};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;

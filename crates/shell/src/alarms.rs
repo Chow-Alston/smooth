@@ -43,6 +43,53 @@ impl App {
             self.screens.iter().for_each(|s| s.vanish(gone));
         }
     }
+    fn urgent_changed(&mut self) {
+        self.show_urgent();
+        self.dirty |= topic::TIMER | topic::PILL | topic::TURN;
+    }
+    fn missed(&mut self, at: i64, label: &str) {
+        let at = self.st.clock(minutes(at));
+        self.say(tr("Missed alarm"), format!("{at}  {label}").trim());
+    }
+    pub fn alarm_act(&mut self, a: Act, monitor: isize) {
+        match a {
+            Act::AlarmAdd(text) => {
+                if self.add_alarm(&text) {
+                    self.open(What::Widget(Island::Alarms), Some(monitor), None);
+                }
+            }
+            Act::AlarmOpen(i) => {
+                self.st.alarm_open = (self.st.alarm_open != Some(i)).then_some(i);
+                self.dirty |= topic::TURN;
+            }
+            Act::AlarmToggle(i) => self.change_alarm(i, |a| a.on ^= true),
+            Act::AlarmDay(i, d) => self.change_alarm(i, |a| (a.days, a.on) = (a.days ^ 1 << d, true)),
+            Act::AlarmDelete(i) => {
+                if i < self.st.alarms.list.len() {
+                    self.st.alarms.list.remove(i);
+                }
+                self.st.alarm_open = None;
+                self.alarms_changed();
+            }
+            Act::RingStop => {
+                self.ring_stop();
+            }
+            Act::RingSnooze => self.ring_snooze(),
+            Act::Later(secs) => {
+                self.plan(secs);
+                if self.panel() != Some(&What::Widget(Island::Shutdown)) {
+                    self.open(What::Widget(Island::Shutdown), Some(monitor), None);
+                }
+            }
+            Act::LaterKind(s) => {
+                self.st.later_act = s;
+                self.dirty |= topic::TIMER | topic::TURN;
+            }
+            Act::LaterMore => self.plan_more(),
+            Act::LaterStop => self.plan_stop(),
+            _ => {}
+        }
+    }
     pub fn alarms_changed(&mut self) {
         self.unsaved.alarms = true;
         self.after(Tick::Save, 500);
@@ -67,8 +114,7 @@ impl App {
         }
         let (late, fresh): (Vec<_>, Vec<_>) = due.into_iter().partition(|d| d.late);
         if let Some(d) = late.first() {
-            let at = self.st.clock(minutes(d.at));
-            self.say(tr("Missed alarm"), format!("{at}  {}", d.label).trim());
+            self.missed(d.at, &d.label);
         }
         if let Some(d) = fresh.first() {
             let labels: Vec<&str> = fresh.iter().map(|d| d.label.as_str()).filter(|l| !l.is_empty()).collect();
@@ -110,8 +156,7 @@ impl App {
     pub fn ring_stop(&mut self) -> Option<Ring> {
         let was = self.st.ring.take();
         sound::stop();
-        self.show_urgent();
-        self.dirty |= topic::TIMER | topic::PILL | topic::TURN;
+        self.urgent_changed();
         was
     }
     pub fn ring_snooze(&mut self) {
@@ -123,8 +168,7 @@ impl App {
         let now = Instant::now();
         if self.st.ring.as_ref().is_some_and(|r| r.until <= now) {
             if let Some(r) = self.ring_stop() {
-                let at = self.st.clock(minutes(r.at));
-                self.say(tr("Missed alarm"), format!("{at}  {}", r.label).trim());
+                self.missed(r.at, &r.label);
             }
         }
         if let Some(r) = self.st.snoozed.take_if(|r| r.until <= now) {
@@ -150,11 +194,9 @@ impl App {
     }
 
     pub fn plan(&mut self, secs: i64) {
-        let act = self.st.later_act;
-        self.st.later = Some(Later { act, total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), warned: false });
+        self.st.later = Some(Later { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), warned: false });
         self.cancel(Tick::Later);
-        self.show_urgent();
-        self.dirty |= topic::TIMER | topic::PILL | topic::TURN;
+        self.urgent_changed();
     }
     pub fn plan_more(&mut self) {
         if let Some(l) = &mut self.st.later {
@@ -163,17 +205,16 @@ impl App {
             l.warned = false;
         }
         self.cancel(Tick::Later);
-        self.show_urgent();
-        self.dirty |= topic::TIMER | topic::PILL | topic::TURN;
+        self.urgent_changed();
     }
     pub fn plan_stop(&mut self) {
         self.st.later = None;
-        self.show_urgent();
-        self.dirty |= topic::TIMER | topic::PILL | topic::TURN;
+        self.urgent_changed();
     }
     pub fn plan_tick(&mut self) {
+        let act = self.st.later_act;
         let Some(l) = &mut self.st.later else { return };
-        let (left, act) = (l.left(), l.act);
+        let left = l.left();
         if l.ends.elapsed() > MISSED {
             self.plan_stop();
             self.say(tr("The planned moment has passed"), session_name(act));
