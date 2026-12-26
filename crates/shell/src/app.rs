@@ -37,6 +37,13 @@ use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+mod charging;
+mod place;
+mod updates;
+mod wheel;
+use charging::Charging;
+use updates::{Updating, RETRY};
+
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
@@ -109,9 +116,6 @@ const GIVE_BACK: u32 = 3;
 pub const CODE: Duration = Duration::from_secs(45);
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
-const RETRY: u64 = 30 * 60_000;
-const AWAY: u32 = 3 * 60;
-const ASK: u64 = 30_000;
 
 /// What must be written to disk.
 #[derive(Default)]
@@ -186,8 +190,7 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
-    warner: Warner,
-    need: Need,
+    charging: Charging,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     pub away: HashSet<u32>,
@@ -256,8 +259,7 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
-    brought: Option<Version>,
-    asked: bool,
+    updating: Updating,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     quit: bool,
@@ -321,8 +323,7 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
-            warner: Warner::default(),
-            need: Need::Nothing,
+            charging: Charging::default(),
             agents_at: None,
             away: HashSet::new(),
             hover: None,
@@ -367,8 +368,7 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
-            brought: None,
-            asked: false,
+            updating: Updating::default(),
             pins_were: vec![],
             quit: false,
         };
@@ -544,10 +544,7 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
-        let need = charge_need(self.shown.panel.as_ref().map(|p| &p.what), bar && self.st.cfg.bar.order.contains(&Island::Charge), self.st.cfg.alerts.low_charge);
-        if std::mem::replace(&mut self.need, need) != need {
-            let _ = self.to.charge.send(charge::Cmd::Need(need));
-        }
+        self.ask_charge(bar);
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -721,19 +718,7 @@ impl App {
                     self.find_me(false);
                 }
             }
-            Tick::Place => {
-                if matches!(self.st.place, Some(Fix::Off | Fix::Locked)) && self.window() == Some(&What::Settings(Page::Feeds)) {
-                    let shut = os::place::closed();
-                    match shut {
-                        None => self.find_me(true),
-                        Some(_) => self.later(Tick::Place, 2000),
-                    }
-                    if shut.is_some() && self.st.place != shut {
-                        self.st.place = shut;
-                        self.dirty |= topic::VIEW;
-                    }
-                }
-            }
+            Tick::Place => self.look_for_place(),
             Tick::Calendars => {
                 let urls = self.st.cfg.feeds.calendars.clone();
                 if !urls.is_empty() {
@@ -769,27 +754,10 @@ impl App {
                     self.after(Tick::Update, LOOK);
                 }
             }
-            Tick::Install => {
-                if self.st.update.stage == Stage::Waiting && self.st.cfg.general.updates {
-                    if self.undisturbed() {
-                        self.update(false);
-                    } else {
-                        self.later(Tick::Install, ASK);
-                    }
-                }
-            }
-            Tick::Clean if self.st.update.busy() || self.brought.is_some() => {}
+            Tick::Install => self.install_when_undisturbed(),
+            Tick::Clean if self.st.update.busy() || self.updating.holds() => {}
             Tick::Clean => crate::update::clean(&crate::install::exe()),
-            Tick::Wheel => {
-                let taken = scroll::waiting();
-                if taken != self.st.wheel_taken {
-                    self.st.wheel_taken = taken;
-                    self.dirty |= topic::VIEW;
-                }
-                if taken {
-                    self.after(Tick::Wheel, 500);
-                }
-            }
+            Tick::Wheel => self.watch_wheel(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
@@ -1210,18 +1178,7 @@ impl App {
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
             },
-            Msg::Towns(q, v) => {
-                if st.draft(Field::Town).trim() == q {
-                    st.no_towns = match &v {
-                        None => tr("The search does not answer right now"),
-                        Some(v) if v.is_empty() => tr("No town of that name"),
-                        _ => "",
-                    };
-                    st.towns = v.unwrap_or_default();
-                    st.towns_for = q;
-                    self.dirty |= topic::VIEW;
-                }
-            }
+            Msg::Towns(q, v) => self.towns(q, v),
             Msg::Place(p) => self.placed(p),
             Msg::Events(v) => {
                 st.events = v;
@@ -1256,31 +1213,10 @@ impl App {
                 self.quit();
             }
             Msg::Updated(Err(e)) => {
-                self.brought = None;
+                self.updating.drop();
                 self.not_updated(e);
             }
-            Msg::Brought(v, Ok(())) => {
-                self.brought = Some(v);
-                self.st.update.stage = Stage::Waiting;
-                self.dirty |= topic::UPDATE;
-                if self.asked {
-                    self.update(true);
-                } else {
-                    self.later(Tick::Install, ASK);
-                }
-            }
-            Msg::Brought(_, Err(Trouble::Network(_))) if !self.asked => {
-                self.st.update.stage = Stage::Rest;
-                self.dirty |= topic::UPDATE;
-                self.later(Tick::Update, RETRY);
-            }
-            Msg::Brought(v, Err(t)) => {
-                if matches!(t, Trouble::Version(_)) {
-                    self.memory.skip = v.to_string();
-                }
-                let (Trouble::Network(e) | Trouble::Folder(e) | Trouble::Version(e)) = t;
-                self.not_updated(e);
-            }
+            Msg::Brought(v, done) => self.brought(v, done),
             Msg::Agents(now) => {
                 if now != st.agents {
                     self.agents(now);
@@ -1489,24 +1425,6 @@ impl App {
         }
         self.glide();
         self.reserve();
-    }
-    fn glide(&mut self) {
-        if self.st.cfg.scroll.on && !self.run.trial && !self.game {
-            scroll::start(&self.st.cfg.scroll);
-        } else {
-            scroll::stop();
-        }
-        self.trying = None;
-        self.try_wheel();
-        self.after(Tick::Wheel, 200);
-    }
-    pub fn try_wheel(&mut self) {
-        let here = matches!(self.window(), Some(What::Settings(Page::Scroll))) && matches!(self.hover, Some((_, Slot::Sheet, _)));
-        let feel = (here && self.st.cfg.scroll.on).then(|| self.st.cfg.scroll.feel_of(self.st.program.as_deref()).clone());
-        if feel != self.trying {
-            scroll::try_here(feel.as_ref());
-            self.trying = feel;
-        }
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
@@ -1897,42 +1815,6 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
-    fn find_me(&mut self, ask: bool) {
-        if !std::mem::replace(&mut self.finding, true) {
-            jobs::place(&self.link, ask);
-        }
-    }
-    fn placed(&mut self, p: Fix) {
-        self.finding = false;
-        if !self.st.cfg.weather.here {
-            return;
-        }
-        self.st.place = Some(p);
-        let found = match p {
-            Fix::Here { lat, lon, .. } => Some(Town::around(lat, lon)),
-            Fix::Unknown => self.st.cfg.weather.found.clone(),
-            Fix::Off | Fix::Locked | Fix::Refused => None,
-        };
-        if self.st.cfg.weather.found != found {
-            self.set(|c| c.weather.found = found);
-        }
-        match p {
-            Fix::Off | Fix::Locked => self.later(Tick::Place, 2000),
-            Fix::Unknown if self.st.cfg.weather.found.is_none() => self.later(Tick::Weather, 5 * 60_000),
-            _ => {}
-        }
-        self.dirty |= topic::VIEW;
-    }
-    fn ask_weather(&self) {
-        if let Some(t) = self.st.cfg.weather.spot() {
-            jobs::weather(&self.link, t);
-        }
-    }
-    fn forget_towns(&mut self) {
-        self.st.towns.clear();
-        self.st.no_towns = "";
-        self.dirty |= topic::VIEW;
-    }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
@@ -2274,18 +2156,6 @@ impl App {
             }
         }
     }
-    fn charged(&mut self, mut v: Vec<Charge>) {
-        v.sort_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
-        if v == self.st.charges {
-            return;
-        }
-        self.st.charges = v;
-        self.dirty |= topic::CHARGE;
-        let news = low_charge(&mut self.warner, &self.st.charges);
-        if let Some((title, body)) = news.filter(|_| self.st.cfg.alerts.low_charge && !self.quiet()) {
-            self.say(&title, &body);
-        }
-    }
     /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
     fn agents(&mut self, now: Option<Vec<Agent>>) {
         let was = std::mem::replace(&mut self.st.agents, now);
@@ -2354,42 +2224,6 @@ impl App {
             crate::update::look(&self.link);
         }
     }
-    pub fn update(&mut self, asked: bool) {
-        let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) else { return };
-        self.asked = asked;
-        self.dirty |= topic::UPDATE;
-        if self.brought != Some(r.version) {
-            self.st.update.stage = Stage::Fetching(0.0);
-            crate::update::fetch(&self.link, r);
-            return;
-        }
-        self.st.update.stage = Stage::Ready;
-        self.memory.silent = !asked;
-        let _ = store::save(&crate::update::memory_file(), &self.memory);
-        crate::update::install(&self.link, r, self.run.trial);
-    }
-    fn not_updated(&mut self, e: String) {
-        let v = self.st.update.newer().map(|r| r.version);
-        self.st.update.stage = Stage::Failed(e.clone());
-        self.dirty |= topic::UPDATE;
-        self.memory.silent = false;
-        if self.asked {
-            if self.panel() != Some(&What::Update) {
-                self.say(tr("That did not work"), &e);
-            }
-        } else if let Some(v) = v.filter(|v| !self.memory.skips(*v) && !self.quiet() && !self.game) {
-            if self.memory.tell(v) {
-                self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
-            }
-        }
-        let _ = store::save(&crate::update::memory_file(), &self.memory);
-    }
-    fn undisturbed(&self) -> bool {
-        let (st, shown) = (&self.st, &self.shown);
-        let open = shown.panel.is_some() || shown.window.is_some() || shown.menu.is_some() || shown.picker.is_some() || !matches!(self.grab, crate::input::Grab::None);
-        let telling = st.ring.is_some() || st.snoozed.is_some() || st.later.is_some() || st.toast.is_some() || st.code.is_some();
-        !open && !telling && !self.game && self.covered.is_empty() && util::idle_seconds() >= AWAY
-    }
     fn newest(&mut self, a: Answer) {
         let silence = matches!(a, Answer::Silence);
         let u = &mut self.st.update;
@@ -2411,12 +2245,7 @@ impl App {
         self.dirty |= topic::UPDATE;
         // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
-        if self.brought == Some(v) {
-            self.st.update.stage = Stage::Waiting;
-            self.later(Tick::Install, ASK);
-            return;
-        }
-        if silence {
+        if self.already_brought(v) || silence {
             return;
         }
         if self.memory.skips(v) {
@@ -2426,11 +2255,7 @@ impl App {
                 return;
             }
         } else if self.st.cfg.general.updates && !self.run.trial {
-            if self.waiting(Tick::Clean) {
-                self.later(Tick::Update, ASK);
-            } else {
-                self.update(false);
-            }
+            self.bring_silently();
             return;
         }
         let looking = asked || matches!(self.panel(), Some(What::Update));
@@ -2511,20 +2336,7 @@ impl App {
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }
-        let moved = was.weather.spot() != now.weather.spot();
-        if moved {
-            self.st.weather = None;
-        }
-        if (&was.weather.town, was.weather.here) != (&now.weather.town, now.weather.here) {
-            self.st.place = None;
-            if now.weather.here && !was.weather.here {
-                self.find_me(true);
-            }
-            self.forget_towns();
-            self.later(Tick::Weather, 0);
-        } else if moved {
-            self.ask_weather();
-        }
+        self.weather_changed(&was, &now);
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events.clear();
             self.later(Tick::Calendars, 0);
@@ -2619,25 +2431,6 @@ impl App {
     }
 }
 
-fn charge_need(panel: Option<&What>, island: bool, warn: bool) -> Need {
-    if matches!(panel, Some(What::Widget(Island::Charge) | What::Quick(Quick::Main | Quick::Bluetooth))) {
-        Need::Opened
-    } else if island {
-        Need::OnScreen
-    } else if warn {
-        Need::Warnings
-    } else {
-        Need::Nothing
-    }
-}
-
-fn low_charge(warner: &mut Warner, all: &[Charge]) -> Option<(String, String)> {
-    let mut low = warner.news(all);
-    low.sort_by_key(|(_, percent)| *percent);
-    let mut lines = low.iter().map(|(d, percent)| format!("{}: {}", d.name, tr("{} left").replace("{}", &smooth_core::i18n::percent(*percent))));
-    Some((lines.next()?, lines.collect::<Vec<_>>().join("\n")))
-}
-
 /// Whether Smooth should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -2683,27 +2476,6 @@ mod tests {
         // Disabling the setting exits game mode immediately even while native Start is open.
         assert!(!step_aside_game(false, true, true, true, false));
         assert!(!step_aside_game(false, true, true, false, true));
-    }
-    #[test]
-    fn charge_is_asked_for_only_as_much_as_needed() {
-        for panel in [What::Widget(Island::Charge), What::Quick(Quick::Main), What::Quick(Quick::Bluetooth)] {
-            assert_eq!(charge_need(Some(&panel), false, false), Need::Opened);
-            assert_eq!(charge_need(Some(&panel), true, true), Need::Opened);
-        }
-        assert_eq!(charge_need(None, true, false), Need::OnScreen);
-        for panel in [None, Some(&What::Home), Some(&What::Quick(Quick::Wifi))] {
-            assert_eq!(charge_need(panel, false, true), Need::Warnings);
-            assert_eq!(charge_need(panel, false, false), Need::Nothing);
-        }
-    }
-    #[test]
-    fn a_low_charge_is_told_once_and_the_lowest_first() {
-        let device = |name: &str, percent| Charge { id: name.into(), name: name.into(), percent: Some(percent), ..Default::default() };
-        let mut warner = Warner::default();
-        let all = [device("Gamepad", 20), device("Mouse", 60), device("Keyboard", 9)];
-        assert_eq!(low_charge(&mut warner, &all), Some(("Keyboard: 9% left".into(), "Gamepad: 20% left".into())));
-        assert_eq!(low_charge(&mut warner, &all), None);
-        assert_eq!(low_charge(&mut warner, &[device("Gamepad", 10)]), Some(("Gamepad: 10% left".into(), String::new())));
     }
     #[test]
     fn stale_levels_after_pause_are_ignored() {

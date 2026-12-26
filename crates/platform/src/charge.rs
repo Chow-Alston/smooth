@@ -17,8 +17,9 @@ const STANDARD_REST: Duration = Duration::from_secs(60);
 const POWER_DEVICE: u16 = 0x84;
 const ONLY_SLOT: u8 = 0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum Need {
+    #[default]
     Nothing,
     Warnings,
     OnScreen,
