@@ -6,7 +6,7 @@ const STEP: u8 = 10;
 const HALF_STEP: u8 = 5;
 
 fn level(percent: u8, charging: bool) -> Option<Reading> {
-    Some(Reading { percent: Some(percent.min(100)), charging, off: false })
+    Some(Reading { percent: Some(percent.min(100)), charging, ..Reading::default() })
 }
 fn tenths(n: u8) -> u8 {
     (n * STEP + HALF_STEP).min(100)
@@ -97,7 +97,7 @@ mod tests {
         b
     }
     fn is(r: Option<Reading>, percent: u8, charging: bool) -> bool {
-        r == Some(Reading { percent: Some(percent), charging, off: false })
+        r == Some(Reading { percent: Some(percent), charging, ..Reading::default() })
     }
     #[test]
     fn a_real_dualsense_on_bluetooth() {

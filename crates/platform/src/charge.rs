@@ -1,6 +1,7 @@
-use crate::hid::{interfaces, Access, Device, Gauge, Shape, Watch};
+use crate::hid::{interfaces, Access, Device, Gauge, Line, Shape, Watch};
 use crate::{bluetooth, Post};
-use smooth_core::charge::family::{ask, Family, Level, Port, Way};
+use smooth_core::charge::family::{ask, By, Family, Level, Port, Way};
+use smooth_core::charge::hidpp::{self, Slot};
 use smooth_core::charge::list::{address, after_rise, kind_of_usage, name, once, Address, Found, Source, IN_BACKGROUND, ON_SCREEN, REMEMBERED};
 use smooth_core::charge::{pads, table, Charge, Kind};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -14,6 +15,7 @@ const SETTLE: Duration = Duration::from_millis(1500);
 const BETWEEN_CHANGES: Duration = Duration::from_secs(10);
 const STANDARD_REST: Duration = Duration::from_secs(60);
 const POWER_DEVICE: u16 = 0x84;
+const ONLY_SLOT: u8 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
@@ -41,6 +43,14 @@ enum How {
     Standard(Vec<Gauge>),
     Unknown,
 }
+struct Held {
+    slot: u8,
+    name: String,
+    kind: Kind,
+    level: Level,
+    since: Instant,
+    asleep: bool,
+}
 struct Seen {
     path: String,
     at: Address,
@@ -48,18 +58,14 @@ struct Seen {
     how: How,
     name: String,
     asked: Option<Instant>,
-    level: Option<(Level, Instant)>,
+    held: Vec<Held>,
 }
 impl Seen {
     fn look(path: String) -> Option<Self> {
         let at = address(&path);
-        let ignored = |path, at| Some(Self { path, at, shape: Shape::default(), how: How::Unknown, name: String::new(), asked: None, level: None });
-        if table::left_alone(at.vendor, at.product) {
-            return ignored(path, at);
-        }
         let device = Device::open(&path, Access::Look)?;
         let (shape, gauges) = device.shape()?;
-        let port = Port { vendor: at.vendor, product: at.product, page: shape.page, usage: shape.usage, interface: at.interface };
+        let port = Port { vendor: at.vendor, product: at.product, page: shape.page, usage: shape.usage, interface: at.interface, output: shape.output, feature: shape.feature };
         let how = match table::family(&port) {
             Some(f) => How::Family(f),
             None if gauges.is_empty() || shape.page == POWER_DEVICE || table::known(at.vendor, at.product) => How::Unknown,
@@ -70,47 +76,88 @@ impl Seen {
             How::Standard(_) => name(&device.product(), ""),
             How::Unknown => String::new(),
         };
-        Some(Self { path, at, shape, how, name, asked: None, level: None })
+        Some(Self { path, at, shape, how, name, asked: None, held: vec![] })
     }
     fn is_pad(&self) -> bool {
         kind_of_usage(self.shape.page, self.shape.usage) == Kind::Gamepad
     }
-    fn rest(&self) -> Duration {
+    fn family(&self) -> Option<&'static Family> {
         match self.how {
-            How::Family(f) => f.rest,
-            _ => STANDARD_REST,
+            How::Family(f) => Some(f),
+            _ => None,
         }
     }
-    fn question(&self) -> Option<Level> {
+    fn speaks_hidpp(&self) -> bool {
+        self.family().is_some_and(|f| matches!(f.way, Way::Hidpp))
+    }
+    fn is_long(&self) -> bool {
+        self.shape.output >= hidpp::LONG_REPORT
+    }
+    fn is_beside(&self, o: &Seen) -> bool {
+        let stem = |s: &Seen| s.at.instance.rsplit_once('&').map(|(stem, _)| stem.to_owned());
+        self.path != o.path && (self.at.vendor, self.at.product, self.at.interface) == (o.at.vendor, o.at.product, o.at.interface) && stem(self) == stem(o)
+    }
+    fn open(&self) -> Option<(Device, Shape)> {
+        Some((Device::open(&self.path, Access::Talk)?, self.shape))
+    }
+
+    fn question(&self, partner: Option<&Seen>) -> Vec<(u8, Slot)> {
+        if self.speaks_hidpp() {
+            let (long, short) = if self.is_long() { (self.open(), partner.and_then(Self::open)) } else { (partner.and_then(Self::open), self.open()) };
+            let line = Line { short, long };
+            return hidpp::look(self.at.product, |call| line.call(call, ANSWER));
+        }
+        let told = self.level().map_or(Slot::Asleep, |level| Slot::Here { name: String::new(), kind: Kind::Other, level });
+        vec![(ONLY_SLOT, told)]
+    }
+    fn level(&self) -> Option<Level> {
         match &self.how {
             How::Unknown => None,
             How::Family(f) => match f.way {
+                Way::Hidpp => None,
                 Way::Ask(all) => {
-                    let device = Device::open(&self.path, Access::Talk)?;
+                    let only_features = all.iter().all(|q| matches!(q.by, By::Exchange(_)));
+                    let device = Device::open(&self.path, if only_features { Access::Look } else { Access::Talk })?;
                     ask(all, |q| device.ask(&self.shape, ANSWER, q))
                 }
                 Way::Listen(read) => {
                     let r = Device::open(&self.path, Access::Listen)?.listen(&self.shape, ANSWER, read)?;
-                    r.percent.map(|percent| Level { percent, charging: r.charging })
+                    r.percent.map(|percent| Level { percent: Some(percent), charging: r.charging })
                 }
             },
             How::Standard(gauges) => {
                 let listen = self.is_pad();
                 let device = Device::open(&self.path, if listen { Access::Listen } else { Access::Look })?;
                 let percent = gauges.iter().find_map(|g| device.gauge(&self.shape, g, ANSWER, listen))?;
-                Some(Level { percent, charging: false })
+                Some(Level { percent: Some(percent), charging: false })
             }
         }
     }
-    fn refresh(&mut self, now: Instant) {
-        if matches!(self.how, How::Unknown) || self.asked.is_some_and(|a| now.duration_since(a) < self.rest()) {
-            return;
-        }
+    fn is_due(&self, now: Instant) -> bool {
+        let rest = self.family().map_or(STANDARD_REST, |f| f.rest);
+        !matches!(self.how, How::Unknown) && self.asked.is_none_or(|a| now.duration_since(a) >= rest)
+    }
+    fn hold(&mut self, now: Instant, told: Vec<(u8, Slot)>) {
         self.asked = Some(now);
-        if let Some(level) = self.question() {
-            self.level = Some((level, now));
+        for (slot, told) in told {
+            let before = self.held.iter().position(|h| h.slot == slot);
+            match told {
+                Slot::Here { name, kind, level } => {
+                    let new = Held { slot, name, kind, level, since: now, asleep: false };
+                    match before {
+                        Some(i) => self.held[i] = new,
+                        None => self.held.push(new),
+                    }
+                }
+                Slot::Asleep => {
+                    if let Some(i) = before {
+                        self.held[i].asleep = true;
+                    }
+                }
+                Slot::Gone => self.held.retain(|h| h.slot != slot),
+            }
         }
-        self.level.take_if(|(_, since)| now.duration_since(*since) > REMEMBERED);
+        self.held.retain(|h| now.duration_since(h.since) <= REMEMBERED);
     }
 }
 
@@ -131,7 +178,7 @@ impl Controllers {
     }
     fn read(c: &RawGameController) -> windows::core::Result<Option<Found>> {
         let (vendor, product) = (c.HardwareVendorId()?, c.HardwareProductId()?);
-        if table::known(vendor, product) || table::left_alone(vendor, product) {
+        if table::known(vendor, product) {
             return Ok(None);
         }
         let report = c.TryGetBatteryReport()?;
@@ -142,8 +189,8 @@ impl Controllers {
         let (left, full) = (report.RemainingCapacityInMilliwattHours()?.Value()?, report.FullChargeCapacityInMilliwattHours()?.Value()?);
         let reading = pads::reported(vendor, product, left, full, status == BatteryStatus::Charging);
         let Some((percent, charging)) = reading.and_then(|r| Some((r.percent?, r.charging))) else { return Ok(None) };
-        let charge = Charge { id: format!("{vendor:04x}:{product:04x}:{}", c.NonRoamableId()?), name: name(&c.DisplayName()?.to_string(), ""), kind: Kind::Gamepad, percent, charging };
-        Ok(Some(Found { charge, vendor, product, source: Source::Controller, bluetooth: false }))
+        let charge = Charge { id: format!("{vendor:04x}:{product:04x}:{}", c.NonRoamableId()?), name: name(&c.DisplayName()?.to_string(), ""), kind: Kind::Gamepad, percent: Some(percent), charging };
+        Ok(Some(Found { charge, vendor, product, source: Source::Controller, bluetooth: false, asleep: false, family: None }))
     }
 }
 impl Drop for Controllers {
@@ -170,28 +217,48 @@ impl Devices {
         }
     }
     fn kind(&self, s: &Seen) -> Kind {
-        if let How::Family(f) = s.how {
+        if let Some(f) = s.family().filter(|f| f.kind != Kind::Other) {
             return f.kind;
         }
         let known = |o: &&Seen| (o.at.vendor, o.at.product) == (s.at.vendor, s.at.product) && kind_of_usage(o.shape.page, o.shape.usage) != Kind::Other;
         self.seen.iter().filter(known).min_by_key(|o| o.at.interface).map_or(Kind::Other, |o| kind_of_usage(o.shape.page, o.shape.usage))
     }
-    fn found(&self, s: &Seen) -> Option<Found> {
-        let (Level { percent, charging }, _) = s.level?;
-        let Address { vendor, product, ref instance, bluetooth, .. } = s.at;
-        let charge = Charge { id: format!("{vendor:04x}:{product:04x}:{instance}"), name: s.name.clone(), kind: self.kind(s), percent, charging };
-        let source = if matches!(s.how, How::Family(_)) { Source::Family } else { Source::Standard };
-        Some(Found { charge, vendor, product, source, bluetooth })
+    fn refresh(&mut self, now: Instant) {
+        for i in 0..self.seen.len() {
+            let s = &self.seen[i];
+            if !s.is_due(now) {
+                continue;
+            }
+            let partner = self.seen.iter().find(|o| s.speaks_hidpp() && o.speaks_hidpp() && o.is_beside(s) && o.is_long() != s.is_long());
+            if s.is_long() && partner.is_some() {
+                continue;
+            }
+            let told = s.question(partner);
+            self.seen[i].hold(now, told);
+        }
+    }
+    fn found<'a>(&'a self, s: &'a Seen) -> impl Iterator<Item = Found> + 'a {
+        s.held.iter().map(move |h| {
+            let Address { vendor, product, ref instance, bluetooth, .. } = s.at;
+            let slot = if h.slot == ONLY_SLOT { String::new() } else { format!(":{}", h.slot) };
+            let charge = Charge {
+                id: format!("{vendor:04x}:{product:04x}:{instance}{slot}"),
+                name: if h.name.is_empty() { s.name.clone() } else { h.name.clone() },
+                kind: if h.kind == Kind::Other { self.kind(s) } else { h.kind },
+                percent: h.level.percent,
+                charging: h.level.charging,
+            };
+            let source = if s.family().is_some() { Source::Family } else { Source::Standard };
+            Found { charge, vendor, product, source, bluetooth, asleep: h.asleep, family: s.family() }
+        })
     }
     fn round(&mut self, now: Instant, own: &Sender<Cmd>) -> Vec<Charge> {
         self.scan();
-        for s in &mut self.seen {
-            s.refresh(now);
-        }
-        let mut all: Vec<Found> = self.seen.iter().filter_map(|s| self.found(s)).collect();
+        self.refresh(now);
+        let mut all: Vec<Found> = self.seen.iter().flat_map(|s| self.found(s)).collect();
         all.extend(bluetooth::paired().into_iter().filter(|d| d.connected).filter_map(|d| {
-            let charge = Charge { id: d.id, name: name(&d.name, &d.name), kind: d.kind, percent: d.battery?, charging: false };
-            Some(Found { charge, vendor: d.vendor, product: d.product, source: Source::Windows, bluetooth: true })
+            let charge = Charge { id: d.id, name: name(&d.name, &d.name), kind: d.kind, percent: Some(d.battery?), charging: false };
+            Some(Found { charge, vendor: d.vendor, product: d.product, source: Source::Windows, bluetooth: true, asleep: false, family: None })
         }));
         if self.seen.iter().any(|s| s.is_pad() && !table::known(s.at.vendor, s.at.product)) {
             all.extend(self.controllers.list(own).unwrap_or_default());

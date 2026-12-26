@@ -1,3 +1,4 @@
+use super::family::Family;
 use super::{Charge, Kind};
 use std::time::Duration;
 
@@ -20,25 +21,29 @@ pub enum Source {
     Controller,
     Windows,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Found {
     pub charge: Charge,
     pub vendor: u16,
     pub product: u16,
     pub source: Source,
     pub bluetooth: bool,
+    pub asleep: bool,
+    pub family: Option<&'static Family>,
 }
 impl Found {
     fn is_also(&self, o: &Found) -> bool {
         let elsewhere = self.source != o.source || self.bluetooth != o.bluetooth;
+        let other = self.product != o.product;
         let ids = self.vendor != 0 && (self.vendor, self.product) == (o.vendor, o.product);
         let names = !self.charge.name.is_empty() && self.charge.name.eq_ignore_ascii_case(&o.charge.name);
-        elsewhere && (ids || names)
+        let cable = matches!((self.family, o.family), (Some(a), Some(b)) if a.name == b.name && a.cable != b.cable);
+        elsewhere && ids || (elsewhere || other) && names || cable
     }
 }
 
 pub fn once(mut all: Vec<Found>) -> Vec<Charge> {
-    all.sort_by_key(|f| (f.source, f.bluetooth));
+    all.sort_by_key(|f| (f.charge.percent.is_none(), f.asleep, f.source, f.bluetooth, !f.family.is_some_and(|f| f.cable)));
     let mut kept: Vec<Found> = vec![];
     for f in all {
         if !kept.iter().any(|k| k.is_also(&f)) {
@@ -135,7 +140,7 @@ pub fn scaled(value: u32, min: i32, max: i32) -> Option<u8> {
 mod tests {
     use super::*;
     fn found(name: &str, ids: (u16, u16), source: Source, bluetooth: bool, id: &str) -> Found {
-        Found { charge: Charge { id: id.into(), name: name.into(), ..Charge::default() }, vendor: ids.0, product: ids.1, source, bluetooth }
+        Found { charge: Charge { id: id.into(), name: name.into(), ..Charge::default() }, vendor: ids.0, product: ids.1, source, bluetooth, asleep: false, family: None }
     }
     fn ids(all: Vec<Found>) -> Vec<String> {
         once(all).into_iter().map(|c| c.id).collect()
@@ -147,6 +152,14 @@ mod tests {
         assert_eq!(ids(vec![found("WH", (0, 0), Source::Windows, true, "w"), found("wh", (1, 2), Source::Family, false, "f")]), ["f"]);
         assert_eq!(ids(vec![found("Pad", pad, Source::Family, true, "a"), found("Pad", pad, Source::Family, true, "b")]), ["a", "b"]);
         assert_eq!(ids(vec![found("", (0, 0), Source::Windows, true, "a"), found("", (0, 0), Source::Controller, false, "b")]).len(), 2);
+    }
+    #[test]
+    fn a_mouse_on_its_cable_is_shown_once() {
+        let family = |vendor, product| super::super::table::FAMILIES.iter().find(|f| f.knows(vendor, product));
+        let air = Found { family: family(0x373b, 0x1085), asleep: true, ..found("a", (0x373b, 0x1085), Source::Family, false, "air") };
+        let cable = Found { family: family(0x3554, 0xf58f), ..found("b", (0x3554, 0xf58f), Source::Family, false, "cable") };
+        assert_eq!(ids(vec![air.clone(), cable]), ["cable"]);
+        assert_eq!(ids(vec![air.clone(), Found { charge: Charge { id: "second".into(), ..air.charge.clone() }, ..air }]).len(), 2);
     }
     #[test]
     fn names_lose_their_receiver() {

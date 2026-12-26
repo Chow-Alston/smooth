@@ -16,7 +16,8 @@ fn main() {
         Ok((time, list)) => {
             println!("{} devices after {time:?}", list.len());
             for c in list {
-                println!("{:?} {} {}% charging={} [{}]", c.kind, c.name, c.percent, c.charging, c.id);
+                let level = c.percent.map_or("no level".into(), |p| format!("{p}%"));
+                println!("{:?} {} {level} charging={} [{}]", c.kind, c.name, c.charging, c.id);
             }
         }
         Err(_) => println!("no device tells its charge"),

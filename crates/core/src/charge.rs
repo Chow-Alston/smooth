@@ -1,4 +1,5 @@
 pub mod family;
+pub mod hidpp;
 pub mod list;
 pub mod pads;
 pub mod table;
@@ -18,7 +19,7 @@ pub struct Charge {
     pub id: String,
     pub name: String,
     pub kind: Kind,
-    pub percent: u8,
+    pub percent: Option<u8>,
     pub charging: bool,
 }
 pub const LOW: [u8; 2] = [20, 10];
@@ -28,11 +29,11 @@ pub struct Warner(std::collections::HashMap<String, u8>);
 impl Warner {
     pub fn news<'a>(&mut self, all: &'a [Charge]) -> Vec<&'a Charge> {
         let mut out = vec![];
-        for c in all {
+        for (c, percent) in all.iter().filter_map(|c| Some((c, c.percent?))) {
             let said = self.0.get(&c.id).copied().unwrap_or(u8::MAX);
-            if c.charging || c.percent > LOW[0] + 5 {
+            if c.charging || percent > LOW[0] + 5 {
                 self.0.remove(&c.id);
-            } else if let Some(at) = LOW.iter().rev().find(|at| c.percent <= **at).filter(|at| **at < said) {
+            } else if let Some(at) = LOW.iter().rev().find(|at| percent <= **at).filter(|at| **at < said) {
                 self.0.insert(c.id.clone(), *at);
                 out.push(c);
             }
@@ -45,7 +46,7 @@ impl Warner {
 mod tests {
     use super::*;
     fn at(percent: u8, charging: bool) -> [Charge; 1] {
-        [Charge { id: "a".into(), percent, charging, ..Charge::default() }]
+        [Charge { id: "a".into(), percent: Some(percent), charging, ..Charge::default() }]
     }
     #[test]
     fn low_is_told_once_for_each_line() {
@@ -55,5 +56,6 @@ mod tests {
         assert_eq!(w.news(&at(9, true)).len(), 0);
         assert_eq!(w.news(&at(9, false)).len(), 1);
         assert_eq!(w.news(&at(4, false)).len(), 0);
+        assert_eq!(w.news(&[Charge::default()]).len(), 0);
     }
 }

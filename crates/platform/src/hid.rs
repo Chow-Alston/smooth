@@ -1,4 +1,5 @@
 use smooth_core::charge::family::{By, Question, Reading};
+use smooth_core::charge::hidpp::{Answer, Call};
 use smooth_core::charge::list::scaled;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -14,6 +15,9 @@ const IOCTL_HID_GET_FEATURE: u32 = 0xb0192;
 const IOCTL_HID_GET_INPUT_REPORT: u32 = 0xb01a2;
 const LONGEST_NAME: usize = 127;
 const LIST_TRIES: usize = 4;
+const EXCHANGE_WAITS: u32 = 4;
+const TURN: Duration = Duration::from_millis(10);
+const PAUSE: Duration = Duration::from_millis(1);
 
 pub fn interfaces() -> Vec<String> {
     for _ in 0..LIST_TRIES {
@@ -161,6 +165,7 @@ impl Device {
     pub fn ask(&self, shape: &Shape, time: Duration, q: &Question) -> Option<Reading> {
         let until = Instant::now() + time;
         match q.by {
+            By::Exchange(wait) => return self.exchange(shape, wait, q),
             By::Output => {
                 let b = q.packet(shape.output)?;
                 self.finish(until, |job| unsafe { WriteFile(*self.file, Some(&b), None, Some(job)) })?;
@@ -170,6 +175,22 @@ impl Device {
             }
         }
         self.hear(shape.input, until, |b| q.read(b))
+    }
+
+    fn exchange(&self, shape: &Shape, wait: Duration, q: &Question) -> Option<Reading> {
+        let until = Instant::now() + wait * EXCHANGE_WAITS;
+        self.control(IOCTL_HID_SET_FEATURE, &mut q.packet(shape.feature)?, true, until)?;
+        while Instant::now() < until {
+            std::thread::sleep(wait);
+            let mut b = vec![0; shape.feature];
+            *b.first_mut()? = *q.ask.first()?;
+            let n = self.control(IOCTL_HID_GET_FEATURE, &mut b, false, until + wait)?;
+            let told = b.get(..n).and_then(|b| q.read(b));
+            if told.is_some() {
+                return told;
+            }
+        }
+        None
     }
 
     pub fn product(&self) -> String {
@@ -234,4 +255,32 @@ fn gauges(layout: &Layout, kind: HIDP_REPORT_TYPE, mut count: u16) -> Vec<Gauge>
             Some(Gauge { page, usage, report: c.ReportID, feature: kind == HidP_Feature, min: c.LogicalMin, max: c.LogicalMax })
         })
         .collect()
+}
+
+pub struct Line {
+    pub short: Option<(Device, Shape)>,
+    pub long: Option<(Device, Shape)>,
+}
+impl Line {
+    pub fn call(&self, call: &Call, time: Duration) -> Option<Answer> {
+        let until = Instant::now() + time;
+        let by_long = !call.needs_short() && self.long.is_some();
+        let (device, shape) = if by_long { self.long.as_ref()? } else { self.short.as_ref()? };
+        let mut b = call.packet(by_long);
+        if b.len() > shape.output {
+            return None;
+        }
+        b.resize(shape.output, 0);
+        device.finish(until, |job| unsafe { WriteFile(*device.file, Some(&b), None, Some(job)) })?;
+        while Instant::now() < until {
+            for (device, shape) in self.long.iter().chain(&self.short) {
+                let told = device.hear(shape.input, Instant::now() + TURN, |b| call.read(b));
+                if told.is_some() {
+                    return told;
+                }
+            }
+            std::thread::sleep(PAUSE);
+        }
+        None
+    }
 }
