@@ -1,3 +1,8 @@
+pub mod family;
+pub mod list;
+pub mod pads;
+pub mod table;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum Kind {
     Headphones,
