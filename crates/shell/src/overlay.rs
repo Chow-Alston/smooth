@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::desktop::{area, frames, pictures};
 use smooth_compose::parts::{Frame, Lens};
-use smooth_compose::play::{Away, Carrier, Held, Touch};
+use smooth_compose::play::{Away, Carrier, Held};
 use smooth_compose::{Amount, Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
 use smooth_core::color::Haze;
 use smooth_core::config::{Edge, Island};
@@ -166,7 +166,6 @@ pub struct Overlay {
     windows: ContainerVisual,
     bars: ContainerVisual,
     panels: ContainerVisual,
-    touch: Touch,
     style: GlassStyle,
     wall: Option<Wall>,
     desktop: Option<Desktop>,
@@ -223,9 +222,6 @@ impl Overlay {
         let root = c.CreateContainerVisual()?;
         target.SetRoot(&root)?;
         let (windows, bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?, c.CreateContainerVisual()?);
-        let glow = st.pal.accent;
-        let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
-        root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&windows)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
@@ -240,7 +236,6 @@ impl Overlay {
             windows,
             bars,
             panels,
-            touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
             wall: None,
             desktop: None,
@@ -837,18 +832,6 @@ impl Overlay {
         if std::mem::replace(&mut self.kept_off, on) != on {
             self.mask(st);
         }
-    }
-    /// The pointer touches the edge where the bar is hidden: answer at once.
-    pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {
-        let time = motion.bloom();
-        if time.is_zero() || self.side == Side::Here {
-            return;
-        }
-        if self.side == Side::Gone {
-            self.wake();
-            self.hide_at = Some(Instant::now() + time);
-        }
-        let _ = self.touch.at(x * self.scale, if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 } else { 0.0 }, time);
     }
     /// An island rises to meet the pointer.
     pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {

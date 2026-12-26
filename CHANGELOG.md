@@ -8,6 +8,7 @@ those who use Smooth: what they will notice, in plain words.
 ### Better
 
 - The *Tint* slider goes down to nothing. In its lowest third the white in light mode and the grey in dark mode fade out completely, so the glass shows what is behind it in its true colours. Text and icons take care of themselves there: they turn white over dark windows and dark over bright ones, also when one panel lies over both. From a third upwards everything looks as before.
+- No more flash of colour at the edge of the screen when the pointer touches it while the bar is hidden. The bar simply comes out.
 
 ## 0.5.10
 
