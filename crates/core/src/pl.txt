@@ -51,6 +51,7 @@ Focus: alerts are quiet = Skupienie: powiadomienia wyciszone
 Set a timer = Ustaw minutnik
 Timer: 1h 30… = Minutnik: 1h 30…
 Delete = Usuń
+Rename = Zmień nazwę
 Clear everything = Wyczyść wszystko
 Later = Później
 Earlier = Wcześniej

@@ -111,6 +111,14 @@ impl Todo {
     pub fn new(text: String, done: bool, day: Date) -> Todo {
         Todo { id: next(), text, done, day }
     }
+    pub fn rename(&mut self, text: &str) -> bool {
+        let text = text.trim();
+        let new = !text.is_empty() && text != self.text;
+        if new {
+            self.text = text.into();
+        }
+        new
+    }
 }
 fn next() -> u64 {
     static LAST: AtomicU64 = AtomicU64::new(0);
@@ -171,6 +179,14 @@ mod tests {
         assert_ne!(again[0].id, again[1].id);
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(p.with_extension("bad"));
+    }
+    #[test]
+    fn a_todo_gets_another_name() {
+        let mut t = Todo::new("Call the bank".into(), true, Date::new(2026, 1, 2));
+        let id = t.id;
+        assert!(!t.rename("  ") && !t.rename(" Call the bank ") && t.text == "Call the bank");
+        assert!(t.rename(" Zadzwoń jutro 15:30 "));
+        assert_eq!((t.text.as_str(), t.id, t.done), ("Zadzwoń jutro 15:30", id, true));
     }
     #[test]
     fn reads_what_editors_write() {

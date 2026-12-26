@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- To-dos can be renamed: press the pencil in the row, or point at it and press F2. Enter or a click elsewhere saves the new text, Esc keeps the old one.
+
 ## 0.5.11
 
 ### Better

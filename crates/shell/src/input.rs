@@ -376,12 +376,15 @@ impl App {
             return;
         };
         let place = place.unwrap();
+        if matches!(self.st.field, Some(Field::Rename(_))) && !matches!(spot.act, Act::Field(_)) {
+            self.set_field(None);
+        }
         // A tray right-click hands focus over on release, after the click is confirmed.
         if button != Button::Right || !matches!(spot.alt, Act::TrayMenu(_)) {
             self.resume_tray_input(h);
         }
         // Using a panel that opened by itself makes it stay, and gives it the keyboard.
-        if self.soft && button == Button::Left && matches!(spot.act, Act::Field(_)) {
+        if self.soft && button == Button::Left && matches!(spot.act, Act::Field(_) | Act::TodoRename(_)) {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -797,6 +800,10 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
+                    Some(f @ Field::Rename(_)) => {
+                        self.st.drafts.remove(&f);
+                        self.renamed();
+                    }
                     _ => self.shut(true),
                 }
                 return;
@@ -819,6 +826,13 @@ impl App {
                 return;
             }
             _ if !menu && self.storage_key(k) => return,
+            VK_F2 if !menu => {
+                if let Some(i) = self.pointed_todo() {
+                    self.rename(i);
+                }
+                return;
+            }
+            VK_RETURN if matches!(self.st.field, Some(Field::Rename(_))) => return self.renamed(),
             VK_RETURN if self.focus.is_none() => {
                 if searching {
                     let hit = self.st.results.get(self.st.selected).cloned();
@@ -854,6 +868,18 @@ impl App {
             VK_DOWN => self.go(0.0, 1.0),
             _ => {}
         }
+    }
+    fn renamed(&mut self) {
+        self.set_field(None);
+        let from = self.renamed_from.take();
+        self.show_focus(from);
+    }
+    fn pointed_todo(&self) -> Option<usize> {
+        let at = |(w, slot, p): (isize, Slot, Place)| match self.screens[self.index(w)?].spot(slot, p)?.0.act {
+            Act::TodoDone(i) | Act::TodoRename(i) | Act::TodoDelete(i) => Some(i),
+            _ => None,
+        };
+        self.focus.and_then(at).or_else(|| at(self.hover.and_then(|(w, s, p)| Some((w, s, p?)))?))
     }
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {

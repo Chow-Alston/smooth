@@ -191,6 +191,7 @@ pub struct App {
     pub focus: Option<(isize, Slot, Place)>,
     /// What the place with the focus is called.
     pub focus_name: String,
+    pub renamed_from: Option<(isize, Slot, Place)>,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
     pub within: bool,
@@ -304,6 +305,7 @@ impl App {
             focus_tray: false,
             focus: None,
             focus_name: String::new(),
+            renamed_from: None,
             soft: false,
             within: false,
             finding: false,

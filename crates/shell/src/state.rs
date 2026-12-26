@@ -108,6 +108,7 @@ pub enum Tab {
 pub enum Field {
     Search,
     Todo,
+    Rename(u64),
     Agenda,
     Timer,
     Alarm,
@@ -190,6 +191,7 @@ pub enum Act {
     Edit(String),
     TodoDone(usize),
     TodoDelete(usize),
+    TodoRename(usize),
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),

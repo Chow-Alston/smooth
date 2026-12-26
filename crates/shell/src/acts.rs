@@ -195,6 +195,7 @@ impl App {
                 }
                 self.todos_changed();
             }
+            Act::TodoRename(i) => self.rename(i),
             Act::AlarmAdd(text) => {
                 if self.add_alarm(&text) {
                     self.open(What::Widget(Island::Alarms), Some(at.monitor), None);
@@ -592,6 +593,19 @@ impl App {
             self.save();
         }
     }
+    pub fn rename(&mut self, i: usize) {
+        let Some(t) = self.st.todos.get(i) else { return };
+        let (f, mut draft) = (Field::Rename(t.id), TextBox::new(&t.text));
+        if self.st.field == Some(f) {
+            return;
+        }
+        draft.select_all();
+        self.set_field(None);
+        self.st.drafts.insert(f, draft);
+        self.set_field(Some(f));
+        self.renamed_from = self.focus;
+        self.show_focus(None);
+    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
@@ -704,7 +718,7 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.scroll.list(&text));
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Rename(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -714,6 +728,12 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Rename(id) => {
+                self.st.drafts.remove(&f);
+                if self.st.todos.iter_mut().find(|x| x.id == id).is_some_and(|x| x.rename(&t)) {
+                    self.todos_changed();
+                }
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

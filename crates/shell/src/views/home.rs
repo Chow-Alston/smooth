@@ -19,6 +19,8 @@ const WEEKS: usize = 6;
 const EVENTS: usize = 4;
 const EVENT: f32 = 40.0;
 const PAGE: i32 = 12;
+const TICK: f32 = 32.0;
+const RENAME_PAD: f32 = 8.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -360,7 +362,9 @@ pub fn body(ui: &mut Ui) {
             for (i, t) in st.todos.iter().enumerate() {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                let s = ui.spot(hit, &t.text, 10.0, Act::TodoDone(i));
+                let field = Field::Rename(t.id);
+                let renaming = st.field == Some(field);
+                let s = ui.spot(if renaming { rect(hit.x, hit.y, TICK, hit.h) } else { hit }, &t.text, 10.0, Act::TodoDone(i));
                 s.role = Role::Toggle(t.done);
                 r.cut_left(8.0);
                 let b = r.cut_left(20.0).center(18.0, 18.0);
@@ -371,8 +375,20 @@ pub fn body(ui: &mut Ui) {
                     ui.p.stroke(b, 6.0, 1.6, c.faint);
                 }
                 r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
-                ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
+                let delete = r.cut_right(30.0).center(26.0, 26.0);
+                if renaming {
+                    let a = rect(r.x - RENAME_PAD, hit.y + 2.0, r.w + RENAME_PAD - 4.0, hit.h - 4.0);
+                    ui.p.fill(a, 9.0, c.raised);
+                    let s = ui.spot(a, tr("Rename"), 9.0, Act::Field(field));
+                    s.role = Role::Field;
+                    s.glow = None;
+                    ui.edit(a.inset(RENAME_PAD, 0.0), field, "", 13.0);
+                } else {
+                    let s = ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::EDIT, tr("Rename"), Act::TodoRename(i));
+                    s.tip = Some(format!("{} (F2)", tr("Rename")));
+                    ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
+                }
+                ui.icon_button(delete, g::CLOSE, tr("Delete"), Act::TodoDelete(i));
             }
         }
         Tab::Notes => {
