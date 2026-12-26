@@ -162,10 +162,13 @@ fn system_blue(accent: Color, dark: bool) -> Option<Color> {
     own.then_some(if dark { SYSTEM_BLUE.0 } else { SYSTEM_BLUE.1 })
 }
 
-const BEHIND: (f32, f32) = (0.50, 0.68);
+const BEHIND: (f32, f32) = (0.50, 0.50);
+const BRIGHTEST: f32 = 0.92;
+const WRITTEN: (f32, f32) = (0.55, 0.35);
 const LIT: f32 = 0.23;
-const CLEAR: f32 = 0.55;
-const VIVID: (f32, f32) = (1.7, 2.6);
+const CLEAR: (f32, f32) = (0.55, 0.40);
+const CLEAR_CARD: f32 = 0.32;
+const VIVID: (f32, f32) = (1.7, 2.0);
 
 pub fn boost(dark: bool) -> f32 {
     if dark {
@@ -179,7 +182,7 @@ pub fn tone(dark: bool) -> (f32, f32, f32) {
     if dark {
         (BEHIND.0, 0.8, 0.0)
     } else {
-        (1.0 - BEHIND.1, 1.0, BEHIND.1)
+        (BRIGHTEST - BEHIND.1, 1.0, BEHIND.1)
     }
 }
 
@@ -201,6 +204,8 @@ pub fn settle(bgra: &mut [u8], dark: bool) {
         } else {
             let k = ((BEHIND.1 - grey(c)) / (1.0 - grey(c)).max(0.001)).max(0.0);
             c = rich(c.map(|v| v + (1.0 - v) * k), dark);
+            let k = (BRIGHTEST / grey(c)).min(1.0);
+            c = c.map(|v| v * k);
         }
         let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
         p[..3].copy_from_slice(&[b, g, r]);
@@ -240,11 +245,19 @@ pub struct Palette {
 }
 
 impl Palette {
+    pub fn written(&self) -> Color {
+        if self.dark {
+            self.accent.mix(Color::WHITE, WRITTEN.0)
+        } else {
+            self.accent.mix(Color::BLACK, WRITTEN.1)
+        }
+    }
+
     pub fn liquid(dark: bool, accent: Color, strength: f32) -> Self {
         let p = Self::new(dark, accent, strength);
         let accent = system_blue(accent, dark).unwrap_or(accent);
         let on_accent = if accent.contrast(Color::WHITE) >= 3.0 { Color::WHITE } else { INK };
-        let strength = strength.clamp(0.3, 0.95) * CLEAR;
+        let strength = strength.clamp(0.3, 0.95) * if dark { CLEAR.0 } else { CLEAR.1 };
         let deep = strength + 0.06;
         if dark {
             Self {
@@ -264,8 +277,9 @@ impl Palette {
         } else {
             Self {
                 text: INK,
-                dim: Color::BLACK.alpha(0.70),
-                faint: Color::BLACK.alpha(0.56),
+                dim: Color::BLACK.alpha(0.78),
+                faint: Color::BLACK.alpha(0.64),
+                card: Color::WHITE.alpha(CLEAR_CARD),
                 accent,
                 on_accent,
                 tint: (Color::WHITE.alpha(strength), PAPER.alpha(deep)),
@@ -407,6 +421,26 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+    #[test]
+    fn light_glass_is_as_clear_as_dark_glass() {
+        let through = |dark: bool, v: f32| {
+            let (amplitude, exponent, offset) = tone(dark);
+            let t = Palette::liquid(dark, rgb(0x0091ff), 0.3).tint.0;
+            let v = amplitude * v.powf(exponent) + offset;
+            v + (t.r - v) * t.a
+        };
+        let step = |dark: bool| through(dark, 1.0) - through(dark, 0.0);
+        assert!(step(false) > step(true) * 0.85, "{} {}", step(false), step(true));
+        let p = Palette::liquid(false, rgb(0x0091ff), 0.3);
+        let pane = through(false, 1.0);
+        assert!(pane < 0.94 && p.card.a * (1.0 - pane) > 0.02);
+        for (dark, behind) in [(false, 0.12), (true, 1.0)] {
+            let p = Palette::liquid(dark, rgb(0x0091ff), 0.3);
+            let v = through(dark, behind);
+            let seen = Color { r: v, g: v, b: v, a: 1.0 }.mix(Color::WHITE, p.card.a);
+            assert!(p.written().contrast(seen) > p.accent.contrast(seen) * 1.3 && p.written().contrast(seen) > 2.4, "{dark} {}", p.written().contrast(seen));
         }
     }
     #[test]

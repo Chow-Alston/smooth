@@ -333,9 +333,9 @@ pub fn towns(link: &Link, name: &str) {
         link.send(Msg::Towns(name, answered.then(|| feeds::best(all))));
     });
 }
-pub fn place(link: &Link) {
+pub fn place(link: &Link, ask: bool) {
     let link = link.clone();
-    thread("place", move || link.send(Msg::Place(os::place::find())));
+    thread("place", move || link.send(Msg::Place(os::place::find(ask))));
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
 pub fn calendars(link: &Link, urls: Vec<String>) {

@@ -2,7 +2,7 @@
 use crate::alarms::session_name;
 use crate::state::*;
 use crate::ui::*;
-use smooth_compose::painter::Shared;
+use smooth_compose::painter::{Painter, Shared};
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{vivid, washed, Color, Palette};
@@ -202,16 +202,33 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
     });
 }
 
-pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
+fn sky_glyph(s: Sky, day: bool) -> &'static str {
     match s {
         Sky::Clear if day => "☀️",
         Sky::Clear => "🌙",
         Sky::Partly if day => "⛅",
-        Sky::Partly | Sky::Cloudy => "☁️",
-        Sky::Fog => "🌫️",
+        Sky::Partly | Sky::Cloudy | Sky::Fog => "☁️",
         Sky::Rain => "🌧️",
         Sky::Snow => "🌨️",
         Sky::Storm => "⛈️",
+    }
+}
+const CLOUD: f32 = 0.86;
+const LIFT: f32 = 0.2;
+const MIST: [(f32, f32, f32); 2] = [(0.16, 0.76, 0.34), (0.3, 0.9, 0.54)];
+const MIST_THICK: f32 = 0.1;
+
+pub fn sky(p: &Painter, c: &Palette, s: Sky, day: bool, r: Rect, size: f32, align: Align) {
+    let glyph = sky_glyph(s, day);
+    if s != Sky::Fog {
+        return p.text(glyph, r, Ui::style(size, 400, c.text, align));
+    }
+    let w = p.measure(glyph, size, 400);
+    let x = if matches!(align, Align::Center) { r.cx() - w / 2.0 } else { r.x };
+    p.text(glyph, rect(x, r.y - size * LIFT, w, r.h), Ui::style(size * CLOUD, 400, c.text, Align::Center));
+    let thick = (size * MIST_THICK).max(1.4);
+    for (from, to, down) in MIST {
+        p.fill(rect(x + w * from, r.cy() + size * down - thick / 2.0, w * (to - from), thick), thick / 2.0, c.dim);
     }
 }
 pub fn degrees(st: &State, t: f32) -> String {
@@ -272,7 +289,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             };
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                    let wide = f.sh.measure(sky_glyph(w.sky, w.day), 14.0, 400, None).0.ceil() + 1.0;
+                    f.add(wide, |ui, r| sky(ui.p, &c, w.sky, w.day, r, 14.0, Align::Left));
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
@@ -345,7 +363,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Network => {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
-                f.text(&glyph.to_string(), 13.0, 600, c.accent);
+                f.text(&glyph.to_string(), 13.0, 600, c.written());
                 f.gap(4.0);
                 f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
                 f.gap(if glyph == '↓' { 8.0 } else { 0.0 });

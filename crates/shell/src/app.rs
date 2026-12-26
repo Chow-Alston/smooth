@@ -648,12 +648,20 @@ impl App {
                 }
                 self.ask_weather();
                 if self.st.cfg.weather.here && self.st.place != Some(Fix::Refused) {
-                    self.find_me();
+                    self.find_me(false);
                 }
             }
             Tick::Place => {
                 if matches!(self.st.place, Some(Fix::Off | Fix::Locked)) && self.window() == Some(&What::Settings(Page::Feeds)) {
-                    self.find_me();
+                    let shut = os::place::closed();
+                    match shut {
+                        None => self.find_me(true),
+                        Some(_) => self.later(Tick::Place, 2000),
+                    }
+                    if shut.is_some() && self.st.place != shut {
+                        self.st.place = shut;
+                        self.dirty |= topic::VIEW;
+                    }
                 }
             }
             Tick::Calendars => {
@@ -1685,9 +1693,9 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
-    fn find_me(&mut self) {
+    fn find_me(&mut self, ask: bool) {
         if !std::mem::replace(&mut self.finding, true) {
-            jobs::place(&self.link);
+            jobs::place(&self.link, ask);
         }
     }
     fn placed(&mut self, p: Fix) {
@@ -2261,6 +2269,9 @@ impl App {
         }
         if (&was.weather.town, was.weather.here) != (&now.weather.town, now.weather.here) {
             self.st.place = None;
+            if now.weather.here && !was.weather.here {
+                self.find_me(true);
+            }
             self.forget_towns();
             self.later(Tick::Weather, 0);
         } else if moved {

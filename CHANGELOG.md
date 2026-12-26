@@ -7,11 +7,13 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
-- Weather can use the place Windows knows: switch on *Use my location* under *Weather and accounts*. It is off until you do, and only a position rounded to about a kilometre goes to Open-Meteo.
+- Weather can use the place Windows knows: switch on *Use my location* under *Weather and accounts*. It is off until you do, Windows asks you first, and only a position rounded to about a kilometre goes to Open-Meteo.
 
 ### Better
 
 - The search for a town finds districts too, such as Şehzadeler or Kadıköy, and big places stand above villages of the same name.
+- Liquid Glass in light mode is as clear as in dark mode: windows behind it keep their shapes and colours instead of fading into milky white, and cards stand out over a white window too.
+- Fog has a picture of its own in the weather instead of a white square.
 - *AI usage* shows every service in its own colour, so Claude and Codex are easy to tell apart. Red still says that a limit is nearly used up.
 - The sliders under *Scrolling* can be felt now. A hidden limit ate most of a higher speed, a shorter glide or a stronger boost, so pages went no further than before.
 - The page *Scrolling* itself scrolls with the settings you are changing, so you can try them right there.
