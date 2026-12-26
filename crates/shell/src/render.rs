@@ -5,6 +5,7 @@ use crate::ui::*;
 use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::charge::{self, Charge};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Config, DateStyle, Island};
 use smooth_core::date::Date;
@@ -258,6 +259,10 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
         }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
+        "charge-empty" => {
+            st.charges.clear();
+            What::Widget(Island::Charge)
+        }
         "weather" => What::Weather,
         "storage" => {
             (st.storage.letter, st.storage.path) = ('C', "C:\\".into());
@@ -632,7 +637,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::Charge, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -752,6 +757,13 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     };
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
+    let device = |name: &str, kind, percent, charging| Charge { id: name.into(), name: name.into(), kind, percent, charging };
+    st.charges = vec![
+        device("Headphones", charge::Kind::Headphones, 82, false),
+        device("Gamepad", charge::Kind::Gamepad, 25, false),
+        device("Mouse", charge::Kind::Mouse, 64, true),
+        device("Keyboard", charge::Kind::Keyboard, 9, false),
+    ];
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);
     st.night = Some(false);

@@ -2,6 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::alarm::{Alarms, Remind};
+use smooth_core::charge::Charge;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, DateStyle, Glass, Island};
 use smooth_core::date::{minutes, Date};
@@ -467,6 +468,7 @@ pub struct State {
     pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
+    pub charges: Vec<Charge>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -590,6 +592,7 @@ impl State {
             mixer: false,
             net: Default::default(),
             battery: None,
+            charges: vec![],
             screens: vec![],
             mode: None,
             plans: vec![],

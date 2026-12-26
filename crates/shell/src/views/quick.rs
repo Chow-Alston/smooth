@@ -1,8 +1,10 @@
 //! Quick settings: what the status island grows into.
-use super::bar::{battery_glyph, level_glyph, net_glyph, percent, volume_glyph};
+use super::bar::{battery_glyph, charge_color, charge_glyph, charges, level_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Sky;
+use smooth_core::charge::Charge;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -11,6 +13,8 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
+const DEVICES: usize = 3;
+const DEVICE_GAP: f32 = 12.0;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -244,12 +248,57 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
         foot.cut_left(6.0);
         let left = b.minutes.map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
-        ui.text(&(smooth_core::i18n::percent(b.percent) + &left), foot, 12.5, 400, c.dim);
+        told(ui, &mut foot, &(smooth_core::i18n::percent(b.percent) + &left));
     } else if let Some(m) = st.in_use.microphone.first() {
         ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
         foot.cut_left(6.0);
-        ui.text(&tr("{} is listening").replace("{}", &st.app_name(m)), foot, 12.5, 400, c.dim);
+        told(ui, &mut foot, &tr("{} is listening").replace("{}", &st.app_name(m)));
     }
+    wireless(ui, foot);
+}
+
+fn told(ui: &mut Ui, foot: &mut Rect, s: &str) {
+    let w = (ui.p.measure(s, 12.5, 400).ceil() + 1.0).min(foot.w);
+    ui.text(s, foot.cut_left(w), 12.5, 400, ui.c.dim);
+    foot.cut_left(DEVICE_GAP.min(foot.w));
+}
+
+fn lowest(st: &State) -> Vec<&Charge> {
+    let mut all: Vec<_> = st.charges.iter().collect();
+    all.sort_by_key(|d| d.percent);
+    all.truncate(DEVICES);
+    all
+}
+
+fn wireless(ui: &mut Ui, foot: Rect) {
+    let c = ui.c;
+    let pad = DEVICE_GAP / 2.0;
+    let (mut x, mut shown) = (foot.x, vec![]);
+    for d in lowest(ui.st) {
+        let level = smooth_core::i18n::percent(d.percent);
+        let w = ui.p.measure(&level, 12.5, 400).ceil() + 1.0;
+        let sign = rect(x, foot.y, 16.0, foot.h);
+        let text = rect(sign.right() + 5.0, foot.y, w, foot.h);
+        if text.right() + pad > foot.right() {
+            break;
+        }
+        let ink = charge_color(&c, d);
+        ui.p.icon(charge_glyph(d.kind), sign, 15.0, if ink == c.accent { c.text } else { ink });
+        ui.text(&level, text, 12.5, 400, c.dim);
+        shown.push(d);
+        x = text.right() + DEVICE_GAP;
+    }
+    if !shown.is_empty() {
+        let r = rect(foot.x - pad, foot.y, x - foot.x, foot.h);
+        let s = ui.spot(r, tr("Device charge"), 14.0, Act::Open(What::Widget(Island::Charge)));
+        s.detail = charges(shown);
+        s.tip = Some(s.detail.clone());
+    }
+}
+
+fn level(st: &State, d: &smooth_platform::net::Bluetooth) -> Option<u8> {
+    let name = d.name.to_lowercase();
+    d.battery.or_else(|| st.charges.iter().find(|x| x.name.to_lowercase() == name).map(|x| x.percent))
 }
 
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
@@ -426,7 +475,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let mut r = a.cut_top(48.0).inset(12.0, 2.0);
                 ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
                 r.cut_left(12.0);
-                if let Some(b) = d.battery {
+                if let Some(b) = level(st, d) {
                     ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
@@ -495,6 +544,20 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn devices_fill_in_without_making_the_panel_taller() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: true };
+        let before = size(&st, ctx, Quick::Main);
+        let device = |name: &str, percent| Charge { id: name.into(), name: name.into(), percent, ..Default::default() };
+        st.charges = vec![device("A", 82), device("B", 9), device("C", 64), device("D", 25)];
+        assert_eq!(size(&st, ctx, Quick::Main), before);
+        assert_eq!(lowest(&st).iter().map(|d| d.percent).collect::<Vec<_>>(), [9, 25, 64]);
+        let paired = |name: &str, battery| smooth_platform::net::Bluetooth { name: name.into(), connected: true, battery };
+        assert_eq!([paired("a", None), paired("A", Some(80)), paired("E", None)].map(|d| level(&st, &d)), [Some(82), Some(80), None]);
+    }
 
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {

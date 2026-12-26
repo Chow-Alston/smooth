@@ -20,7 +20,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Charge) || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -74,6 +74,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
     placed.into_iter().map(place).collect()
+}
+
+pub fn foot(st: &State, r: Rect) -> Rect {
+    rect(r.x, if st.cfg.bar.edge == Edge::Bottom { r.bottom() - bar::H } else { r.y }, r.w, bar::H)
 }
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
@@ -177,6 +181,36 @@ mod tests {
         }
         let width = bar::size(&st, &sh, ctx, Island::Tray).0;
         assert!(width > 42.0 && width <= ctx.w * 0.2);
+    }
+
+    #[test]
+    fn a_panel_opened_from_another_lands_next_to_the_bar() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        for edge in [Edge::Bottom, Edge::Top] {
+            st.cfg.bar.edge = edge;
+            let find = |v: Vec<(Island, Rect)>| v.into_iter().find(|i| i.0 == Island::Status).unwrap().1;
+            let calm = find(islands(&st, &sh, &mut ctx, None));
+            let grown = find(islands(&st, &sh, &mut ctx, Some((Island::Status, (384.0, 500.0)))));
+            let y = |from| above(&st, ctx, from, (330.0, 360.0), 10.0).y;
+            assert_eq!(y(foot(&st, grown)), y(calm));
+        }
+    }
+    #[test]
+    fn charge_only_takes_space_for_devices() {
+        use smooth_core::charge::Charge;
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let original = islands(&st, &sh, &mut ctx, None);
+        st.cfg.bar.show(Island::Charge, true);
+        assert_eq!(islands(&st, &sh, &mut ctx, None), original);
+        let width = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).iter().find(|i| i.0 == Island::Charge).map(|i| i.1.w);
+        st.charges = vec![Charge::default()];
+        assert_eq!(width(&st, &mut ctx), Some(bar::H));
+        st.charges.push(Charge::default());
+        assert!(width(&st, &mut ctx) > Some(bar::H));
+        st.charges.clear();
+        assert_eq!(islands(&st, &sh, &mut ctx, None), original);
     }
 
     #[test]

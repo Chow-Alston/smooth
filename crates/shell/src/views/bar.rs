@@ -5,6 +5,7 @@ use crate::ui::*;
 use smooth_compose::painter::{Painter, Shared};
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
+use smooth_core::charge::{self, Charge};
 use smooth_core::color::{vivid, washed, Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
@@ -101,6 +102,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
+            Island::Charge => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
         };
@@ -125,6 +127,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Charge => charges(&st.charges),
         _ => String::new(),
     }
 }
@@ -144,6 +147,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Wallpaper => w("Wallpaper"),
         Island::Alarms => w("Alarms"),
         Island::Shutdown => w("Shut down timer"),
+        Island::Charge => w("Device charge"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
@@ -227,12 +231,51 @@ pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
 }
 
+const GAUGE: f32 = 24.0;
+const GAUGE_GAP: f32 = 7.0;
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
+    let fill = load_color(&f.c, v);
+    ringed(f, v, fill, glyph);
+}
+fn ringed(f: &mut Flow, v: f32, fill: Color, glyph: char) {
     let c = f.c;
-    f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
+    f.add(GAUGE, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, fill, c.track);
         ui.p.icon(glyph, r, 10.0, c.dim);
     });
+}
+
+pub fn charge_glyph(k: charge::Kind) -> char {
+    match k {
+        charge::Kind::Headphones => g::HEADPHONES,
+        charge::Kind::Gamepad => g::GAMEPAD,
+        charge::Kind::Mouse => g::MOUSE,
+        charge::Kind::Keyboard => g::KEYBOARD,
+        charge::Kind::Other => g::DEVICE,
+    }
+}
+pub fn charge_color(c: &Palette, d: &Charge) -> Color {
+    match d {
+        _ if d.charging => c.good,
+        _ if d.percent <= charge::LOW[0] => c.bad,
+        _ => c.accent,
+    }
+}
+pub fn charges<'a>(all: impl IntoIterator<Item = &'a Charge>) -> String {
+    all.into_iter().map(|d| format!("{} {}", d.name, smooth_core::i18n::percent(d.percent))).collect::<Vec<_>>().join(", ")
+}
+fn charge_rings(f: &mut Flow, st: &State) {
+    if st.charges.is_empty() {
+        return;
+    }
+    let edge = (f.h - GAUGE) / 2.0;
+    f.gap(edge);
+    for (i, d) in st.charges.iter().enumerate() {
+        f.gap(if i > 0 { GAUGE_GAP } else { 0.0 });
+        let fill = charge_color(&f.c, d);
+        ringed(f, d.percent as f32 / 100.0, fill, charge_glyph(d.kind));
+    }
+    f.gap(edge);
 }
 
 fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -331,6 +374,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st, st.pill()),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Charge => return charge_rings(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
