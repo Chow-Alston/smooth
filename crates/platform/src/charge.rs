@@ -2,7 +2,7 @@ use crate::hid::{interfaces, Access, Device, Gauge, Line, Shape, Watch};
 use crate::{bluetooth, Post};
 use smooth_core::charge::family::{ask, By, Family, Level, Port, Way};
 use smooth_core::charge::hidpp::{self, Slot};
-use smooth_core::charge::list::{address, after_rise, kind_of_usage, name, once, Address, Found, Source, IN_BACKGROUND, ON_SCREEN, REMEMBERED};
+use smooth_core::charge::list::{address, after_rise, belongs, kind_of_usage, name, once, Address, Found, Source, IN_BACKGROUND, ON_SCREEN, REMEMBERED};
 use smooth_core::charge::{pads, table, Charge, Kind};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -237,6 +237,13 @@ impl Devices {
         let known = |o: &&Seen| (o.at.vendor, o.at.product) == (s.at.vendor, s.at.product) && kind_of_usage(o.shape.page, o.shape.usage) != Kind::Other;
         self.seen.iter().filter(known).min_by_key(|o| o.at.interface).map_or(Kind::Other, |o| kind_of_usage(o.shape.page, o.shape.usage))
     }
+    fn kind_on_bluetooth(&self, d: &bluetooth::Paired) -> Kind {
+        if d.kind != Kind::Other {
+            return d.kind;
+        }
+        let parts = self.seen.iter().filter(|s| s.at.bluetooth && belongs(&s.path, &d.id));
+        parts.map(|s| (&s.path, kind_of_usage(s.shape.page, s.shape.usage))).filter(|(_, kind)| *kind != Kind::Other).min_by_key(|(path, _)| *path).map_or(Kind::Other, |(_, kind)| kind)
+    }
     fn refresh(&mut self, now: Instant) {
         for i in 0..self.seen.len() {
             let s = &self.seen[i];
@@ -272,7 +279,7 @@ impl Devices {
         self.refresh(now);
         let mut all: Vec<Found> = self.seen.iter().flat_map(|s| self.found(s)).collect();
         all.extend(bluetooth::paired().into_iter().filter(|d| d.connected).filter_map(|d| {
-            let charge = Charge { id: d.id, name: name(&d.name, &d.name), kind: d.kind, percent: Some(d.battery?), ..Charge::default() };
+            let charge = Charge { kind: self.kind_on_bluetooth(&d), name: name(&d.name, &d.name), id: d.id, percent: Some(d.battery?), ..Charge::default() };
             Some(Found { charge, vendor: d.vendor, product: d.product, source: Source::Windows, bluetooth: true, asleep: false, family: None })
         }));
         if self.seen.iter().any(|s| s.is_pad() && !table::known(s.at.vendor, s.at.product)) {

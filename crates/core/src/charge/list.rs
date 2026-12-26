@@ -99,6 +99,12 @@ pub fn address(path: &str) -> Address {
     }
 }
 
+pub fn belongs(path: &str, bluetooth_id: &str) -> bool {
+    const ADDRESS: usize = 12;
+    let own = bluetooth_id.rsplit('-').next().unwrap_or_default().replace(':', "").to_ascii_lowercase();
+    own.len() == ADDRESS && own.bytes().all(|b| b.is_ascii_hexdigit()) && path.to_ascii_lowercase().contains(&own)
+}
+
 pub fn kind_of_usage(page: u16, usage: u16) -> Kind {
     match (page, usage) {
         (0x01, 0x02) => Kind::Mouse,
@@ -192,6 +198,14 @@ mod tests {
         assert_eq!((c.vendor, c.product, c.bluetooth), (0x046d, 0xb034, true));
         assert_eq!(address("nonsense vid_"), Address::default());
         assert_eq!(address(""), Address::default());
+    }
+    #[test]
+    fn a_bluetooth_device_knows_its_parts() {
+        let part = r"\\?\HID#{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&010c45_PID&fefe_REV&0138_a0b1c2d3e4f5&Col01#c&1&0&0000#{4d}";
+        assert!(belongs(part, "BluetoothLE#BluetoothLE00:11:22:33:44:55-A0:b1:c2:d3:e4:f5"));
+        assert!(!belongs(part, "BluetoothLE#BluetoothLE00:11:22:33:44:55-a0:b1:c2:d3:e4:f6"));
+        assert!(!belongs(part, ""));
+        assert!(!belongs(part, "BluetoothLE#x-hid"));
     }
     #[test]
     fn kinds() {
