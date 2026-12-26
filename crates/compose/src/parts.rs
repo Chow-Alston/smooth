@@ -271,13 +271,13 @@ impl Marquee {
 }
 
 const HALO: f32 = 5.0;
-const HALO_STEPS: u8 = 5;
-const HALO_LIGHT: f32 = 0.14;
+const HALO_STEPS: u8 = 10;
+const HALO_LIGHT: f32 = 0.026;
 const WAVE_LONG: f32 = 72.0;
-const WAVE_TIME: Duration = Duration::from_millis(1800);
+const WAVE_TIME: Duration = Duration::from_millis(2400);
 const WAVE_STOPS: usize = 16;
-const WAVE_WHITE: f32 = 0.6;
-const WAVE_LIGHT: f32 = 0.9;
+const WAVE_WHITE: f32 = 0.5;
+const WAVE_LIGHT: f32 = 0.6;
 
 fn sine(at: f32) -> f32 {
     0.5 - 0.5 * (at * std::f32::consts::TAU).cos()
