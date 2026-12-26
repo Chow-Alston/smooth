@@ -394,7 +394,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Reminders"));
             l.pick(
                 tr("Before events"),
-                tr("Your own entries can each have another one: click the bell in the calendar"),
+                tr("Or per entry, with its bell"),
                 picks!(cfg.alerts.remind, alerts.remind; tr("Off") => -1, tr("On time") => 0, "5 min" => 5, "10 min" => 10, "30 min" => 30, "1 h" => 60),
             );
             l.section("T3 Code");
