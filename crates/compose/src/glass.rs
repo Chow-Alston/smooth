@@ -63,7 +63,6 @@ pub struct GlassStyle {
 }
 
 const THICK: Spring = Spring::new(9.0, 0.72);
-const LOOSE: f32 = 0.83;
 const SPREADING: [f32; 5] = [1.3, 1.0, 1.3, 0.95, 0.8];
 const GATHERING: [f32; 5] = [0.95, 1.25, 0.95, 1.25, 1.0];
 const POURED: f32 = 0.85;
@@ -71,9 +70,9 @@ const PRESSED: f32 = 0.55;
 const BULGE: (f32, f32) = (0.2, 80.0);
 const FAR: f32 = 30.0;
 const DROP: (f32, f32, f32) = (0.3, 26.0, 110.0);
-const FLEX: (f32, f32, f32) = (50.0, 0.05, 0.10);
+const FLEX: (f32, f32, f32) = (30.0, 0.03, 0.07);
 const FULL: f32 = 160.0;
-const LIMBER: (f32, f32) = (0.45, 0.55);
+const LIMBER: (f32, f32) = (0.62, 0.7);
 const SQUASH: f32 = 0.04;
 
 pub(crate) const LIGHT: [(f32, f32); 5] = [(0.0, 1.0), (0.24, 0.42), (0.5, 0.20), (0.76, 0.34), (1.0, 0.80)];
@@ -449,8 +448,8 @@ impl Glass {
             if a.target() == target[i] && i != 4 {
                 continue;
             }
-            let (pace, zeta) = if grows { (SPREADING[i], on.zeta * LOOSE) } else { (GATHERING[i], on.zeta) };
-            let s = Spring::new(on.omega * pace, zeta);
+            let pace = if grows { SPREADING[i] } else { GATHERING[i] };
+            let s = Spring::new(on.omega * pace, on.zeta);
             let bulge = if i == 4 { s.kick((target[2].min(target[3]) * BULGE.0).min(BULGE.1 * unit)) } else { 0.0 };
             launch(&self.props, NAMES[i], a, target[i], s, bulge, now)?;
         }
@@ -754,11 +753,16 @@ mod tests {
         for m in motions() {
             let (a, b) = (island(&gfx, SMALL), island(&gfx, SMALL));
             b.move_to(beside(SMALL), None).unwrap();
+            let mut apart = 0.0;
             for size in [WIDE, SMALL, (200.0, 48.0)] {
+                let first = Instant::now();
                 a.glide_to(sized(size), m.glide()).unwrap();
                 b.glide_to(beside(size), m.glide()).unwrap();
-                let gaps = over_time(Instant::now(), |t| b.shape(t).rect.x - a.shape(t).rect.right());
-                assert!(gaps.iter().all(|g| (g - GAP).abs() < 1.0), "{m:?}");
+                let start = Instant::now();
+                apart += (start - first).as_secs_f32() * 1000.0;
+                let edges = over_time(start, |t| (a.shape(t).rect.right(), b.shape(t).rect.x));
+                let fastest = edges.windows(2).map(|e| (e[1].0 - e[0].0).abs()).fold(0.0, f32::max);
+                assert!(edges.iter().all(|(a, b)| (b - a - GAP).abs() < 0.5 + fastest * apart), "{m:?}: {apart} ms");
                 std::thread::sleep(Duration::from_millis(40));
             }
         }
@@ -774,14 +778,12 @@ mod tests {
             let first = flex.iter().copied().fold(0.0, f32::min);
             let second = flex.iter().copied().fold(0.0, f32::max);
             let (pixels, share) = (-first * PANEL.1, second / -first);
-            assert!((40.0..=FLEX.0 + 0.5).contains(&pixels), "{m:?}: {pixels}");
-            assert!(share < if m.style == Style::Calm { 0.15 } else { 0.25 }, "{m:?}: {share}");
+            assert!((FLEX.0 * 0.8..=FLEX.0 + 0.5).contains(&pixels), "{m:?}: {pixels}");
+            assert!(share < if m.style == Style::Calm { 0.06 } else { 0.1 }, "{m:?}: {share}");
             let tallest = over_time(start, |t| g.shape(t).rect.h).into_iter().fold(0.0, f32::max);
             let over = (tallest - PANEL.1) / PANEL.1;
             println!("{m:?}: stretch {pixels:.1} px, back {:.1} px ({share:.3}), size over by {over:.4}", second * PANEL.1);
-            if m.style == Style::Calm {
-                assert!(over < 0.01, "{over}");
-            }
+            assert!(over < if m.style == Style::Calm { 0.01 } else { 0.03 }, "{over}");
         }
     }
     #[test]

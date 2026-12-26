@@ -173,7 +173,7 @@ impl Motion {
     }
     /// The pill growing into a panel, an island opening.
     pub fn panel(&self) -> Option<Spring> {
-        self.spring(15.0, 0.78)
+        self.spring(15.0, 0.8)
     }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
@@ -207,7 +207,7 @@ impl Motion {
     /// Coming over the edge of the screen. `near` is 1 at the pointer and falls to 0 far from it:
     /// what is close swings the most, so the bar looks fullest where the pointer is.
     pub fn emerge(&self, near: f32) -> Option<Spring> {
-        self.spring(23.0 + 4.0 * near, 0.78 - 0.24 * near)
+        self.spring(23.0 + 4.0 * near, 0.84 - 0.14 * near)
     }
     /// Going back over it.
     pub fn sink(&self) -> Option<Spring> {
@@ -219,17 +219,17 @@ impl Motion {
     }
     /// Something small that was let go, or has just appeared.
     pub fn bounce(&self) -> Option<Spring> {
-        self.spring(25.0, 0.42)
+        self.spring(25.0, 0.64)
     }
     /// What hangs on the pointer swings back.
     pub fn swing(&self) -> Option<Spring> {
-        self.spring(13.0, 0.5)
+        self.spring(13.0, 0.64)
     }
     pub fn slide(&self) -> Option<(Spring, Spring)> {
         self.spring(24.0, 0.86).zip(self.spring(12.5, 0.8))
     }
     pub fn dusk(&self) -> Option<Spring> {
-        self.spring(10.0, 0.62)
+        self.spring(10.0, 0.66)
     }
     /// One hop of an icon, from the ground to the ground.
     pub fn hop(&self) -> Duration {
@@ -261,6 +261,16 @@ impl Motion {
 mod tests {
     use super::*;
 
+    #[test]
+    fn everything_swings_over_once_and_rests() {
+        let m = Motion::default();
+        let (slide, stretch) = m.slide().unzip();
+        for s in [m.panel(), m.retreat(), m.follow(), m.glide(), m.trail(0), m.emerge(0.0), m.emerge(1.0), m.sink(), m.bounce(), m.swing(), slide, stretch, m.dusk(), m.feedback()] {
+            let over = s.unwrap().overshoot();
+            assert!(over < 0.08 && over * over < 0.01, "{s:?}: {over}");
+        }
+        assert!(m.panel().unwrap().overshoot() < 0.02);
+    }
     #[test]
     fn a_kick_reaches_its_height() {
         for zeta in [0.6, 0.78, 1.0] {

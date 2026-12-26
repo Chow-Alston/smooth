@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Better
+
+- Everything bounces less: panels, icons and buttons swing over a little once and then rest. *Settings, Appearance, Stretch* still makes the glass more lively.
+
 ## 0.5.5
 
 ### Better
