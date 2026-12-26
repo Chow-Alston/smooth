@@ -181,13 +181,24 @@ fn devices(ui: &mut Ui, mut a: Rect) {
         let mut q = r.inset(14.0, 9.0);
         ui.p.icon(charge_glyph(d.kind), q.cut_left(22.0), 18.0, c.text);
         q.cut_left(12.0);
-        let bar = q.cut_bottom(8.0);
-        ui.meter(rect(bar.x, bar.y, bar.w, 6.0), d.percent as f32 / 100.0, charge_color(&c, d));
-        let mut t = if d.charging { q.cut_top(18.0) } else { q };
-        ui.right(&smooth_core::i18n::percent(d.percent), t.cut_right(48.0), 13.0, 600, c.text);
+        let note = match d.percent {
+            _ if d.charging => Some(tr("Charging")),
+            None => Some(tr("Level not reported")),
+            Some(_) => None,
+        };
+        if let Some(percent) = d.percent {
+            let bar = q.cut_bottom(8.0);
+            ui.meter(rect(bar.x, bar.y, bar.w, 6.0), f32::from(percent) / 100.0, charge_color(&c, d, percent));
+        } else {
+            q = q.inset(0.0, 5.0);
+        }
+        let mut t = if note.is_some() { q.cut_top(18.0) } else { q };
+        if let Some(percent) = d.percent {
+            ui.right(&smooth_core::i18n::percent(percent), t.cut_right(48.0), 13.0, 600, c.text);
+        }
         ui.text(&d.name, t, 13.0, 600, c.text);
-        if d.charging {
-            ui.text(tr("Charging"), q.cut_top(16.0), 11.5, 400, c.dim);
+        if let Some(note) = note {
+            ui.text(note, q.cut_top(16.0), 11.5, 400, c.dim);
         }
     }
 }

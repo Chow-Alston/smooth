@@ -263,9 +263,9 @@ fn told(ui: &mut Ui, foot: &mut Rect, s: &str) {
     foot.cut_left(DEVICE_GAP.min(foot.w));
 }
 
-fn lowest(st: &State) -> Vec<&Charge> {
-    let mut all: Vec<_> = st.charges.iter().collect();
-    all.sort_by_key(|d| d.percent);
+fn lowest(st: &State) -> Vec<(&Charge, u8)> {
+    let mut all: Vec<_> = st.charges.iter().filter_map(Charge::level).collect();
+    all.sort_by_key(|(_, percent)| *percent);
     all.truncate(DEVICES);
     all
 }
@@ -274,18 +274,18 @@ fn wireless(ui: &mut Ui, foot: Rect) {
     let c = ui.c;
     let pad = DEVICE_GAP / 2.0;
     let (mut x, mut shown) = (foot.x, vec![]);
-    for d in lowest(ui.st) {
-        let level = smooth_core::i18n::percent(d.percent);
+    for (d, percent) in lowest(ui.st) {
+        let level = smooth_core::i18n::percent(percent);
         let w = ui.p.measure(&level, 12.5, 400).ceil() + 1.0;
         let sign = rect(x, foot.y, 16.0, foot.h);
         let text = rect(sign.right() + 5.0, foot.y, w, foot.h);
         if text.right() + pad > foot.right() {
             break;
         }
-        let ink = charge_color(&c, d);
+        let ink = charge_color(&c, d, percent);
         ui.p.icon(charge_glyph(d.kind), sign, 15.0, if ink == c.accent { c.text } else { ink });
         ui.text(&level, text, 12.5, 400, c.dim);
-        shown.push(d);
+        shown.push((d, percent));
         x = text.right() + DEVICE_GAP;
     }
     if !shown.is_empty() {
@@ -298,7 +298,7 @@ fn wireless(ui: &mut Ui, foot: Rect) {
 
 fn level(st: &State, d: &smooth_platform::net::Bluetooth) -> Option<u8> {
     let name = d.name.to_lowercase();
-    d.battery.or_else(|| st.charges.iter().find(|x| x.name.to_lowercase() == name).map(|x| x.percent))
+    d.battery.or_else(|| st.charges.iter().find(|x| x.name.to_lowercase() == name).and_then(|x| x.percent))
 }
 
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
@@ -551,10 +551,10 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: true };
         let before = size(&st, ctx, Quick::Main);
-        let device = |name: &str, percent| Charge { id: name.into(), name: name.into(), percent, ..Default::default() };
-        st.charges = vec![device("A", 82), device("B", 9), device("C", 64), device("D", 25)];
+        let device = |name: &str, percent| Charge { id: name.into(), name: name.into(), percent: Some(percent), ..Default::default() };
+        st.charges = vec![device("A", 82), device("B", 9), device("C", 64), device("D", 25), Charge { percent: None, ..device("E", 0) }];
         assert_eq!(size(&st, ctx, Quick::Main), before);
-        assert_eq!(lowest(&st).iter().map(|d| d.percent).collect::<Vec<_>>(), [9, 25, 64]);
+        assert_eq!(lowest(&st).iter().map(|d| d.1).collect::<Vec<_>>(), [9, 25, 64]);
         let paired = |name: &str, battery| smooth_platform::net::Bluetooth { name: name.into(), connected: true, battery };
         assert_eq!([paired("a", None), paired("A", Some(80)), paired("E", None)].map(|d| level(&st, &d)), [Some(82), Some(80), None]);
     }

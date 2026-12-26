@@ -127,7 +127,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
-        Island::Charge => charges(&st.charges),
+        Island::Charge => charges(st.charges.iter().filter_map(Charge::level)),
         _ => String::new(),
     }
 }
@@ -254,26 +254,26 @@ pub fn charge_glyph(k: charge::Kind) -> char {
         charge::Kind::Other => g::DEVICE,
     }
 }
-pub fn charge_color(c: &Palette, d: &Charge) -> Color {
-    match d {
+pub fn charge_color(c: &Palette, d: &Charge, percent: u8) -> Color {
+    match percent {
         _ if d.charging => c.good,
-        _ if d.percent <= charge::LOW[0] => c.bad,
+        p if p <= charge::LOW[0] => c.bad,
         _ => c.accent,
     }
 }
-pub fn charges<'a>(all: impl IntoIterator<Item = &'a Charge>) -> String {
-    all.into_iter().map(|d| format!("{} {}", d.name, smooth_core::i18n::percent(d.percent))).collect::<Vec<_>>().join(", ")
+pub fn charges<'a>(all: impl IntoIterator<Item = (&'a Charge, u8)>) -> String {
+    all.into_iter().map(|(d, percent)| format!("{} {}", d.name, smooth_core::i18n::percent(percent))).collect::<Vec<_>>().join(", ")
 }
 fn charge_rings(f: &mut Flow, st: &State) {
-    if st.charges.is_empty() {
+    if st.charges.iter().all(|d| d.percent.is_none()) {
         return;
     }
     let edge = (f.h - GAUGE) / 2.0;
     f.gap(edge);
-    for (i, d) in st.charges.iter().enumerate() {
+    for (i, (d, percent)) in st.charges.iter().filter_map(Charge::level).enumerate() {
         f.gap(if i > 0 { GAUGE_GAP } else { 0.0 });
-        let fill = charge_color(&f.c, d);
-        ringed(f, d.percent as f32 / 100.0, fill, charge_glyph(d.kind));
+        let fill = charge_color(&f.c, d, percent);
+        ringed(f, f32::from(percent) / 100.0, fill, charge_glyph(d.kind));
     }
     f.gap(edge);
 }

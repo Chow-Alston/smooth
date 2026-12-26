@@ -9,6 +9,7 @@ This version brings in everything the [original](https://github.com/fursonek/smo
 
 ### New
 
+- The charge of wireless headphones, gamepads, mice and keyboards: in quick settings, and as *Device charge* in the bar once you switch it on under *Settings, Bar, Islands*. Smooth says so once when one of them runs low. It knows devices of many brands, and those that report their charge to Windows. A few keep it to themselves.
 - Smooth speaks 16 languages, Turkish and German among them. It follows the language of Windows, or the one you choose under *Settings, General*. What only this version has still shows in English in the new ones.
 - "Dentist tomorrow 3pm" and timers work in all of them, and in the languages of the keyboards you have installed.
 - Icons of programs in the background can be pinned to the bar: *Pin icons* in quick settings.

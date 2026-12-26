@@ -206,8 +206,11 @@ mod tests {
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
         let width = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).iter().find(|i| i.0 == Island::Charge).map(|i| i.1.w);
         st.charges = vec![Charge::default()];
+        assert_eq!(islands(&st, &sh, &mut ctx, None), original);
+        let device = || Charge { percent: Some(50), ..Charge::default() };
+        st.charges = vec![device()];
         assert_eq!(width(&st, &mut ctx), Some(bar::H));
-        st.charges.push(Charge::default());
+        st.charges.push(device());
         assert!(width(&st, &mut ctx) > Some(bar::H));
         st.charges.clear();
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);

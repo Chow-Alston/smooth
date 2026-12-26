@@ -759,10 +759,11 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
     let device = |name: &str, kind, percent, charging| Charge { id: name.into(), name: name.into(), kind, percent, charging };
     st.charges = vec![
-        device("Headphones", charge::Kind::Headphones, 82, false),
-        device("Gamepad", charge::Kind::Gamepad, 25, false),
-        device("Mouse", charge::Kind::Mouse, 64, true),
-        device("Keyboard", charge::Kind::Keyboard, 9, false),
+        device("Headphones", charge::Kind::Headphones, Some(82), false),
+        device("Gamepad", charge::Kind::Gamepad, Some(25), false),
+        device("Mouse", charge::Kind::Mouse, Some(64), true),
+        device("Keyboard", charge::Kind::Keyboard, Some(9), false),
+        device("Keypad", charge::Kind::Keyboard, None, false),
     ];
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);

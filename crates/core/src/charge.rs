@@ -22,20 +22,25 @@ pub struct Charge {
     pub percent: Option<u8>,
     pub charging: bool,
 }
+impl Charge {
+    pub fn level(&self) -> Option<(&Self, u8)> {
+        self.percent.map(|p| (self, p))
+    }
+}
 pub const LOW: [u8; 2] = [20, 10];
 #[derive(Default)]
 pub struct Warner(std::collections::HashMap<String, u8>);
 
 impl Warner {
-    pub fn news<'a>(&mut self, all: &'a [Charge]) -> Vec<&'a Charge> {
+    pub fn news<'a>(&mut self, all: &'a [Charge]) -> Vec<(&'a Charge, u8)> {
         let mut out = vec![];
-        for (c, percent) in all.iter().filter_map(|c| Some((c, c.percent?))) {
+        for (c, percent) in all.iter().filter_map(Charge::level) {
             let said = self.0.get(&c.id).copied().unwrap_or(u8::MAX);
             if c.charging || percent > LOW[0] + 5 {
                 self.0.remove(&c.id);
             } else if let Some(at) = LOW.iter().rev().find(|at| percent <= **at).filter(|at| **at < said) {
                 self.0.insert(c.id.clone(), *at);
-                out.push(c);
+                out.push((c, percent));
             }
         }
         out

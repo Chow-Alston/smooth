@@ -1823,7 +1823,7 @@ impl App {
             None => self.here(),
         });
         let island = match &what {
-            What::Widget(Island::Charge) if self.st.charges.is_empty() || !self.st.cfg.bar.order.contains(&Island::Charge) => Island::Status,
+            What::Widget(Island::Charge) if self.st.charges.iter().all(|d| d.percent.is_none()) || !self.st.cfg.bar.order.contains(&Island::Charge) => Island::Status,
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
@@ -2628,8 +2628,8 @@ fn charge_need(panel: Option<&What>, island: bool, warn: bool) -> Need {
 
 fn low_charge(warner: &mut Warner, all: &[Charge]) -> Option<(String, String)> {
     let mut low = warner.news(all);
-    low.sort_by_key(|d| d.percent);
-    let mut lines = low.iter().map(|d| format!("{}: {}", d.name, tr("{} left").replace("{}", &smooth_core::i18n::percent(d.percent))));
+    low.sort_by_key(|(_, percent)| *percent);
+    let mut lines = low.iter().map(|(d, percent)| format!("{}: {}", d.name, tr("{} left").replace("{}", &smooth_core::i18n::percent(*percent))));
     Some((lines.next()?, lines.collect::<Vec<_>>().join("\n")))
 }
 
@@ -2692,7 +2692,7 @@ mod tests {
     }
     #[test]
     fn a_low_charge_is_told_once_and_the_lowest_first() {
-        let device = |name: &str, percent| Charge { id: name.into(), name: name.into(), percent, ..Default::default() };
+        let device = |name: &str, percent| Charge { id: name.into(), name: name.into(), percent: Some(percent), ..Default::default() };
         let mut warner = Warner::default();
         let all = [device("Gamepad", 20), device("Mouse", 60), device("Keyboard", 9)];
         assert_eq!(low_charge(&mut warner, &all), Some(("Keyboard: 9% left".into(), "Gamepad: 20% left".into())));
