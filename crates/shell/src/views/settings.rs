@@ -12,6 +12,7 @@ use smooth_core::release::Version;
 use smooth_core::scroll::{file_name, is, Dial};
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
+use smooth_platform::place::Fix;
 use std::rc::Rc;
 
 pub const W: f32 = 880.0;
@@ -204,6 +205,14 @@ impl List<'_, '_, '_> {
         if !self.dry {
             self.ui.para(s, rect(r.x + 4.0, r.y + 4.0, w, h), 12.5, self.ui.c.dim);
         }
+    }
+}
+
+fn distance(metres: f64) -> String {
+    if metres < 1000.0 {
+        format!("{:.0} m", (metres / 10.0).ceil() * 10.0)
+    } else {
+        format!("{:.0} km", (metres / 1000.0).round())
     }
 }
 
@@ -459,7 +468,7 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
-            l.toggle(tr("Colours"), tr("Green, orange and red show how much is left"), cfg.ai.colours, |c| c.ai.colours ^= true);
+            l.toggle(tr("Colours"), tr("Each app in its own, red when one is nearly used up"), cfg.ai.colours, |c| c.ai.colours ^= true);
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
             let on = cfg.bar.order.contains(&Island::Ai);
             l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| c.bar.show(Island::Ai, !on))));
@@ -468,10 +477,35 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Feeds => {
             l.section(tr("Weather"));
-            match &cfg.weather.town {
+            let w = &cfg.weather;
+            let sub = match st.place {
+                _ if !w.here => tr("Only a rounded position goes to Open-Meteo").to_string(),
+                None => tr("Looking for it…").into(),
+                Some(Fix::Here { metres, .. }) => tr("Accurate to about {}").replace("{}", &distance(metres)),
+                Some(Fix::Unknown) => tr("Windows does not know it right now").into(),
+                Some(Fix::Locked) => tr("A policy of Windows keeps location off on this PC").into(),
+                Some(Fix::Off | Fix::Refused) => String::new(),
+            };
+            l.switch(
+                tr("Use my location"),
+                &sub,
+                w.here,
+                Act::Set(Rc::new(|c| {
+                    c.weather.here ^= true;
+                    c.weather.found = None;
+                })),
+            );
+            if w.here && matches!(st.place, Some(Fix::Off | Fix::Refused)) {
+                l.button(tr("Location is off in Windows"), "", tr("Open settings"), Act::Url("ms-settings:privacy-location".into()));
+            }
+            match &w.town {
+                _ if w.found.is_some() => {}
                 Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
                 None => {
                     l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
+                    if !st.no_towns.is_empty() {
+                        l.note(st.no_towns);
+                    }
                     for t in st.towns.iter().take(6) {
                         l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()));
                     }
@@ -504,7 +538,7 @@ fn rows(l: &mut List, p: Page) {
                 l.button(tr("Connect an agent"), "", tr("Copy setup"), Act::Copy(smooth_core::mcp::setup(&crate::install::exe().to_string_lossy())));
             }
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo, and Photon to find a town), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

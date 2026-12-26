@@ -13,6 +13,7 @@ use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Feel, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
+use smooth_core::feeds::Town;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
@@ -22,6 +23,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
+use smooth_platform::place::Fix;
 use smooth_platform::{audio, index, keys, media, net, nightlight, notify, power, scroll, taskbar, tray, util, wins};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -70,6 +72,7 @@ pub enum Tick {
     Towns,
     Rescan,
     Weather,
+    Place,
     Calendars,
     Github,
     Limits,
@@ -191,6 +194,7 @@ pub struct App {
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
     pub within: bool,
+    finding: bool,
     pub trying: Option<Feel>,
     /// Whose keyboard it was before a panel took it.
     before: isize,
@@ -302,6 +306,7 @@ impl App {
             focus_name: String::new(),
             soft: false,
             within: false,
+            finding: false,
             trying: None,
             before: 0,
             passing: None,
@@ -626,6 +631,8 @@ impl App {
                 let q = self.st.draft(Field::Town).trim().to_string();
                 if q.chars().count() >= 2 {
                     jobs::towns(&self.link, &q);
+                } else {
+                    self.forget_towns();
                 }
             }
             Tick::Rescan => {
@@ -635,9 +642,18 @@ impl App {
                 }
             }
             Tick::Weather => {
-                if let Some(t) = &self.st.cfg.weather.town {
-                    jobs::weather(&self.link, t);
+                let w = &self.st.cfg.weather;
+                if w.here || w.town.is_some() {
                     self.after(Tick::Weather, 30 * 60_000);
+                }
+                self.ask_weather();
+                if self.st.cfg.weather.here && self.st.place != Some(Fix::Refused) {
+                    self.find_me();
+                }
+            }
+            Tick::Place => {
+                if matches!(self.st.place, Some(Fix::Off | Fix::Locked)) && self.window() == Some(&What::Settings(Page::Feeds)) {
+                    self.find_me();
                 }
             }
             Tick::Calendars => {
@@ -1057,7 +1073,8 @@ impl App {
             }
             Msg::Index(e) => self.indexed(e),
             Msg::Recycled(path, done) => self.recycled(&path, done),
-            Msg::Weather(w) => match w {
+            Msg::Weather(t, _) if st.cfg.weather.spot() != Some(&t) => {}
+            Msg::Weather(_, w) => match w {
                 Some(w) => {
                     st.weather = Some(w);
                     self.dirty |= topic::WEATHER;
@@ -1065,10 +1082,19 @@ impl App {
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
             },
-            Msg::Towns(v) => {
-                st.towns = v;
-                self.dirty |= topic::VIEW;
+            Msg::Towns(q, v) => {
+                if st.draft(Field::Town).trim() == q {
+                    st.no_towns = match &v {
+                        None => tr("The search does not answer right now"),
+                        Some(v) if v.is_empty() => tr("No town of that name"),
+                        _ => "",
+                    };
+                    st.towns = v.unwrap_or_default();
+                    st.towns_for = q;
+                    self.dirty |= topic::VIEW;
+                }
             }
+            Msg::Place(p) => self.placed(p),
             Msg::Events(v) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
@@ -1642,6 +1668,9 @@ impl App {
         if fresh || was {
             self.prepare(&what);
         }
+        if what == What::Settings(Page::Feeds) {
+            self.later(Tick::Place, 0);
+        }
         self.dirty |= topic::VIEW;
         if let Some(h) = self.screen(monitor).filter(|_| what != What::Switcher).map(|s| s.input) {
             self.take_keyboard(h);
@@ -1654,6 +1683,42 @@ impl App {
         self.st.undo = None;
         self.shown.tip = None;
         self.soft = true;
+        self.dirty |= topic::VIEW;
+    }
+    fn find_me(&mut self) {
+        if !std::mem::replace(&mut self.finding, true) {
+            jobs::place(&self.link);
+        }
+    }
+    fn placed(&mut self, p: Fix) {
+        self.finding = false;
+        if !self.st.cfg.weather.here {
+            return;
+        }
+        self.st.place = Some(p);
+        let found = match p {
+            Fix::Here { lat, lon, .. } => Some(Town::around(lat, lon)),
+            Fix::Unknown => self.st.cfg.weather.found.clone(),
+            Fix::Off | Fix::Locked | Fix::Refused => None,
+        };
+        if self.st.cfg.weather.found != found {
+            self.set(|c| c.weather.found = found);
+        }
+        match p {
+            Fix::Off | Fix::Locked => self.later(Tick::Place, 2000),
+            Fix::Unknown if self.st.cfg.weather.found.is_none() => self.later(Tick::Weather, 5 * 60_000),
+            _ => {}
+        }
+        self.dirty |= topic::VIEW;
+    }
+    fn ask_weather(&self) {
+        if let Some(t) = self.st.cfg.weather.spot() {
+            jobs::weather(&self.link, t);
+        }
+    }
+    fn forget_towns(&mut self) {
+        self.st.towns.clear();
+        self.st.no_towns = "";
         self.dirty |= topic::VIEW;
     }
     /// Have ready what a panel is going to show.
@@ -2190,10 +2255,16 @@ impl App {
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }
-        if was.weather.town != now.weather.town {
+        let moved = was.weather.spot() != now.weather.spot();
+        if moved {
             self.st.weather = None;
-            self.st.towns.clear();
+        }
+        if (&was.weather.town, was.weather.here) != (&now.weather.town, now.weather.here) {
+            self.st.place = None;
+            self.forget_towns();
             self.later(Tick::Weather, 0);
+        } else if moved {
+            self.ask_weather();
         }
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events.clear();

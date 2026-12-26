@@ -14,6 +14,7 @@ pub mod media;
 pub mod net;
 pub mod nightlight;
 pub mod notify;
+pub mod place;
 pub mod power;
 pub mod privacy;
 pub mod scroll;

@@ -153,7 +153,7 @@ pub fn percent(v: f32) -> String {
     format!("{}%", (v.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
 const LOAD: (f32, f32) = (0.8, 0.92);
-const USED: (f32, f32) = (0.6, 0.85);
+const NEARLY: f32 = 0.85;
 
 fn step(v: f32, at: (f32, f32), colors: [Color; 3]) -> Color {
     colors[usize::from(v > at.0) + usize::from(v > at.1)]
@@ -168,9 +168,19 @@ pub struct Usage {
     pub track: Color,
     pub ink: Color,
 }
-pub fn usage(c: &Palette, colours: bool, used: f32) -> Usage {
-    let (fill, calm) = if colours { (step(used, USED, [c.good, c.warn, c.bad]), used <= USED.0) } else { (load_color(c, used), used <= LOAD.0) };
-    Usage { fill, ring: if calm && !colours { c.dim } else { fill }, track: if calm { c.track } else { fill.alpha(0.3) }, ink: if calm { c.text } else { fill } }
+pub fn own_color(st: &State, c: &Palette, p: &smooth_core::usage::Plan) -> Option<Color> {
+    let before = || st.accounts.iter().take_while(|x| x.id != p.id).filter(|x| x.maker == p.maker).count().min(2);
+    let brand = smooth_core::usage::brand(&p.maker);
+    let own = if c.dark { brand.dark } else { brand.light };
+    st.cfg.ai.colours.then(|| own.mix(c.text, 0.35 * before() as f32))
+}
+pub fn usage(c: &Palette, own: Option<Color>, used: f32) -> Usage {
+    if let Some(fill) = own {
+        let low = used > NEARLY;
+        return Usage { fill, ring: fill, track: if low { c.bad.alpha(0.45) } else { c.track }, ink: if low { c.bad } else { c.text } };
+    }
+    let (fill, calm) = (load_color(c, used), used <= LOAD.0);
+    Usage { fill, ring: if calm { c.dim } else { fill }, track: if calm { c.track } else { fill.alpha(0.3) }, ink: if calm { c.text } else { fill } }
 }
 /// How far a limit is used, in words.
 pub fn limit(ai: &Ai, used: f32) -> String {
@@ -351,9 +361,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     if none {
                         ui.p.ring(r.cx(), r.cy(), 10.6, 2.3, 0.0, c.dim, c.track);
                     }
-                    for (i, (_, w)) in on_bar(st).take(3).enumerate() {
+                    for (i, (p, w)) in on_bar(st).take(3).enumerate() {
                         let v = w.used / 100.0;
-                        let u = usage(&c, cfg.colours, v);
+                        let u = usage(&c, own_color(st, &c, p), v);
                         ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), u.ring, u.track);
                     }
                 });
@@ -365,14 +375,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                let u = usage(&c, cfg.colours, v);
+                let u = usage(&c, own_color(st, &c, p), v);
                 f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, u.fill, u.track));
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
-                f.sized(&percent(shown), "88%", 13.0, 600, c.text);
+                f.sized(&percent(shown), "88%", 13.0, 600, u.ink);
             }
         }
         Island::Github => {
@@ -824,14 +834,16 @@ pub fn code(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn usage_goes_from_green_over_orange_to_red() {
+    fn usage_keeps_its_own_colour_and_warns_in_red() {
         for dark in [true, false] {
             let c = super::Palette::liquid(dark, super::Color::WHITE, 0.6);
-            let fill = |on: bool, v: f32| super::usage(&c, on, v).fill;
-            assert_eq!([0.0, 0.6, 0.61, 0.85, 0.86, 1.0].map(|v| fill(true, v)), [c.good, c.good, c.warn, c.warn, c.bad, c.bad]);
-            assert_eq!([0.0, 0.8, 0.81, 0.92, 0.93, 1.0].map(|v| fill(false, v)), [c.accent, c.accent, c.warn, c.warn, c.bad, c.bad]);
-            assert_eq!([0.3, 0.7].map(|v| super::usage(&c, true, v).ink), [c.text, c.warn]);
-            assert_eq!([0.3, 0.7, 0.9].map(|v| super::usage(&c, false, v).ring), [c.dim, c.dim, c.warn]);
+            let own = Some(smooth_core::usage::brand("Claude").dark);
+            let of = |v: f32| super::usage(&c, own, v);
+            assert_eq!([0.3, 0.7, 0.9].map(|v| Some(of(v).fill)), [own; 3]);
+            assert_eq!([0.3, 0.7, 0.9].map(|v| of(v).ink), [c.text, c.text, c.bad]);
+            assert_eq!([of(0.7).track, of(1.0).track], [c.track, c.bad.alpha(0.45)]);
+            assert_eq!([0.0, 0.8, 0.81, 0.92, 0.93, 1.0].map(|v| super::usage(&c, None, v).fill), [c.accent, c.accent, c.warn, c.warn, c.bad, c.bad]);
+            assert_eq!([0.3, 0.7, 0.9].map(|v| super::usage(&c, None, v).ring), [c.dim, c.dim, c.warn]);
         }
     }
     #[test]

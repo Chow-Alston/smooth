@@ -32,7 +32,7 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
                 c.bar.show(Island::Ai, false);
             }
         }
-        Page::Feeds => c.weather.units = usual.weather.units,
+        Page::Feeds => c.weather = WeatherCfg { town: c.weather.town, ..usual.weather },
         Page::Privacy => (c.feeds.clipboard, c.home.agents) = (usual.feeds.clipboard, usual.home.agents),
         Page::About => c.general.updates = usual.general.updates,
     }
@@ -104,7 +104,7 @@ mod tests {
                 ..own.bar
             },
             home: Home { media: false, focus_minutes: 90, agents: true, ..own.home },
-            weather: WeatherCfg { units: Units::Fahrenheit, ..own.weather },
+            weather: WeatherCfg { units: Units::Fahrenheit, here: true, found: Some(Town::around(1.0, 2.0)), ..own.weather },
             search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false },
             alerts: Alerts { do_not_disturb: true, in_pill: false, codes: false, seconds: 20, agents: Agents::All, shots: false, remind: -1, muted: vec!["d".into()] },
             games: Games { step_aside: false, ..own.games },

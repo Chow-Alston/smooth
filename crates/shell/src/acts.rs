@@ -661,7 +661,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Field::Town => {
-                if let Some(t) = self.st.towns.first().cloned() {
+                if let Some(t) = self.st.towns.first().filter(|_| self.st.towns_for == text).cloned() {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| c.weather.town = Some(t));

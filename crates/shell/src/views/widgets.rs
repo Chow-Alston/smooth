@@ -203,7 +203,7 @@ fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
 fn weather(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(w) = &st.weather else { return };
-    let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
+    let town = st.cfg.weather.spot().map_or("", |t| if t.name.is_empty() { tr("My location") } else { &t.name });
     let mut h = a.cut_top(64.0);
     ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(60.0), Ui::style(42.0, 400, c.text, smooth_compose::Align::Left));
     h.cut_left(8.0);
@@ -311,6 +311,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let mut q = r.inset(15.0, 13.0);
     let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
     h.h = 22.0;
+    let own = own_color(st, &c, p);
     // The program of that service lends its icon, if it is here.
     let app = program(&st.apps, &p.maker);
     let icon = h.cut_left(22.0);
@@ -334,7 +335,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let w = w.current(now);
         let v = w.used / 100.0;
         let shown = st.cfg.ai.shown(v);
-        let u = usage(&c, st.cfg.ai.colours, v);
+        let u = usage(&c, own, v);
         let mut t = l.cut_top(20.0);
         ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, u.ink);
         let left = w.resets_at - now;

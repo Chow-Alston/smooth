@@ -51,8 +51,9 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Index(os::index::Event),
     Recycled(String, Result<bool, String>),
-    Weather(Option<Weather>),
-    Towns(Vec<Town>),
+    Weather(Town, Option<Weather>),
+    Towns(String, Option<Vec<Town>>),
+    Place(os::place::Fix),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
@@ -311,14 +312,30 @@ pub fn weather(link: &Link, t: &Town) {
         "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
         t.lat, t.lon
     );
-    let link = link.clone();
-    thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
+    let (link, t) = (link.clone(), t.clone());
+    thread("weather", move || link.send(Msg::Weather(t, os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
+const WHOLE: usize = 3;
 pub fn towns(link: &Link, name: &str) {
-    let lang = if smooth_core::i18n::polish() { "pl" } else { "en" };
-    let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
+    let (link, name, polish) = (link.clone(), name.to_string(), smooth_core::i18n::polish());
+    thread("towns", move || {
+        let q = smooth_core::search::encode(&name);
+        let lang = if polish { "pl" } else { "en" };
+        let known = os::web::get(&format!("https://geocoding-api.open-meteo.com/v1/search?count=30&language={lang}&name={q}")).ok().map(|j| feeds::towns(&j, &name));
+        let more = if known.as_deref().is_some_and(feeds::sure) || name.chars().count() < WHOLE {
+            None
+        } else {
+            let lang = if polish { "default" } else { "en" };
+            os::web::get(&format!("https://photon.komoot.io/api/?limit=15&lang={lang}&layer=city&layer=district&layer=county&q={q}")).ok().map(|j| feeds::places(&j))
+        };
+        let answered = known.is_some() || more.is_some();
+        let all = known.into_iter().chain(more).flatten().collect();
+        link.send(Msg::Towns(name, answered.then(|| feeds::best(all))));
+    });
+}
+pub fn place(link: &Link) {
     let link = link.clone();
-    thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
+    thread("place", move || link.send(Msg::Place(os::place::find())));
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
 pub fn calendars(link: &Link, urls: Vec<String>) {

@@ -1,4 +1,5 @@
 //! How much of an AI plan is used up, read from what the tools leave on this PC.
+use crate::color::{rgb, Color};
 use crate::config::{Ai, Number, Seat};
 use crate::date::{Date, DAY};
 use serde_json::Value;
@@ -12,6 +13,22 @@ pub struct Window {
     /// Unix seconds; 0 when nobody said.
     pub resets_at: i64,
     pub length: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Brand {
+    pub dark: Color,
+    pub light: Color,
+}
+const fn both(dark: u32, light: u32) -> Brand {
+    Brand { dark: rgb(dark), light: rgb(light) }
+}
+const BRANDS: [(&str, Brand); 2] = [("Claude", both(0xd97757, 0xcf6240)), ("Codex", both(0x2ba4e6, 0x1787c9))];
+const OTHERS: [Brand; 3] = [both(0x9b7bf0, 0x7c5ce0), both(0x28a86a, 0x15924f), both(0xe0609f, 0xd23f8c)];
+
+pub fn brand(maker: &str) -> Brand {
+    let known = BRANDS.iter().find(|b| b.0.eq_ignore_ascii_case(maker)).map(|b| b.1);
+    known.unwrap_or_else(|| OTHERS[maker.bytes().fold(0, |n: usize, b| n.wrapping_mul(31).wrapping_add(b.to_ascii_lowercase() as usize)) % OTHERS.len()])
 }
 
 /// One account somewhere.
@@ -302,6 +319,12 @@ mod tests {
         let p = |id: &str, seen| Plan { id: id.into(), seen, ..Default::default() };
         let m = merge(vec![p("a", 1), p("b", 5), p("a", 3), p("b", 2)]);
         assert_eq!(m.iter().map(|p| (p.id.as_str(), p.seen)).collect::<Vec<_>>(), [("a", 3), ("b", 5)]);
+    }
+    #[test]
+    fn every_maker_keeps_its_colour() {
+        assert_ne!(brand("Claude"), brand("Codex"));
+        assert_eq!((brand("codex"), brand("Someone")), (brand("Codex"), brand("someone")));
+        assert!(!BRANDS.iter().any(|b| b.1 == brand("Someone")));
     }
     #[test]
     fn one_account_of_each_service_is_on_the_bar() {

@@ -11,19 +11,81 @@ pub struct Town {
     pub lon: f64,
 }
 
+impl Town {
+    pub fn around(lat: f64, lon: f64) -> Town {
+        let round = |v: f64| (v * 100.0).round() / 100.0;
+        Town { name: String::new(), region: String::new(), lat: round(lat), lon: round(lon) }
+    }
+}
+
+const BIG: u64 = 10_000;
+const NEAR: f64 = 0.25;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Find {
+    pub town: Town,
+    rank: u8,
+}
+
+fn folded(s: &str) -> String {
+    s.chars().map(crate::search::fold).collect()
+}
+fn region(parts: &[&str], name: &str) -> String {
+    let mut v: Vec<&str> = vec![];
+    for p in parts {
+        if !p.is_empty() && *p != name && !v.contains(p) {
+            v.push(p);
+        }
+    }
+    v.join(", ")
+}
+
 /// Open-Meteo's geocoding answer: every town of that name, so the user can pick.
-pub fn towns(json: &str) -> Vec<Town> {
+pub fn towns(json: &str, query: &str) -> Vec<Find> {
     let v: Value = serde_json::from_str(json).unwrap_or_default();
-    let s = |x: &Value, k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    v["results"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|t| {
-            let region = [s(t, "admin1"), s(t, "country")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-            Some(Town { name: s(t, "name"), region, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()? })
-        })
-        .collect()
+    let query = folded(query.trim());
+    let one = |t: &Value| {
+        let s = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or("");
+        let (name, kind) = (s("name"), s("feature_code"));
+        if !kind.is_empty() && !kind.starts_with("PPL") {
+            return None;
+        }
+        let big = matches!(kind, "PPLC" | "PPLA" | "PPLA2") || t.get("population").and_then(Value::as_u64).is_some_and(|p| p >= BIG);
+        let rank = if big && folded(name).starts_with(&query) { 0 } else { 2 };
+        let within = if rank == 0 { "" } else { s("admin2") };
+        Some(Find { town: Town { name: name.into(), region: region(&[within, s("admin1"), s("country")], ""), lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()? }, rank })
+    };
+    v["results"].as_array().into_iter().flatten().filter_map(one).collect()
+}
+pub fn places(json: &str) -> Vec<Find> {
+    let v: Value = serde_json::from_str(json).unwrap_or_default();
+    let one = |f: &Value| {
+        let s = |k: &str| f["properties"].get(k).and_then(Value::as_str).unwrap_or("");
+        let rank = match (s("type"), s("osm_value")) {
+            (_, "village" | "hamlet" | "suburb" | "quarter" | "neighbourhood") => 2,
+            ("city", _) | (_, "borough") => 0,
+            ("county", _) => 1,
+            _ => 2,
+        };
+        let name = Some(s("name")).filter(|n| !n.is_empty())?;
+        let at = f["geometry"]["coordinates"].as_array()?;
+        Some(Find { town: Town { name: name.into(), region: region(&[s("city"), s("county"), s("state"), s("country")], name), lat: at.get(1)?.as_f64()?, lon: at.first()?.as_f64()? }, rank })
+    };
+    v["features"].as_array().into_iter().flatten().filter_map(one).collect()
+}
+pub fn sure(v: &[Find]) -> bool {
+    v.iter().any(|f| f.rank == 0)
+}
+pub fn best(mut v: Vec<Find>) -> Vec<Town> {
+    v.sort_by_key(|f| f.rank);
+    let mut out: Vec<Town> = vec![];
+    for t in v.into_iter().map(|f| f.town) {
+        let same = |o: &Town| folded(&o.name) == folded(&t.name) && (o.lat - t.lat).abs() < NEAR && (o.lon - t.lon).abs() < NEAR;
+        if !out.iter().any(same) {
+            out.push(t);
+        }
+    }
+    out
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,10 +204,33 @@ mod tests {
     #[test]
     fn picks_a_london() {
         let t = towns(
-            r#"{"results":[{"name":"London","admin1":"England","country":"United Kingdom","latitude":51.5,"longitude":-0.1},{"name":"London","admin1":"Ontario","country":"Canada","latitude":42.9,"longitude":-81.2}]}"#,
+            r#"{"results":[{"name":"London","admin1":"England","country":"United Kingdom","latitude":51.5,"longitude":-0.1,"feature_code":"PPLC","population":8961989},{"name":"London","admin1":"Ontario","country":"Canada","latitude":42.9,"longitude":-81.2,"feature_code":"PPL","population":346765},{"name":"London Bridge","latitude":51.5,"longitude":-0.1,"feature_code":"BDG"}]}"#,
+            "lond",
         );
-        assert_eq!(t[1].region, "Ontario, Canada");
-        assert!(towns("{}").is_empty() && towns("x").is_empty());
+        assert!(sure(&t));
+        let t = best(t);
+        assert_eq!((t.len(), t[1].region.as_str()), (2, "Ontario, Canada"));
+        assert!(towns("{}", "x").is_empty() && towns("x", "").is_empty() && places("{}").is_empty() && places("x").is_empty());
+    }
+    #[test]
+    fn a_district_comes_before_villages_of_that_name() {
+        let small = towns(r#"{"results":[{"name":"Yunusemre","admin1":"Giresun","admin2":"Piraziz","country":"Türkiye","latitude":40.9,"longitude":38.1,"feature_code":"PPL"}]}"#, "yunusemre");
+        assert!(!sure(&small));
+        let more = places(
+            r#"{"features":[
+            {"properties":{"type":"district","osm_value":"village","name":"Yunusemre","city":"Mihalıççık","state":"Eskişehir","country":"Türkiye"},"geometry":{"coordinates":[31.48,39.70]}},
+            {"properties":{"type":"county","osm_value":"county","name":"Yunusemre","state":"Manisa","country":"Türkiye"},"geometry":{"coordinates":[27.30,38.70]}},
+            {"properties":{"type":"city","osm_value":"town","name":"Yunusemre","state":"Manisa","country":"Türkiye"},"geometry":{"coordinates":[27.40,38.62]}},
+            {"properties":{"type":"city","osm_value":"town","name":""},"geometry":{"coordinates":[]}}]}"#,
+        );
+        let t = best(small.into_iter().chain(more).collect());
+        assert_eq!(t.iter().map(|t| (t.region.as_str(), t.lat)).collect::<Vec<_>>(), [("Manisa, Türkiye", 38.62), ("Piraziz, Giresun, Türkiye", 40.9), ("Mihalıççık, Eskişehir, Türkiye", 39.7)]);
+        assert!(sure(&towns(r#"{"results":[{"name":"Şehzadeler","latitude":1,"longitude":1,"feature_code":"PPLA2"}]}"#, "SEHZA")));
+    }
+    #[test]
+    fn a_position_is_only_known_roughly() {
+        let t = Town::around(38.614_024, 27.430_305);
+        assert_eq!((t.lat, t.lon), (38.61, 27.43));
     }
     #[test]
     fn reads_weather() {

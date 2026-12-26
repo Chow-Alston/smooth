@@ -5,8 +5,14 @@ those who use Smooth: what they will notice, in plain words.
 
 ## Next
 
+### New
+
+- Weather can use the place Windows knows: switch on *Use my location* under *Weather and accounts*. It is off until you do, and only a position rounded to about a kilometre goes to Open-Meteo.
+
 ### Better
 
+- The search for a town finds districts too, such as Şehzadeler or Kadıköy, and big places stand above villages of the same name.
+- *AI usage* shows every service in its own colour, so Claude and Codex are easy to tell apart. Red still says that a limit is nearly used up.
 - The sliders under *Scrolling* can be felt now. A hidden limit ate most of a higher speed, a shorter glide or a stronger boost, so pages went no further than before.
 - The page *Scrolling* itself scrolls with the settings you are changing, so you can try them right there.
 - *Reset* beside *How it feels* brings the usual feel back.

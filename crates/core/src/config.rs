@@ -214,7 +214,14 @@ pub struct Home {
 #[serde(default)]
 pub struct WeatherCfg {
     pub town: Option<Town>,
+    pub here: bool,
+    pub found: Option<Town>,
     pub units: Units,
+}
+impl WeatherCfg {
+    pub fn spot(&self) -> Option<&Town> {
+        self.found.as_ref().filter(|_| self.here).or(self.town.as_ref())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -375,7 +382,7 @@ impl Default for Home {
 }
 impl Default for WeatherCfg {
     fn default() -> Self {
-        Self { town: None, units: Units::Celsius }
+        Self { town: None, here: false, found: None, units: Units::Celsius }
     }
 }
 impl Default for SearchCfg {
@@ -506,6 +513,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_chosen_town_stands_in_until_a_position_is_known() {
+        let at = |lat| Some(Town::around(lat, 1.0));
+        let w = |here, found| WeatherCfg { town: at(1.0), here, found, ..Default::default() };
+        assert_eq!(w(false, None).spot(), at(1.0).as_ref());
+        assert_eq!(w(true, None).spot(), at(1.0).as_ref());
+        assert_eq!(w(true, at(2.0)).spot(), at(2.0).as_ref());
+        assert_eq!(w(false, at(2.0)).spot(), at(1.0).as_ref());
+        assert_eq!(WeatherCfg::default().spot(), None);
+    }
     #[test]
     fn round_trip() {
         let mut c = Config::default();
