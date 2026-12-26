@@ -255,6 +255,8 @@ const G_PRO: &[(u16, u8)] = &[(4150, 100), (3830, 50), (3780, 30), (3740, 20), (
 
 const COMPX_PLACE: Place = Place::Usage { page: 0xff02, usages: &[0x02], interface: None };
 const SONIX_PLACE: Place = Place::Usage { page: 0xff60, usages: &[0x61], interface: Some(3) };
+const STEELSERIES_PLACE: Place = Place::Output { interface: 3 };
+const HYPERX_PLACE: Place = Place::Usage { page: 0xff00, usages: &[0x01], interface: Some(2) };
 const RAZER_PLACE: Place = Place::Feature { len: RAZER_REPORT, interface: None };
 const fn mouse(name: &'static str, vendor: u16, products: &'static [u16], place: Place, questions: &'static [Question]) -> Family {
     Family { name, kind: Mouse, vendor, products, place, cable: false, only_bluetooth: false, rest: SOON, way: Way::Ask(questions) }
@@ -341,22 +343,22 @@ pub const FAMILIES: &[Family] = &[
     mouse("Razer Mouse", RAZER, &[0x0059, 0x005a, 0x0072, 0x0073, 0x007c, 0x007d], RAZER_PLACE, razer!(0x3f, RAZER_WAIT)),
     mouse("Razer Mouse", RAZER, &[0x001f, 0x0024, 0x0025, 0x0032, 0x003e, 0x003f, 0x0044, 0x0045, 0x007a, 0x007b, 0x0083], RAZER_PLACE, razer!(0xff, RAZER_WAIT)),
     keyboard("Razer Keyboard", RAZER, &[0x025c, 0x0271, 0x02ba, 0x0290, 0x0296, 0x02d5, 0x02d2], RAZER_PLACE, razer!(0x9f, RAZER_WAIT)),
-    mouse("SteelSeries Aerox 3", STEELSERIES, &[0x1838, 0x1878], Place::Output { interface: 3 }, aerox!(0xd2)),
-    on_cable(mouse("SteelSeries Aerox 3", STEELSERIES, &[0x183a, 0x187a], Place::Output { interface: 3 }, aerox!(0x92))),
-    mouse("SteelSeries Aerox 3 Gen 2", STEELSERIES, &[0x1890], Place::Output { interface: 3 }, aerox_gen_2!(0xd2)),
-    on_cable(mouse("SteelSeries Aerox 3 Gen 2", STEELSERIES, &[0x1892], Place::Output { interface: 3 }, aerox_gen_2!(0x92))),
-    mouse("SteelSeries Aerox 5", STEELSERIES, &[0x1852, 0x185c, 0x1860], Place::Output { interface: 3 }, aerox!(0xd2)),
-    on_cable(mouse("SteelSeries Aerox 5", STEELSERIES, &[0x1854, 0x185e, 0x1862], Place::Output { interface: 3 }, aerox!(0x92))),
-    mouse("SteelSeries Aerox 9", STEELSERIES, &[0x1858, 0x1874], Place::Output { interface: 3 }, aerox!(0xd2)),
-    on_cable(mouse("SteelSeries Aerox 9", STEELSERIES, &[0x185a, 0x1876], Place::Output { interface: 3 }, aerox!(0x92))),
-    mouse("SteelSeries Prime", STEELSERIES, &[0x1840, 0x1848], Place::Output { interface: 3 }, aerox!(0xd2)),
-    on_cable(mouse("SteelSeries Prime", STEELSERIES, &[0x1842, 0x184a], Place::Output { interface: 3 }, aerox!(0x92))),
-    mouse("SteelSeries Rival 3", STEELSERIES, &[0x1830, 0x1872], Place::Output { interface: 3 }, RIVAL),
+    mouse("SteelSeries Aerox 3", STEELSERIES, &[0x1838, 0x1878], STEELSERIES_PLACE, aerox!(0xd2)),
+    on_cable(mouse("SteelSeries Aerox 3", STEELSERIES, &[0x183a, 0x187a], STEELSERIES_PLACE, aerox!(0x92))),
+    mouse("SteelSeries Aerox 3 Gen 2", STEELSERIES, &[0x1890], STEELSERIES_PLACE, aerox_gen_2!(0xd2)),
+    on_cable(mouse("SteelSeries Aerox 3 Gen 2", STEELSERIES, &[0x1892], STEELSERIES_PLACE, aerox_gen_2!(0x92))),
+    mouse("SteelSeries Aerox 5", STEELSERIES, &[0x1852, 0x185c, 0x1860], STEELSERIES_PLACE, aerox!(0xd2)),
+    on_cable(mouse("SteelSeries Aerox 5", STEELSERIES, &[0x1854, 0x185e, 0x1862], STEELSERIES_PLACE, aerox!(0x92))),
+    mouse("SteelSeries Aerox 9", STEELSERIES, &[0x1858, 0x1874], STEELSERIES_PLACE, aerox!(0xd2)),
+    on_cable(mouse("SteelSeries Aerox 9", STEELSERIES, &[0x185a, 0x1876], STEELSERIES_PLACE, aerox!(0x92))),
+    mouse("SteelSeries Prime", STEELSERIES, &[0x1840, 0x1848], STEELSERIES_PLACE, aerox!(0xd2)),
+    on_cable(mouse("SteelSeries Prime", STEELSERIES, &[0x1842, 0x184a], STEELSERIES_PLACE, aerox!(0x92))),
+    mouse("SteelSeries Rival 3", STEELSERIES, &[0x1830, 0x1872], STEELSERIES_PLACE, RIVAL),
     mouse("SteelSeries Rival 650", STEELSERIES, &[0x1726], Place::Output { interface: 0 }, RIVAL),
     on_cable(mouse("SteelSeries Rival 650", STEELSERIES, &[0x172b], Place::Output { interface: 0 }, RIVAL)),
-    mouse("HyperX Pulsefire Haste 2", HP, &[0x0f98, 0x0ab5, 0x0da0], Place::Usage { page: 0xff00, usages: &[0x01], interface: Some(2) }, HASTE_2),
-    on_cable(mouse("HyperX Pulsefire Haste 2", HP, &[0x0d97], Place::Usage { page: 0xff00, usages: &[0x01], interface: Some(2) }, HASTE_2)),
-    mouse("HyperX Pulsefire Dart", 0x0951, &[0x16e1], Place::Usage { page: 0xff00, usages: &[0x01], interface: Some(2) }, DART),
+    mouse("HyperX Pulsefire Haste 2", HP, &[0x0f98, 0x0ab5, 0x0da0], HYPERX_PLACE, HASTE_2),
+    on_cable(mouse("HyperX Pulsefire Haste 2", HP, &[0x0d97], HYPERX_PLACE, HASTE_2)),
+    mouse("HyperX Pulsefire Dart", 0x0951, &[0x16e1], HYPERX_PLACE, DART),
     mouse("Glorious Mouse", 0x258a, &[0x2011, 0x2022, 0x2027, 0x2034], Place::Feature { len: 65, interface: Some(2) }, GLORIOUS),
     mouse("Endgame Gear Mouse", 0x3367, &[0x1970], Place::Usage { page: 0xff01, usages: &[0x02], interface: None }, ENDGAME),
     hidpp(0xff00, &[0x01, 0x02]),

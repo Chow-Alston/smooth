@@ -192,6 +192,10 @@ impl Out {
     }
 }
 
+fn filled(r: Rect, value: f32) -> Rect {
+    rect(r.x, r.y, (r.w * value.min(1.0)).max(r.h), r.h)
+}
+
 pub struct Ui<'a, 'p> {
     pub p: &'a mut Painter<'p>,
     pub st: &'a State,
@@ -301,13 +305,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         let q = r.h / 2.0;
         self.p.fill(r, q, self.c.track);
         if value > 0.0 {
-            self.p.fill(rect(r.x, r.y, (r.w * value.min(1.0)).max(r.h), r.h), q, color);
+            self.p.fill(filled(r, value), q, color);
         }
     }
     pub fn charging_meter(&mut self, r: Rect, value: f32, color: Color) {
         self.meter(r, value, color);
         if value > 0.0 && self.st.look.animations {
-            self.out.glows.push((rect(r.x, r.y, (r.w * value.min(1.0)).max(r.h), r.h), color));
+            self.out.glows.push((filled(r, value), color));
         }
     }
     /// A thick slider with an icon inside.

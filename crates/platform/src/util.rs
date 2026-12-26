@@ -51,7 +51,7 @@ pub fn windows_dir() -> String {
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
-const EPOCH: i64 = 11_644_473_600;
+pub(crate) const EPOCH: i64 = 11_644_473_600;
 /// Seconds of local time for a moment in UTC, daylight saving included.
 pub fn to_local(utc: i64) -> i64 {
     unsafe {

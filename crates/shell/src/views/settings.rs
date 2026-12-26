@@ -187,9 +187,11 @@ impl List<'_, '_, '_> {
         }
     }
     fn knob(&mut self, title: &str, sub: &str, k: Knob) {
+        self.slider(title, sub, k.place(&self.ui.st.cfg.look), Slide::Knob(k));
+    }
+    fn slider(&mut self, title: &str, sub: &str, place: f32, to: Slide) {
         if let Some(q) = self.row(title, sub, 230.0) {
-            let place = k.place(&self.ui.st.cfg.look);
-            self.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), place, None, title, Slide::Knob(k));
+            self.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), place, None, title, to);
         }
     }
     fn reset(&mut self, title: &str, sub: &str, page: Option<Page>) {
@@ -284,10 +286,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Background"), tr("What shows through the glass"), &backgrounds(cfg.look.glass, clear));
             l.switch(tr("Transparency effects"), tr("A Windows setting for all programs. Live and Wallpaper need it"), clear, Act::Transparency(!clear));
             if !l.ui.st.solid() {
-                if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
-                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-                    l.ui.slider(r, cfg.look.tint / Look::THICKEST, None, tr("Tint"), Slide::Tint);
-                }
+                l.slider(tr("Tint"), tr("How strongly the glass is coloured"), cfg.look.tint / Look::THICKEST, Slide::Tint);
             }
             let liquid = cfg.look.glass == Glass::Liquid;
             if liquid {

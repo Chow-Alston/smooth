@@ -337,6 +337,9 @@ impl Later {
     }
 }
 
+/// How long a login code is offered.
+pub const CODE: Duration = Duration::from_secs(45);
+
 /// Something the pill says for a few seconds.
 #[derive(Clone, Debug)]
 pub struct Toast {
@@ -748,7 +751,7 @@ impl State {
         self.code.as_ref().is_some_and(|c| c.until > now && c.copied) || self.code_grows_old().is_some_and(|t| t > now)
     }
     pub fn code_grows_old(&self) -> Option<Instant> {
-        self.code.as_ref().filter(|c| !c.copied)?.until.checked_sub(crate::app::CODE)?.checked_add(Duration::from_secs(self.cfg.alerts.seconds as u64))
+        self.code.as_ref().filter(|c| !c.copied)?.until.checked_sub(CODE)?.checked_add(Duration::from_secs(self.cfg.alerts.seconds as u64))
     }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {

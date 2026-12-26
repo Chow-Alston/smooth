@@ -54,9 +54,7 @@ pub(super) fn scrolling(l: &mut List) {
             Dial::Boost => tr("Boost for quick turns"),
             Dial::Soft => tr("Soft start"),
         };
-        if let Some(q) = l.row(title, d.text(f).as_deref().unwrap_or(tr("Off")), 230.0) {
-            l.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), d.place(f), None, title, Slide::Wheel(d));
-        }
+        l.slider(title, d.text(f).as_deref().unwrap_or(tr("Off")), d.place(f), Slide::Wheel(d));
     }
     let flip = |g: fn(&mut Feel)| {
         let app = st.program.clone();
