@@ -123,6 +123,7 @@ pub enum Island {
     Alarms,
     Shutdown,
     Tray,
+    Charge,
     ShowDesktop,
 }
 
@@ -142,6 +143,7 @@ impl Island {
         Island::Alarms,
         Island::Shutdown,
         Island::Tray,
+        Island::Charge,
         Island::ShowDesktop,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
@@ -304,6 +306,7 @@ pub struct Alerts {
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub remind: i64,
+    pub low_charge: bool,
     pub muted: Vec<String>,
 }
 
@@ -461,7 +464,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, position: Position::Bar, codes: true, seconds: 6, agents: Agents::Off, shots: true, remind: 10, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, position: Position::Bar, codes: true, seconds: 6, agents: Agents::Off, shots: true, remind: 10, low_charge: true, muted: vec![] }
     }
 }
 impl Default for Games {

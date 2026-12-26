@@ -824,6 +824,11 @@ impl Overlay {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
 
+    pub fn resting(&self, st: &State, i: Island) -> Option<Rect> {
+        let (_, s) = self.bar.iter().find(|b| b.0 == i)?;
+        Some(if matches!(s.what, What::Island(_)) { s.rect } else { layout::foot(st, s.rect) })
+    }
+
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&mut self, x: Option<f32>, motion: Motion) {
         self.moved = Instant::now();

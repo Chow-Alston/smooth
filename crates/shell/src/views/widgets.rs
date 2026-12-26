@@ -13,6 +13,7 @@ use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
+const DEVICE: f32 = 72.0;
 const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
@@ -31,6 +32,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
+            Island::Charge => (330.0, (PAD * 2.0 + 34.0 + st.charges.len().max(1) as f32 * DEVICE).min(max)),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 96.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
@@ -132,6 +134,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             a.cut_top(6.0);
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Open(What::Storage));
         }
+        Island::Charge => devices(ui, a),
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
@@ -162,6 +165,30 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         _ => {}
+    }
+}
+
+fn devices(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    title(ui, &mut a, tr("Device charge"), "");
+    a.cut_top(4.0);
+    if st.charges.is_empty() {
+        return ui.center(tr("No wireless devices"), a, 13.0, 400, c.dim);
+    }
+    for d in &st.charges {
+        let r = a.cut_top(DEVICE).inset(0.0, 4.0);
+        ui.card(r);
+        let mut q = r.inset(14.0, 9.0);
+        ui.p.icon(charge_glyph(d.kind), q.cut_left(22.0), 18.0, c.text);
+        q.cut_left(12.0);
+        let bar = q.cut_bottom(8.0);
+        ui.meter(rect(bar.x, bar.y, bar.w, 6.0), d.percent as f32 / 100.0, charge_color(&c, d));
+        let mut t = if d.charging { q.cut_top(18.0) } else { q };
+        ui.right(&smooth_core::i18n::percent(d.percent), t.cut_right(48.0), 13.0, 600, c.text);
+        ui.text(&d.name, t, 13.0, 600, c.text);
+        if d.charging {
+            ui.text(tr("Charging"), q.cut_top(16.0), 11.5, 400, c.dim);
+        }
     }
 }
 

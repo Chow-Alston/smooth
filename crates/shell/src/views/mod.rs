@@ -46,6 +46,7 @@ pub mod topic {
     pub const TURN: u32 = 1 << 24;
     pub const STORAGE: u32 = 1 << 25;
     pub const PLAYERS: u32 = 1 << 26;
+    pub const CHARGE: u32 = 1 << 27;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -83,6 +84,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) | What::Notice => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
+        What::Island(I::Charge) | What::Widget(I::Charge) => CHARGE,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
@@ -104,7 +106,7 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
-        What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
+        What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER | CHARGE,
         What::Weather => WEATHER,
         What::Storage => STORAGE | VIEW,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,

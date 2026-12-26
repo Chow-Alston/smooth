@@ -10,6 +10,7 @@ use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::charge::{Charge, Warner};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, DiskShows, Edge, Feel, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
@@ -23,6 +24,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
+use smooth_platform::charge::{self, Need};
 use smooth_platform::place::Fix;
 use smooth_platform::{audio, index, keys, media, net, nightlight, notify, power, scroll, taskbar, tray, util, wins};
 use std::collections::{HashMap, HashSet};
@@ -142,6 +144,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
+    pub charge: Sender<charge::Cmd>,
     pub clips: Sender<()>,
     pub loader: Loader,
     pub index: smooth_platform::index::Index,
@@ -183,6 +186,8 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    warner: Warner,
+    need: Need,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     pub away: HashSet<u32>,
@@ -292,6 +297,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
+            charge: charge::start(link.post(Msg::Charges)),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
             index: smooth_platform::index::start(link.post(Msg::Index)),
@@ -313,6 +319,8 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            warner: Warner::default(),
+            need: Need::Nothing,
             agents_at: None,
             away: HashSet::new(),
             hover: None,
@@ -532,6 +540,10 @@ impl App {
             );
         } else if !stats {
             self.cancel(Tick::Stats);
+        }
+        let need = charge_need(self.shown.panel.as_ref().map(|p| &p.what), bar && self.st.cfg.bar.order.contains(&Island::Charge), self.st.cfg.alerts.low_charge);
+        if std::mem::replace(&mut self.need, need) != need {
+            let _ = self.to.charge.send(charge::Cmd::Need(need));
         }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
@@ -1053,6 +1065,7 @@ impl App {
                     self.dirty |= topic::SOUND;
                 }
             }
+            Msg::Charges(v) => self.charged(v),
             Msg::Schemes((mode, plans)) => {
                 if (st.mode, &st.plans) != (mode, &plans) {
                     (st.mode, st.plans) = (mode, plans);
@@ -1810,6 +1823,7 @@ impl App {
             None => self.here(),
         });
         let island = match &what {
+            What::Widget(Island::Charge) if self.st.charges.is_empty() || !self.st.cfg.bar.order.contains(&Island::Charge) => Island::Status,
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
@@ -1819,7 +1833,7 @@ impl App {
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&self.st, &what).is_none() {
-                return s.island(island).or_else(|| s.island(Island::Pill));
+                return s.resting(&self.st, island).or_else(|| s.resting(&self.st, Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
             let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
@@ -2257,6 +2271,18 @@ impl App {
             }
         }
     }
+    fn charged(&mut self, mut v: Vec<Charge>) {
+        v.sort_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
+        if v == self.st.charges {
+            return;
+        }
+        self.st.charges = v;
+        self.dirty |= topic::CHARGE;
+        let news = low_charge(&mut self.warner, &self.st.charges);
+        if let Some((title, body)) = news.filter(|_| self.st.cfg.alerts.low_charge && !self.quiet()) {
+            self.say(&title, &body);
+        }
+    }
     /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
     fn agents(&mut self, now: Option<Vec<Agent>>) {
         let was = std::mem::replace(&mut self.st.agents, now);
@@ -2590,6 +2616,23 @@ impl App {
     }
 }
 
+fn charge_need(panel: Option<&What>, island: bool, warn: bool) -> Need {
+    if island || matches!(panel, Some(What::Widget(Island::Charge) | What::Quick(Quick::Main | Quick::Bluetooth))) {
+        Need::OnScreen
+    } else if warn {
+        Need::Warnings
+    } else {
+        Need::Nothing
+    }
+}
+
+fn low_charge(warner: &mut Warner, all: &[Charge]) -> Option<(String, String)> {
+    let mut low = warner.news(all);
+    low.sort_by_key(|d| d.percent);
+    let mut lines = low.iter().map(|d| format!("{}: {}", d.name, tr("{} left").replace("{}", &smooth_core::i18n::percent(d.percent))));
+    Some((lines.next()?, lines.collect::<Vec<_>>().join("\n")))
+}
+
 /// Whether Smooth should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -2635,6 +2678,26 @@ mod tests {
         // Disabling the setting exits game mode immediately even while native Start is open.
         assert!(!step_aside_game(false, true, true, true, false));
         assert!(!step_aside_game(false, true, true, false, true));
+    }
+    #[test]
+    fn charge_is_asked_for_only_as_much_as_needed() {
+        for panel in [What::Widget(Island::Charge), What::Quick(Quick::Main), What::Quick(Quick::Bluetooth)] {
+            assert_eq!(charge_need(Some(&panel), false, false), Need::OnScreen);
+        }
+        assert_eq!(charge_need(None, true, false), Need::OnScreen);
+        for panel in [None, Some(&What::Home), Some(&What::Quick(Quick::Wifi))] {
+            assert_eq!(charge_need(panel, false, true), Need::Warnings);
+            assert_eq!(charge_need(panel, false, false), Need::Nothing);
+        }
+    }
+    #[test]
+    fn a_low_charge_is_told_once_and_the_lowest_first() {
+        let device = |name: &str, percent| Charge { id: name.into(), name: name.into(), percent, ..Default::default() };
+        let mut warner = Warner::default();
+        let all = [device("Gamepad", 20), device("Mouse", 60), device("Keyboard", 9)];
+        assert_eq!(low_charge(&mut warner, &all), Some(("Keyboard: 9% left".into(), "Gamepad: 20% left".into())));
+        assert_eq!(low_charge(&mut warner, &all), None);
+        assert_eq!(low_charge(&mut warner, &[device("Gamepad", 10)]), Some(("Gamepad: 10% left".into(), String::new())));
     }
     #[test]
     fn stale_levels_after_pause_are_ignored() {

@@ -663,3 +663,7 @@ Smooth keeps a list of the files on this PC = Smooth prowadzi listę plików na 
 This folder is empty = Ten folder jest pusty
 This drive could not be read = Nie udało się odczytać tego dysku
 Search with = Szukaj w
+Device charge = Poziom baterii urządzeń
+No wireless devices = Brak urządzeń bezprzewodowych
+Low charge = Niski poziom baterii
+At 20 and 10 percent = Przy 20 i 10 procentach
