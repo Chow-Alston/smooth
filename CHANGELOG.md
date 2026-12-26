@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Better
+
+- The colour fringe of Liquid Glass is a soft rainbow now, and what lies behind the edge bends in one smooth curve. It was cut into small jagged pieces before.
+
 ## 0.5.4
 
 ### Fixed

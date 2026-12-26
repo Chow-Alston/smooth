@@ -88,16 +88,16 @@ struct Picture {
 struct Sight {
     nothing: ICompositionSurface,
     picture: Option<Picture>,
-    brushes: Vec<(CompositionSurfaceBrush, f32)>,
+    brushes: Vec<CompositionSurfaceBrush>,
     waits: bool,
     veiled: Vec<(ContainerVisual, SpriteVisual)>,
 }
 
 impl Sight {
-    fn put(&self, (brush, scale): &(CompositionSurfaceBrush, f32)) -> Result<()> {
+    fn put(&self, brush: &CompositionSurfaceBrush) -> Result<()> {
         let Some(p) = &self.picture else { return brush.SetSurface(&self.nothing) };
-        brush.SetScale(Vector2 { X: p.scale * scale, Y: p.scale * scale })?;
-        brush.SetTransformMatrix(Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: p.from.0 / SHRINK * scale, M32: p.from.1 / SHRINK * scale })?;
+        brush.SetScale(Vector2 { X: p.scale, Y: p.scale })?;
+        brush.SetTransformMatrix(Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: p.from.0 / SHRINK, M32: p.from.1 / SHRINK })?;
         brush.SetSurface(&p.surface)
     }
     fn change(&mut self, picture: Option<Picture>) -> Result<()> {
@@ -113,12 +113,12 @@ impl Sight {
 
 pub(crate) struct Seen {
     sight: Rc<RefCell<Sight>>,
-    brushes: Vec<CompositionSurfaceBrush>,
+    brush: CompositionSurfaceBrush,
 }
 
 impl Drop for Seen {
     fn drop(&mut self) {
-        self.sight.borrow_mut().brushes.retain(|b| !self.brushes.contains(&b.0));
+        self.sight.borrow_mut().brushes.retain(|b| *b != self.brush);
     }
 }
 
@@ -128,49 +128,28 @@ pub struct Scene {
     ground: Option<Ground>,
     size: Vector2,
     clear: CompositionEffectFactory,
-    split: CompositionEffectFactory,
 }
 
 pub struct Patch {
     pub clear: CompositionEffectBrush,
-    pub split: CompositionEffectBrush,
     pub origin: [String; 2],
     pub size: [String; 2],
     pub(crate) seen: Seen,
 }
 
-struct Part {
-    windows: &'static HSTRING,
-    ground: &'static HSTRING,
-    share: [f32; 3],
-    side: f32,
+const WINDOWS: &HSTRING = h!("windows");
+const GROUND: &HSTRING = h!("ground");
+
+fn mirrored(name: &HSTRING) -> Result<IGraphicsEffectSource> {
+    Effect::mirror(CompositionEffectSourceParameter::Create(name)?.cast()?).cast()
 }
 
-impl Part {
-    fn scale(&self, amount: f32) -> f32 {
-        1.0 + self.side * SPREAD * amount
-    }
-}
-
-const SPREAD: f32 = 0.016;
-const CLEAR: [Part; 1] = [Part { windows: h!("windows"), ground: h!("ground"), share: [1.0, 1.0, 1.0], side: 0.0 }];
-const SPLIT: [Part; 2] =
-    [Part { windows: h!("warm"), ground: h!("warmground"), share: [1.0, 0.5, 0.0], side: 1.0 }, Part { windows: h!("cold"), ground: h!("coldground"), share: [0.0, 0.5, 1.0], side: -1.0 }];
-
-fn joined(parts: &[Part], name: impl Fn(&Part) -> &'static HSTRING) -> Result<IGraphicsEffectSource> {
-    let seen = |p: &Part| Effect::mirror(CompositionEffectSourceParameter::Create(name(p))?.cast()?).cast::<IGraphicsEffectSource>();
-    match parts {
-        [one] => seen(one),
-        _ => Effect::sum(parts.iter().map(|p| Effect::only(seen(p)?, p.share, parts.len()).cast()).collect::<Result<_>>()?).cast(),
-    }
-}
-
-fn look(c: &Compositor, parts: &[Part], plain: Option<Color>, dark: bool) -> Result<CompositionEffectFactory> {
-    let windows = joined(parts, |p| p.windows)?;
+fn look(c: &Compositor, plain: Option<Color>, dark: bool) -> Result<CompositionEffectFactory> {
+    let windows = mirrored(WINDOWS)?;
     let windows = if dark { Effect::tone(Effect::saturation(windows, boost(dark)).cast()?, tone(dark)) } else { Effect::saturation(Effect::tone(windows, tone(dark)).cast()?, boost(dark)) };
     let ground = match plain {
         Some(p) => Effect::fill([p.r, p.g, p.b, 1.0]).cast()?,
-        None => joined(parts, |p| p.ground)?,
+        None => mirrored(GROUND)?,
     };
     c.CreateEffectFactory(&Effect::over(ground, windows.cast()?))
 }
@@ -192,44 +171,34 @@ impl Scene {
         sight.veiled.push((glass.clone(), before.clone()));
         Ok(())
     }
-    pub fn patch(&self, c: &Compositor, reach: f32, fringe: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
+    pub fn patch(&self, c: &Compositor, reach: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
         let margin = (reach / SHRINK).ceil() + 1.0;
         let sides = [("px", "w", "ax", self.size.X), ("py", "h", "ay", self.size.Y)];
         let near = |i: usize| format!("(g.{} - g.{} * g.{})", sides[i].0, sides[i].1, sides[i].2);
         let origin = [0, 1].map(|i| format!("(Floor({} / {SHRINK}) - {margin})", near(i)));
         let whole = sides.map(|(_, side, ..)| format!("(Ceil(g.{side} / {SHRINK} / {STEP}) * {STEP} + {})", margin * 2.0 + 1.0));
 
-        let aim = |b: &CompositionSurfaceBrush, scale: f32| -> Result<()> {
+        let aim = |b: &CompositionSurfaceBrush| -> Result<()> {
             b.SetStretch(CompositionStretch::None)?;
             b.SetHorizontalAlignmentRatio(0.0)?;
             b.SetVerticalAlignmentRatio(0.0)?;
-            let at = [0, 1].map(|i| format!("(({} + g.{} / 2) / {SHRINK} - {}) * {} - {} * {scale}", near(i), sides[i].1, origin[i], 1.0 - scale, origin[i]));
-            b.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector2({}, {})", at[0], at[1])))?)
+            b.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector2(-{}, -{})", origin[0], origin[1])))?)
         };
-        let mut seen = Seen { sight: self.sight.clone(), brushes: vec![] };
-        let mut brush = |factory: &CompositionEffectFactory, parts: &[Part]| -> Result<CompositionEffectBrush> {
-            let b = factory.CreateBrush()?;
-            for p in parts {
-                let windows = c.CreateSurfaceBrush()?;
-                let scale = p.scale(fringe);
-                aim(&windows, scale)?;
-                let entry = (windows.clone(), scale);
-                let mut sight = self.sight.borrow_mut();
-                sight.put(&entry)?;
-                b.SetSourceParameter(p.windows, &windows)?;
-                sight.brushes.push(entry);
-                seen.brushes.push(windows);
-                if let Some(g) = &self.ground {
-                    let ground = c.CreateSurfaceBrushWithSurface(&g.surface)?;
-                    aim(&ground, scale)?;
-                    ground.SetScale(Vector2 { X: g.scale.X * scale, Y: g.scale.Y * scale })?;
-                    b.SetSourceParameter(p.ground, &ground)?;
-                }
-            }
-            Ok(b)
-        };
-        let (clear, split) = (brush(&self.clear, &CLEAR)?, brush(&self.split, &SPLIT)?);
-        Ok(Patch { clear, split, origin, size: whole, seen })
+        let clear = self.clear.CreateBrush()?;
+        let windows = c.CreateSurfaceBrush()?;
+        aim(&windows)?;
+        clear.SetSourceParameter(WINDOWS, &windows)?;
+        if let Some(g) = &self.ground {
+            let ground = c.CreateSurfaceBrushWithSurface(&g.surface)?;
+            aim(&ground)?;
+            ground.SetScale(g.scale)?;
+            clear.SetSourceParameter(GROUND, &ground)?;
+        }
+        let mut sight = self.sight.borrow_mut();
+        sight.put(&windows)?;
+        sight.brushes.push(windows.clone());
+        let seen = Seen { sight: self.sight.clone(), brush: windows };
+        Ok(Patch { clear, origin, size: whole, seen })
     }
 }
 
@@ -272,13 +241,13 @@ impl Desktop {
 
         let ground = floor(wall, small)?;
         let bare = ground.is_none().then_some(plain);
-        let (clear, split) = (look(c, &CLEAR, bare, dark)?, look(c, &SPLIT, bare, dark)?);
+        let clear = look(c, bare, dark)?;
         Ok(Desktop {
             gfx: gfx.clone(),
             win: HWND(win as _),
             windows,
             flat: Some(flat),
-            scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![], waits: true, veiled: vec![] })), ground, size: small, clear, split },
+            scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![], waits: true, veiled: vec![] })), ground, size: small, clear },
             worn: (bare, dark),
             device: gfx.generation(),
             since: None,
@@ -297,7 +266,7 @@ impl Desktop {
         let worn = (ground.is_none().then_some(plain), dark);
         if worn != self.worn {
             let c = &self.gfx.compositor;
-            (self.scene.clear, self.scene.split) = (look(c, &CLEAR, worn.0, dark)?, look(c, &SPLIT, worn.0, dark)?);
+            self.scene.clear = look(c, worn.0, dark)?;
             self.worn = worn;
         }
         self.scene.ground = ground;
@@ -444,7 +413,7 @@ impl Drop for Desktop {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use smooth_shapes::color::rgb;
 
@@ -532,7 +501,7 @@ mod tests {
         }
         let patch = d
             .scene
-            .patch(c, 20.0, 1.0, |e| {
+            .patch(c, 20.0, |e| {
                 let x = c.CreateExpressionAnimationWithExpression(e)?;
                 x.SetReferenceParameter(h!("g"), &shape)?;
                 Ok(x)
@@ -544,42 +513,33 @@ mod tests {
         let stage = c.CreateContainerVisual().unwrap();
         stage.SetSize(Vector2 { X: w as f32, Y: h as f32 }).unwrap();
         stage.Children().unwrap().InsertAtTop(&sprite).unwrap();
-        let mut seen = |area: Rect, brush: &CompositionEffectBrush| {
+        let mut seen = |area: Rect| {
             let flat = d.flat.as_mut().unwrap();
             flat.look(&gfx, &d.windows, &d.scene.sight, Some(area)).unwrap();
             until(&flat.next.as_ref().unwrap().0);
             assert!(!flat.look(&gfx, &d.windows, &d.scene.sight, None).unwrap());
-            sprite.SetBrush(brush).unwrap();
             let picture = until(&gfx.capture(&stage, SizeInt32 { Width: w, Height: h }).unwrap());
             gfx.read(&picture, w as u32, h as u32).unwrap()
         };
-        for brush in [&patch.clear, &patch.split] {
-            let whole = seen(rect(0.0, 0.0, size.0, size.1), brush);
-            assert!(whole.iter().any(|b| *b > 100) && whole.chunks(4).any(|p| p != &whole[..4]));
-            let part = seen(tiled(glass.inset(-60.0, -60.0), size), brush);
-            let most = whole.iter().zip(&part).map(|(a, b)| a.abs_diff(*b)).max();
-            assert!(most <= Some(2), "{most:?}");
-        }
+        sprite.SetBrush(&patch.clear).unwrap();
+        let whole = seen(rect(0.0, 0.0, size.0, size.1));
+        assert!(whole.iter().any(|b| *b > 100) && whole.chunks(4).any(|p| p != &whole[..4]));
+        let part = seen(tiled(glass.inset(-60.0, -60.0), size));
+        let most = whole.iter().zip(&part).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(most <= Some(2), "{most:?}");
     }
-    #[test]
-    fn no_fringe_means_no_split() {
-        assert!(SPLIT.iter().all(|p| p.scale(0.0) == 1.0));
-        assert_eq!(SPLIT.each_ref().map(|p| p.scale(1.0)), [1.0 + SPREAD, 1.0 - SPREAD]);
-        assert_eq!(CLEAR[0].scale(2.0), 1.0);
-    }
-
-    const SIZE: (f32, f32) = (1280.0, 720.0);
+    pub(crate) const SIZE: (f32, f32) = (1280.0, 720.0);
     const RED: usize = 2;
     const GREEN: usize = 1;
     const BLUE: usize = 0;
 
-    fn stage() -> (windows::System::DispatcherQueueController, Rc<Gfx>) {
+    pub(crate) fn stage() -> (windows::System::DispatcherQueueController, Rc<Gfx>) {
         use windows::Win32::System::WinRT::*;
         let _ = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) };
         let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
         (unsafe { CreateDispatcherQueueController(options) }.unwrap(), Gfx::new().unwrap())
     }
-    fn sheet(gfx: &Gfx, color: u32) -> SpriteVisual {
+    pub(crate) fn sheet(gfx: &Gfx, color: u32) -> SpriteVisual {
         let v = gfx.compositor.CreateSpriteVisual().unwrap();
         v.SetBrush(&gfx.compositor.CreateColorBrushWithColor(crate::glass::ui_color(rgb(color))).unwrap()).unwrap();
         v.SetSize(Vector2 { X: SIZE.0, Y: SIZE.1 }).unwrap();
@@ -591,20 +551,25 @@ mod tests {
         let b = l.brush().cast().unwrap();
         (l, b)
     }
-    fn picture(d: &mut Desktop) {
+    pub(crate) fn behind(d: &Desktop, v: &SpriteVisual) {
+        d.windows.Children().unwrap().InsertAtTop(v).unwrap();
+    }
+    pub(crate) fn picture(d: &mut Desktop) {
         let flat = d.flat.as_mut().unwrap();
         flat.look(&d.gfx, &d.windows, &d.scene.sight, Some(rect(0.0, 0.0, SIZE.0, SIZE.1))).unwrap();
         until(&flat.next.as_ref().unwrap().0);
         flat.look(&d.gfx, &d.windows, &d.scene.sight, None).unwrap();
     }
-    fn pixel(gfx: &Gfx, v: &Visual, x: usize, y: usize) -> [u8; 4] {
+    pub(crate) fn photo(gfx: &Gfx, v: &Visual) -> Vec<u8> {
         let stage = gfx.compositor.CreateContainerVisual().unwrap();
         stage.SetSize(Vector2 { X: 400.0, Y: 300.0 }).unwrap();
         stage.Children().unwrap().InsertAtTop(v).unwrap();
         let shot = until(&gfx.capture(&stage, SizeInt32 { Width: 400, Height: 300 }).unwrap());
         stage.Children().unwrap().RemoveAll().unwrap();
-        let px = gfx.read(&shot, 400, 300).unwrap();
-        px[(y * 400 + x) * 4..][..4].try_into().unwrap()
+        gfx.read(&shot, 400, 300).unwrap()
+    }
+    fn pixel(gfx: &Gfx, v: &Visual, x: usize, y: usize) -> [u8; 4] {
+        photo(gfx, v)[(y * 400 + x) * 4..][..4].try_into().unwrap()
     }
     fn is(px: [u8; 4], color: usize) -> bool {
         (0..3).all(|i| i == color || px[color] > px[i].saturating_add(60))
@@ -631,19 +596,17 @@ mod tests {
         let shown = |d: &Desktop, color: usize| {
             let patch = d
                 .scene()
-                .patch(c, 20.0, 1.0, |e| {
+                .patch(c, 20.0, |e| {
                     let x = c.CreateExpressionAnimationWithExpression(e)?;
                     x.SetReferenceParameter(h!("g"), &shape)?;
                     Ok(x)
                 })
                 .unwrap();
-            for brush in [&patch.clear, &patch.split] {
-                let v = c.CreateSpriteVisual().unwrap();
-                v.SetSize(Vector2 { X: 90.0, Y: 50.0 }).unwrap();
-                v.SetBrush(brush).unwrap();
-                let px = pixel(&gfx, &v.cast().unwrap(), 45, 25);
-                assert!(is(px, color), "{px:?}");
-            }
+            let v = c.CreateSpriteVisual().unwrap();
+            v.SetSize(Vector2 { X: 90.0, Y: 50.0 }).unwrap();
+            v.SetBrush(&patch.clear).unwrap();
+            let px = pixel(&gfx, &v.cast().unwrap(), 45, 25);
+            assert!(is(px, color), "{px:?}");
         };
         shown(&d, BLUE);
         picture(&mut d);

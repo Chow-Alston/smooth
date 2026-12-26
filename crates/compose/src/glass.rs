@@ -294,7 +294,7 @@ impl Glass {
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
             Backdrop::Desktop(d) => {
                 let unit = s.liquid.unwrap_or(1.0);
-                let patch = d.patch(c, lens::reach(unit, s.amount.bend), s.amount.fringe, |e| self.expr(e))?;
+                let patch = d.patch(c, lens::reach(unit, s.amount.bend), |e| self.expr(e))?;
                 let bent = Refraction::new(c, &self.props, patch, unit, s.amount)?;
                 let stack = self.backdrop.Parent()?.Children()?;
                 stack.InsertAbove(&bent.visual, &self.backdrop)?;
