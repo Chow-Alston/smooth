@@ -364,7 +364,7 @@ impl Default for Bar {
             edge: Edge::Bottom,
             order: vec![Apps, Pill, Status],
             all_screens: true,
-            hide: Hide::Never,
+            hide: Hide::Always,
             reserve_space: false,
             magnify: true,
             labels: true,

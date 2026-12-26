@@ -1,7 +1,7 @@
 //! The first run: three short questions and nothing else.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Edge, Theme};
+use smooth_core::config::{Edge, Hide, Theme};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -51,6 +51,10 @@ pub fn draw(ui: &mut Ui, step: u8) {
             let e = st.cfg.bar.edge;
             let set = |e: Edge| Act::Set(Rc::new(move |c| c.bar.edge = e));
             ui.segments(a.cut_top(42.0), &[(tr("Bottom").into(), e == Edge::Bottom, set(Edge::Bottom)), (tr("Top").into(), e == Edge::Top, set(Edge::Top))]);
+            if st.cfg.bar.hide == Hide::Always {
+                a.cut_top(10.0);
+                ui.para(tr("The bar hides while you do not use it. Touch this edge to bring it back."), a, 12.5, c.dim);
+            }
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(0)));
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(2)));
         }

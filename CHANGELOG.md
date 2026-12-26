@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Better
+
+- A new bar hides by itself while you do not use it, and comes back when you touch the edge of the screen. *Settings, Bar, Hide by itself* changes that. A bar you have already set up stays as it is.
+
 ## 0.5.9
 
 ### New

@@ -265,7 +265,9 @@ calendars and accounts stay, and *Undo* brings the old settings back until you c
 - A new bar starts simple: apps, the song, and the clock with network and sound at the right end. More can be added under
   *Settings → Bar*.
 - Start searches only your PC. *Settings → Start and search → Search the web* adds a search engine.
-- Maximised windows fill the whole screen. *Settings → Bar → Keep space for the bar* makes them end above it.
+- A new bar hides while you do not use it. Touch the edge of the screen and it is back. *Settings → Bar → Hide by itself* keeps it
+  there, or lets it leave only for windows that reach it.
+- Maximised windows fill the whole screen. For a bar that never hides, *Keep space for the bar* makes them end above it.
 - Solid, Live and Wallpaper are neutral grey, and the accent starts as blue.
 - AI usage shows every service in its own colour, and red when a limit is nearly used up. *Settings → AI limits → Colours* turns this off.
 - *Settings → Appearance* has the switch for the Transparency effects of Windows, which the glass needs.

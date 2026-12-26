@@ -263,6 +263,7 @@ Bottom = Dół
 Top = Góra
 On every screen = Na każdym ekranie
 Hide by itself = Chowaj automatycznie
+The bar hides while you do not use it. Touch this edge to bring it back. = Pasek chowa się, gdy go nie używasz. Dotknij tej krawędzi, żeby wrócił.
 Touch the edge of the screen to bring it back = Dotknij krawędzi ekranu, żeby wrócił
 Never = Nigdy
 When in the way = Gdy przeszkadza
