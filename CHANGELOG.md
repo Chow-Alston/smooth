@@ -3,6 +3,47 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+This version brings in everything the [original](https://github.com/fursonek/smooth) has added up to its 0.5.0 and after it.
+
+### New
+
+- Smooth speaks 16 languages, Turkish and German among them. It follows the language of Windows, or the one you choose under *Settings, General*. What only this version has still shows in English in the new ones.
+- "Dentist tomorrow 3pm" and timers work in all of them, and in the languages of the keyboards you have installed.
+- Icons of programs in the background can be pinned to the bar: *Pin icons* in quick settings.
+- The size of the app icons can be chosen, from 16 to 32 pixels.
+- A middle click on the bar can close an app instead of opening a new window. It is off until you switch it on under *Settings, Bar*.
+- Panels can float beside the bar, so nothing on it moves when they open. *Floating panels* is off until you switch it on.
+- A button in the corner can show the desktop. Turn on *Show desktop* under *Settings, Bar, Islands*.
+- With a bar on every screen, each can show only the apps that have a window there.
+- Win and Alt+Tab can open Smooth in full screen games too.
+- Win+N opens the notifications, Win+Ctrl+V the volume of each app, and Ctrl+Esc opens Start.
+- The preview of a player has buttons for previous, pause and next, and a click on the cover or title of a song opens its player.
+- The volume of each app is one click away: the arrow next to the volume in quick settings.
+- Alt+Tab shows a picture of minimized windows.
+- The disk island can show how busy the disk is, and the accent can be the one of Windows.
+- Your own events count down in the pill, not only those from calendar links.
+
+### Better
+
+- The bars of the player follow the music, also when it is quiet or plays on another output.
+- Login codes are never written to the disk, and notifications are read only while something shows them.
+- Panels leave the disks and the power settings alone until something shows them, so they open faster.
+- Live wallpapers keep moving while a panel is open.
+- Chinese, Japanese and Korean text is drawn inside the field while you compose it.
+
+### Fixed
+
+- The Start menu of Windows no longer opens together with ours on a busy PC or next to PowerToys.
+- Programs that show their progress on the taskbar no longer crash at their start.
+- The bar stays while the menu of an icon in the background is open.
+- Notifications of Windows make their sound again.
+- Smooth joins WPA3 and older WPA networks, and keeps a saved network when joining fails.
+- The brightness of a laptop screen is right on battery and beside a bigger screen.
+- Events that repeat once a quarter, every two weeks or on extra dates show on the right days, and those from other time zones at the right time.
+- A price is no longer taken for a time, and a telephone number not for a login code.
+
 ## 0.5.13
 
 ### New
@@ -174,7 +215,6 @@ What this modified version adds to 0.4.1 of the [original](https://github.com/fu
 
 - The pictures of an app's windows stayed behind when the card moved on to the next app.
 - The fixes the original received after 0.4.1 are included.
-
 ## 0.4.1
 
 ### Fixed

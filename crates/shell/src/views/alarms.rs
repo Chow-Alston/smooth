@@ -59,7 +59,7 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let next = match (&st.snoozed, st.alarms.next(st.now)) {
         (Some(r), _) => tr("Snoozed until {}").replace("{}", &st.clock(minutes(r.at))),
-        (_, Some((at, _))) => format!("{} {}", tr("in"), span(at - st.now)),
+        (_, Some((at, _))) => tr("in {}").replace("{}", &span(at - st.now)),
         _ => String::new(),
     };
     title(ui, &mut a, tr("Alarms"), &next);

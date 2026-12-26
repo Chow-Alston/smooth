@@ -1,6 +1,7 @@
 //! Everything the shell decides without asking Windows. All of it is unit-tested.
 pub mod agents;
 pub mod alarm;
+pub mod bubble;
 pub mod calc;
 pub mod codes;
 pub mod config;
@@ -12,6 +13,7 @@ pub mod ics;
 pub mod index;
 pub mod knob;
 pub mod layout;
+pub mod looks;
 pub mod mcp;
 pub mod nightlight;
 pub mod quickadd;

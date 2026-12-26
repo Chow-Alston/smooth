@@ -274,6 +274,13 @@ impl Body {
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
         self.thumb.StartAnimation(h!("Opacity"), &a)
     }
+    /// Begin where the page before this one had got to.
+    fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
+        self.scroll = at.clamp(0.0, self.limit());
+        self.paint(cx, w, false, None)?;
+        glide(&self.scroller, 0.0, -(self.scroll * cx.scale).round(), None)?;
+        self.mark(cx.scale, None)
+    }
 }
 
 /// A sprite on screen. A picture has two parts: the outer one glides to its place and grows under
@@ -1107,7 +1114,11 @@ impl Surface {
         let again = |cx: &Cx, pane: &Pane, was: &Page| {
             let mut next = Page::new(cx, pane)?;
             next.turns = was.skies.iter().map(|s| s.2.turn()).collect();
-            next.paint(cx, &self.glass, &self.what, self.rect, false).map(|_| next)
+            next.paint(cx, &self.glass, &self.what, self.rect, false)?;
+            if let (Some(b), Some(old)) = (&mut next.body, &was.body) {
+                b.resume(cx, &self.what, old.scroll)?;
+            }
+            Ok::<_, Error>(next)
         };
         let page = again(cx, &self.glass.own, &self.page)?;
         let twin = cx.st.other.map(|_| again(&cx.other(), &self.glass.other, self.twin.as_ref().unwrap_or(&self.page))).transpose()?;

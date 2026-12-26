@@ -81,7 +81,7 @@ impl App {
         let lead = match day.days() - Date::of(now).days() {
             0 if all_day => tr("Today").to_string(),
             0 if start <= now => tr("now").to_string(),
-            0 => format!("{} {}", tr("in"), span(start - now)),
+            0 => tr("in {}").replace("{}", &span(start - now)),
             1 => tr("Tomorrow").to_string(),
             _ => long_date(day),
         };

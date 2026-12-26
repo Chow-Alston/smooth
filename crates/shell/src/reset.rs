@@ -65,7 +65,7 @@ mod tests {
         let own = personal();
         Config {
             general: General {
-                language: Lang::Pl,
+                language: "pl".into(),
                 size: Size::Larger,
                 replace_taskbar: false,
                 win_key: false,
