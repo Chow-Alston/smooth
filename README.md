@@ -11,6 +11,7 @@ original text follows [further down](#the-original-smooth).
 | [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files* |
 | [Storage map](#storage-map) | type `storage` in Start, or *Free up space* in the disk widget |
 | [Mute for one app](#mute-for-one-app) | quick settings, *Sound* |
+| [Weather where you are](#weather-where-you-are) | *Settings → Weather and accounts*. Your location is off by default |
 | [Liquid Glass look](#liquid-glass-look) | *Settings → Appearance → Background → Liquid*. Off by default |
 | [Tabs that blend](#tabs-that-blend) | home panel |
 | [Lists that close up](#lists-that-close-up) | home panel |
@@ -73,6 +74,14 @@ Every app in *Sound* has its own mute button beside its slider. The slider stays
 before.
 
 ![The apps in the Sound panel, one of them is muted, in dark and in light](docs/images/fork-sound.webp)
+
+### Weather where you are
+
+- The search for a town finds districts and villages too, and big places come first.
+- *Use my location* takes the place Windows knows. It is off by default, and Windows asks you if you have not allowed location yet.
+- While Windows gives no place, the town you chose stays.
+
+What goes where is listed under [Privacy](#privacy).
 
 ### Liquid Glass look
 
@@ -258,7 +267,7 @@ calendars and accounts stay, and *Undo* brings the old settings back until you c
 - Start searches only your PC. *Settings → Start and search → Search the web* adds a search engine.
 - Maximised windows fill the whole screen. *Settings → Bar → Keep space for the bar* makes them end above it.
 - Solid, Live and Wallpaper are neutral grey, and the accent starts as blue.
-- AI usage has colours: green, orange above 60 percent used, red above 85. *Settings → AI limits → Colours* turns them off.
+- AI usage shows every service in its own colour, and red when a limit is nearly used up. *Settings → AI limits → Colours* turns this off.
 - *Settings → Appearance* has the switch for the Transparency effects of Windows, which the glass needs.
 - White icons can be seen on a light bar, and black ones on a dark one.
 - The power panel shows the modes only for a plan that uses them. Windows ignores them in plans such as High performance.
@@ -269,6 +278,7 @@ calendars and accounts stay, and *Undo* brings the old settings back until you c
 - The settings window can be dragged by its top.
 - Popups of other programs that wait while something fills the screen show up, because Windows no longer takes Smooth for a
   program in full screen.
+- Settings and *Storage* stay open until you close them with the X or <kbd>Esc</kbd>.
 - Empty lists say so in one line.
 - The box with the limits of coding assistants fits all accounts without scrolling, and the bar shows them as one circle.
 
@@ -419,7 +429,8 @@ else talks to the network only once you switch it on:
 | | |
 |---|---|
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/basarersek/smooth/releases) |
-| Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
+| Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com). If it does not know the place, what you typed also goes to [Photon](https://photon.komoot.io) |
+| Weather with *Use my location* | your position, rounded to about a kilometre, to Open-Meteo |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
@@ -477,5 +488,6 @@ licence. The changes are listed under [Fork](CHANGELOG.md#fork) in the list of c
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
 MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+Places by [Photon](https://photon.komoot.io) with data of [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

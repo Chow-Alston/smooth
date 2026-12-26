@@ -7,7 +7,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
-- Weather can use the place Windows knows: switch on *Use my location* under *Weather and accounts*. It is off until you do, Windows asks you first, and only a position rounded to about a kilometre goes to Open-Meteo.
+- Weather can use the place Windows knows: switch on *Use my location* under *Weather and accounts*. It is off until you do, Windows asks you if you have not allowed location yet, and only a position rounded to about a kilometre goes to Open-Meteo.
 
 ### Better
 
