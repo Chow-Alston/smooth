@@ -5,7 +5,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ## Next
 
-This version brings in everything the [original](https://github.com/fursonek/smooth) has added up to its 0.5.0 and after it.
+This version brings in everything the [original](https://github.com/fursonek/smooth) has added up to its 0.6.0.
 
 ### New
 
@@ -44,6 +44,9 @@ This version brings in everything the [original](https://github.com/fursonek/smo
 - The brightness of a laptop screen is right on battery and beside a bigger screen.
 - Events that repeat once a quarter, every two weeks or on extra dates show on the right days, and those from other time zones at the right time.
 - A price is no longer taken for a time, and a telephone number not for a login code.
+- A last row in Alt+Tab that is not full stands in the middle.
+- *Draw on it* opens the picture in newer versions of the Snipping Tool.
+- Space on a button no longer types a space into the search field as well.
 
 ## 0.5.13
 

@@ -8,6 +8,7 @@ original text follows [further down](#the-original-smooth).
 
 | Addition | Where to find it |
 |---|---|
+| [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Bar* |
 | [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files* |
 | [Storage map](#storage-map) | type `storage` in Start, or *Free up space* in the disk widget |
 | [Mute for one app](#mute-for-one-app) | quick settings, *Sound* |
@@ -28,11 +29,22 @@ original text follows [further down](#the-original-smooth).
 | [More to adjust](#more-to-adjust) | *Settings → Appearance*, and the end of every settings page |
 | [Smaller changes](#smaller-changes) | always on |
 
-It also has the fixes that the original received after version 0.4.1.
+It also has [everything the original added](#new-from-the-original) up to its version 0.6.0.
 
 **[Download smooth.exe](https://github.com/basarersek/smooth/releases/latest)**, or see [how to build it](#building-this-fork).
 
 The pictures below are drawn by the program itself with made up data.
+
+### Charge of wireless devices
+
+Smooth shows how full your headphones, gamepads, mice and keyboards are, whatever their brand, without the program of the maker.
+It says so once when one of them runs low.
+
+![The charge of made up headphones, a gamepad, a mouse and keyboards, in dark and in light](docs/images/fork-charge.webp)
+
+- It knows devices of many brands, and all those that report their charge to Windows.
+- It only asks, and only devices it knows. It never changes anything on them.
+- A few devices do not tell their level. The AJAZZ AK820 Pro tells it only over Bluetooth, not over its receiver.
 
 ### Instant file search
 
@@ -290,6 +302,30 @@ calendars and accounts stay, and *Undo* brings the old settings back until you c
 
 ![The new logo](docs/images/fork-logo.svg)
 
+### New from the original
+
+These were made by the original project and its contributors, and are part of this version too.
+
+Sixteen languages. Additions of this fork still show in English in the new ones.
+
+![The list of languages, and the home panel in Turkish and in German](docs/images/fork-languages.webp)
+
+Icons of programs in the background can be pinned to the bar.
+
+![The list of icons to show on the bar, in dark and in light](docs/images/fork-pins.webp)
+
+The volume of each app is one click away in quick settings.
+
+![Quick settings with the volume mixer open, in dark and in light](docs/images/fork-mixer.webp)
+
+The preview of a player has buttons.
+
+![The preview of a player with previous, pause and next, in dark and in light](docs/images/fork-preview.webp)
+
+More options for the bar, floating panels among them.
+
+![The page Bar in the settings](docs/images/fork-bar-options.webp)
+
 ### Building this fork
 
 1. Get [Rust](https://rustup.rs), version 1.90 or newer, and the Visual Studio C++ build tools.
@@ -310,7 +346,7 @@ The text from here on is by the original project. Where it differs from the part
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.5, early.** It runs, and it is careful with your taskbar, but it is young, so expect
+> **State: 0.6, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 ## What it does
@@ -437,7 +473,7 @@ Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, Dece
 
 | | |
 |---|---|
-| Program file | 3.6 MB, nothing beside it |
+| Program file | 4.2 MB, nothing beside it |
 | From starting it to seeing the bar | 120–150 ms |
 | Private memory, one 1080p screen | 25 MB; 36 MB after Start has shown its apps |
 | Private memory, three screens | 37 MB |
