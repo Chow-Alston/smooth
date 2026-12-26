@@ -19,6 +19,7 @@ pub fn guarded(path: &str, windows: &str) -> bool {
     const KEPT: [&str; 11] = ["users", "program files", "program files (x86)", "programdata", "recovery", "boot", "efi", "pagefile.sys", "swapfile.sys", "hiberfil.sys", "documents and settings"];
     match parts[..] {
         [] | [_] => true,
+        _ if parts.contains(&"windowsapps") => true,
         [_, top] if KEPT.contains(&top) => true,
         [_, "users", _] => true,
         [_, "$recycle.bin" | "system volume information", ..] => true,
@@ -191,7 +192,18 @@ mod tests {
     #[test]
     fn windows_and_its_files_stay() {
         let kept = |p: &str| guarded(p, r"C:\Windows");
-        for p in [r"C:\", r"C:\Windows", r"c:\windows\System32\x.dll", r"C:\Users", r"C:\Users\Someone", r"C:\Program Files\", r"C:\pagefile.sys", r"C:\$Recycle.Bin\S-1", "D:"] {
+        for p in [
+            r"C:\",
+            r"C:\Windows",
+            r"c:\windows\System32\x.dll",
+            r"C:\Users",
+            r"C:\Users\Someone",
+            r"C:\Program Files\",
+            r"C:\pagefile.sys",
+            r"C:\$Recycle.Bin\S-1",
+            r"C:\Program Files\WindowsApps\Notes_1.0",
+            "D:",
+        ] {
             assert!(kept(p), "{p}");
         }
         for p in [r"C:\Windows.old", r"C:\Games", r"C:\Users\Someone\Downloads", r"C:\Program Files\Old Game", r"D:\pagefiles\x"] {

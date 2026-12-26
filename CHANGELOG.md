@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Better
+
+- The map of *Storage* counts what files take on the disk, shows the apps of the Microsoft Store, and follows the page file of Windows while it grows. What is left is called *System data*, and it says what it is when you point at it.
+
 ## 0.5.7
 
 ### New

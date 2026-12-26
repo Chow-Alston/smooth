@@ -569,7 +569,7 @@ impl Volume {
             let mut own = 0;
             self.each(f, &mut |e| match e.folder() {
                 Some(k) if !std::mem::replace(&mut seen[k as usize], true) => order.push((k, f)),
-                None if !e.is_folder() => own += e.code,
+                None if !e.is_folder() => own += taken(e.code),
                 _ => {}
             });
             sums[f as usize] = own;
@@ -582,6 +582,16 @@ impl Volume {
     }
     pub fn counted<'a>(&'a self, sums: &'a [u64]) -> Counted<'a> {
         Counted { v: self, sums }
+    }
+}
+
+const CLUSTER: u64 = 4096;
+const TINY: u64 = 700;
+fn taken(size: u64) -> u64 {
+    if size < TINY {
+        size
+    } else {
+        size.div_ceil(CLUSTER) * CLUSTER
     }
 }
 
@@ -599,7 +609,7 @@ impl Folders for Counted<'_> {
             let size = match e.folder() {
                 Some(f) => self.size(f),
                 None if e.is_folder() => 0,
-                None => e.code,
+                None => taken(e.code),
             };
             if size >= least.max(1) {
                 out.push(Kid { place, size, folder: e.folder() });
@@ -1050,7 +1060,7 @@ mod tests {
             let mut p = paths(v, "report");
             p.sort();
             assert_eq!(p, [r"C:\Windows\report.txt", r"C:\Work\New\Older\budget report 2.xlsx", r"C:\Work\New\report draft.txt", r"C:\Work\Report final.docx", r"C:\report.txt"]);
-            assert_eq!(v.sums()[ROOT as usize], 10 + 1003 + 100 + 1 + 500);
+            assert_eq!(v.sums()[ROOT as usize], 10 + CLUSTER + 3 + 100 + 1 + 500);
         };
         check(&v);
         let w = again(&v);
@@ -1060,7 +1070,7 @@ mod tests {
         v.settle();
         assert_eq!(paths(&v, "report").len(), 2);
         assert!(!v.alive(old) && v.alive(work));
-        assert_eq!(v.sums()[ROOT as usize], 1013);
+        assert_eq!(v.sums()[ROOT as usize], 10 + CLUSTER + 3);
         assert_eq!(again(&v).known(9), None);
         let (ids, c) = content(&[("Back", OLD, Kind::Folder(9))]);
         v.replace(work, &ids, c);

@@ -207,7 +207,7 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
         "weather" => What::Weather,
         "storage" => {
             (st.storage.letter, st.storage.path) = ('C', "C:\\".into());
-            st.stats.disks = vec![disk('C', 180), disk('D', 400)];
+            st.stats.disks = vec![disk('C', FREE), disk('D', 400)];
             st.storage.map = Some(storage(Ctx { apps: 10, monitor: 1, w: screen.0, h: screen.1, flat: true }));
             st.storage.chosen = Some(r"C:\Games\Harbour\world.pak".into());
             What::Storage
@@ -305,6 +305,7 @@ const PILES: [Pile; 11] = [
     &[("Assets", 31, 0), ("Plugins", 0, 9), ("Cache", 17, 0)],
 ];
 struct Made;
+const FREE: u64 = 312;
 impl Folders for Made {
     fn size(&self, folder: u32) -> u64 {
         PILES[folder as usize].iter().map(|p| if p.2 > 0 { self.size(p.2 as u32) } else { p.1 << 30 }).sum()
@@ -319,7 +320,7 @@ impl Folders for Made {
 }
 fn storage(ctx: Ctx) -> os::index::Map {
     let size = Made.size(0);
-    let extra = [(Part::Free, 180 << 30), (Part::Other, (820u64 << 30).saturating_sub(size))];
+    let extra = [(Part::Free, FREE << 30), (Part::Other, ((1000 - FREE) << 30) - size)];
     let blocks = layout(&Made, 0, "C:\\", views::storage::map_area(ctx), &extra);
     os::index::Map { letter: 'C', path: "C:\\".into(), size, disks: vec![], blocks }
 }

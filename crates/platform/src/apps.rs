@@ -498,7 +498,7 @@ pub fn watch(post: Post<()>) {
         for dir in steam_dirs() {
             sources.extend(Source::dir(&dir, false));
         }
-        const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+        use crate::util::PACKAGES;
         for (root, path) in [(HKEY_CURRENT_USER, PACKAGES)].into_iter().chain(LISTS) {
             sources.extend(Source::reg(root, path));
         }

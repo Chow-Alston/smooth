@@ -181,7 +181,7 @@ pub fn body(ui: &mut Ui) {
         let q = RADIUS[(b.depth - 1).min(2)].min(r.w.min(r.h) * 0.22);
         let label = match b.part {
             Part::Free => tr("Free"),
-            Part::Other => tr("Other"),
+            Part::Other => tr("System data"),
             _ => shown(&b.path),
         };
         let leaf = b.leaf || is_bin(&b.path);
@@ -197,6 +197,11 @@ pub fn body(ui: &mut Ui) {
             if st.storage.chosen.as_ref() == Some(&b.path) {
                 ui.out.ring = Some((r, q));
             }
+        }
+        if b.part == Part::Other {
+            let s = ui.spot(r, label, q, Act::None);
+            (s.glow, s.detail) = (None, bytes(b.size));
+            s.tip = Some(tr("File table, restore points and folders locked by Windows").into());
         }
         if !ui.p.sees(r) {
             continue;

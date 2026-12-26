@@ -1,5 +1,5 @@
 use crate::stats::{self, Disk};
-use crate::util::{data_dir, now, thread};
+use crate::util::{data_dir, now, reg_keys, reg_text, thread, PACKAGES};
 use crate::Post;
 use smooth_core::index::{self, Content, Found, Kind, Query, Scan, Stamp, Volume, ROOT};
 use smooth_core::storage::{layout, Block, Part};
@@ -16,13 +16,16 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Ioctl::*;
 use windows::Win32::System::Memory::*;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::IO::DeviceIoControl;
 
 const READ_JOURNAL: u32 = 0x000903ab;
 const ROOT_ID: u64 = 0x0005_0000_0000_0005;
 const SURROGATE: u32 = 0x2000_0000;
-const SPARE: u32 = FILE_ATTRIBUTE_SPARSE_FILE.0 | FILE_ATTRIBUTE_COMPRESSED.0 | FILE_ATTRIBUTE_OFFLINE.0 | FILE_ATTRIBUTE_RECALL_ON_OPEN.0 | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0;
+const SPARE: u32 =
+    FILE_ATTRIBUTE_SPARSE_FILE.0 | FILE_ATTRIBUTE_COMPRESSED.0 | FILE_ATTRIBUTE_OFFLINE.0 | FILE_ATTRIBUTE_RECALL_ON_OPEN.0 | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0 | FILE_ATTRIBUTE_SYSTEM.0;
+const STORE: &str = "WindowsApps";
 const REASONS: u32 = USN_REASON_DATA_EXTEND | USN_REASON_DATA_TRUNCATION | USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE | USN_REASON_RENAME_OLD_NAME | USN_REASON_RENAME_NEW_NAME;
 
 const MOST: usize = 200;
@@ -123,8 +126,30 @@ impl Reader {
         Reader { buf: vec![0; BUFFER], name: String::new() }
     }
     fn list(&mut self, path: &str) -> Option<(Vec<u64>, Content, u64)> {
-        list(path, &mut self.buf, &mut self.name)
+        list(path, &mut self.buf, &mut self.name).or_else(|| store_apps(path))
     }
+}
+fn store_apps(path: &str) -> Option<(Vec<u64>, Content, u64)> {
+    if !path.ends_with(STORE) {
+        return None;
+    }
+    let (mut ids, mut content) = (vec![], Content::default());
+    for key in reg_keys(HKEY_CURRENT_USER, PACKAGES) {
+        let Some(root) = reg_text(HKEY_CURRENT_USER, &format!(r"{PACKAGES}\{key}"), "PackageRootFolder") else { continue };
+        let Some((dir, name)) = root.rsplit_once('\\') else { continue };
+        if !dir.eq_ignore_ascii_case(path) {
+            continue;
+        }
+        let mut i = BY_HANDLE_FILE_INFORMATION::default();
+        if open(&root, FILE_READ_ATTRIBUTES.0).and_then(|h| unsafe { GetFileInformationByHandle(h.0, &mut i) }).is_err() {
+            continue;
+        }
+        let id = (i.nFileIndexHigh as u64) << 32 | i.nFileIndexLow as u64;
+        if content.push(name, 0, Kind::Folder(id)) {
+            ids.push(id);
+        }
+    }
+    (!ids.is_empty()).then_some((ids, content, 0))
 }
 
 fn walk(letter: char, threads: usize, calm: &AtomicBool, seen: &AtomicU64) -> Scan {
@@ -417,6 +442,8 @@ impl Service {
                 self.pace();
                 self.map();
                 if new {
+                    let l = self.wanted.as_ref().map(|w| w.letter);
+                    self.disks.iter_mut().filter(|d| Some(*d.0) == l).for_each(|d| d.1.todo.push(ROOT));
                     self.look();
                     self.map_due = true;
                 }
@@ -467,7 +494,9 @@ impl Service {
     fn opened(&mut self, v: Volume) {
         let reach = v.stamp.usn;
         self.failed.remove(&v.letter);
-        self.disks.insert(v.letter, Open { v, todo: vec![], reach, room: i64::MAX, looked: None, sums: None });
+        let places = [STORE.to_string(), format!(r"Program Files\{STORE}")].map(|p| v.folder_at(&format!(r"{}:\{p}", v.letter)));
+        let todo = places.into_iter().filter(|p| p.1).map(|p| p.0).collect();
+        self.disks.insert(v.letter, Open { v, todo, reach, room: i64::MAX, looked: None, sums: None });
         self.tell();
     }
     fn read(&mut self, letter: char) {
@@ -690,7 +719,9 @@ mod tests {
         let (ids, content, bytes) = Reader::new().list(&dir.to_string_lossy()).unwrap();
         assert_eq!((ids.len(), content.len(), bytes), (1, 2, 1234));
         assert_eq!(content.folders().collect::<Vec<_>>(), ["in"]);
-        assert!(Reader::new().list(&dir.join("nowhere").to_string_lossy()).is_none());
+        for gone in ["nowhere", STORE] {
+            assert!(Reader::new().list(&dir.join(gone).to_string_lossy()).is_none());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
