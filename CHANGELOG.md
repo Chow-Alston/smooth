@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Better
+
+- The *Tint* slider goes down to nothing. In its lowest third the white in light mode and the grey in dark mode fade out completely, so the glass shows what is behind it in its true colours. Text is hardest to read there: dark text over a dark window, white text over a white one. From a third upwards everything looks as before.
+
 ## 0.5.10
 
 ### Better

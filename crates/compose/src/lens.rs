@@ -209,7 +209,7 @@ mod tests {
     use super::*;
     use crate::desktop::{tests::*, Desktop};
     use crate::gfx::Gfx;
-    use smooth_shapes::color::rgb;
+    use smooth_shapes::color::{rgb, Haze};
     use std::rc::Rc;
 
     const STRONGEST: f32 = 2.0;
@@ -274,7 +274,7 @@ mod tests {
     fn line(gfx: &Rc<Gfx>, amount: Amount) -> Vec<[f32; 3]> {
         const SLOPE: f32 = 30.0;
         let c = &gfx.compositor;
-        let mut d = Desktop::new(gfx, 0, SIZE, None, rgb(0), true).unwrap();
+        let mut d = Desktop::new(gfx, 0, SIZE, None, rgb(0), Haze::full(true)).unwrap();
         behind(&d, &sheet(gfx, 0x303030));
         let bar = sheet(gfx, 0xd0d0d0);
         bar.SetSize(Vector2 { X: 14.0, Y: 900.0 }).unwrap();

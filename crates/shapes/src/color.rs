@@ -168,47 +168,66 @@ const WRITTEN: (f32, f32) = (0.55, 0.35);
 const LIT: f32 = 0.23;
 const CLEAR: (f32, f32) = (0.55, 0.40);
 const CLEAR_CARD: f32 = 0.32;
+const CLEAREST_CARD: f32 = 0.08;
 const VIVID: (f32, f32) = (1.7, 2.0);
+const FULL: f32 = 0.3;
+const SOLID: f32 = 0.95;
 
-pub fn boost(dark: bool) -> f32 {
-    if dark {
-        VIVID.0
-    } else {
-        VIVID.1
+fn part(from: f32, to: f32, t: f32) -> f32 {
+    from + (to - from) * t
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Haze {
+    pub dark: bool,
+    pub thick: f32,
+}
+
+impl Haze {
+    pub fn new(dark: bool, strength: f32) -> Haze {
+        Haze { dark, thick: (strength / FULL).clamp(0.0, 1.0) }
+    }
+    pub const fn full(dark: bool) -> Haze {
+        Haze { dark, thick: 1.0 }
+    }
+    pub fn boost(self) -> f32 {
+        part(1.0, if self.dark { VIVID.0 } else { VIVID.1 }, self.thick)
+    }
+    pub fn tone(self) -> (f32, f32, f32) {
+        let (amplitude, exponent, offset) = if self.dark { (BEHIND.0, 0.8, 0.0) } else { (BRIGHTEST - BEHIND.1, 1.0, BEHIND.1) };
+        (part(1.0, amplitude, self.thick), part(1.0, exponent, self.thick), part(0.0, offset, self.thick))
+    }
+    pub fn settle(self, bgra: &mut [u8]) {
+        if self.thick <= 0.0 {
+            return;
+        }
+        for p in bgra.as_chunks_mut::<4>().0 {
+            let was = [p[2], p[1], p[0]].map(|v| v as f32 / 255.0);
+            let full = settled(was, self.dark);
+            let [r, g, b] = [0, 1, 2].map(|i| (part(was[i], full[i], self.thick) * 255.0).round() as u8);
+            p[..3].copy_from_slice(&[b, g, r]);
+        }
     }
 }
 
-pub fn tone(dark: bool) -> (f32, f32, f32) {
-    if dark {
-        (BEHIND.0, 0.8, 0.0)
-    } else {
-        (BRIGHTEST - BEHIND.1, 1.0, BEHIND.1)
-    }
-}
-
-fn rich(p: [f32; 3], dark: bool) -> [f32; 3] {
+fn rich(p: [f32; 3], boost: f32) -> [f32; 3] {
     let grey = grey(p);
-    p.map(|v| (grey + (v - grey) * boost(dark)).clamp(0.0, 1.0))
+    p.map(|v| (grey + (v - grey) * boost).clamp(0.0, 1.0))
 }
 fn grey([r, g, b]: [f32; 3]) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-pub fn settle(bgra: &mut [u8], dark: bool) {
-    for p in bgra.as_chunks_mut::<4>().0 {
-        let mut c = [p[2], p[1], p[0]].map(|v| v as f32 / 255.0);
-        if dark {
-            c = rich(c, dark);
-            let k = (LIT / grey(c.map(|v| v * v)).max(LIT)).sqrt();
-            c = c.map(|v| v * k);
-        } else {
-            let k = ((BEHIND.1 - grey(c)) / (1.0 - grey(c)).max(0.001)).max(0.0);
-            c = rich(c.map(|v| v + (1.0 - v) * k), dark);
-            let k = (BRIGHTEST / grey(c)).min(1.0);
-            c = c.map(|v| v * k);
-        }
-        let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
-        p[..3].copy_from_slice(&[b, g, r]);
+fn settled(c: [f32; 3], dark: bool) -> [f32; 3] {
+    if dark {
+        let c = rich(c, VIVID.0);
+        let k = (LIT / grey(c.map(|v| v * v)).max(LIT)).sqrt();
+        c.map(|v| v * k)
+    } else {
+        let k = ((BEHIND.1 - grey(c)) / (1.0 - grey(c)).max(0.001)).max(0.0);
+        let c = rich(c.map(|v| v + (1.0 - v) * k), VIVID.1);
+        let k = (BRIGHTEST / grey(c)).min(1.0);
+        c.map(|v| v * k)
     }
 }
 
@@ -220,6 +239,7 @@ const HAIRLINE: f32 = 0.10;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
+    pub haze: Haze,
     pub text: Color,
     pub dim: Color,
     pub faint: Color,
@@ -257,8 +277,8 @@ impl Palette {
         let p = Self::new(dark, accent, strength);
         let accent = system_blue(accent, dark).unwrap_or(accent);
         let on_accent = if accent.contrast(Color::WHITE) >= 3.0 { Color::WHITE } else { INK };
-        let strength = strength.clamp(0.3, 0.95) * if dark { CLEAR.0 } else { CLEAR.1 };
-        let deep = strength + 0.06;
+        let strength = strength.clamp(0.0, SOLID) * if dark { CLEAR.0 } else { CLEAR.1 };
+        let deep = strength + 0.06 * p.haze.thick;
         if dark {
             Self {
                 text: Color::WHITE,
@@ -279,7 +299,7 @@ impl Palette {
                 text: INK,
                 dim: Color::BLACK.alpha(0.78),
                 faint: Color::BLACK.alpha(0.64),
-                card: Color::WHITE.alpha(CLEAR_CARD),
+                card: Color::WHITE.alpha(part(CLEAREST_CARD, CLEAR_CARD, p.haze.thick)),
                 accent,
                 on_accent,
                 tint: (Color::WHITE.alpha(strength), PAPER.alpha(deep)),
@@ -298,13 +318,15 @@ impl Palette {
         Self { card, rim, dim: usual.dim, faint: usual.faint, tint: (own.solid, own.solid), ..own }
     }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
-        let strength = strength.clamp(0.3, 0.95);
+        let strength = strength.clamp(0.0, SOLID);
+        let haze = Haze::new(dark, strength);
         let own = system_blue(accent, dark);
         let accent = own.unwrap_or(accent);
         let on_accent = if own.is_none() && accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
             Self {
                 dark,
+                haze,
                 text: rgb(0xf6f6f8),
                 dim: Color::WHITE.alpha(0.66),
                 faint: Color::WHITE.alpha(0.42),
@@ -316,7 +338,7 @@ impl Palette {
                 line: Color::WHITE.alpha(0.09),
                 accent,
                 on_accent,
-                tint: (INK.alpha(strength), INK.mix(Color::BLACK, 0.25).alpha((strength + 0.08).min(0.97))),
+                tint: (INK.alpha(strength), INK.mix(Color::BLACK, 0.25).alpha((strength + 0.08 * haze.thick).min(0.97))),
                 solid: INK,
                 rim: Color::WHITE.alpha(0.16),
                 good: rgb(0x4ade80),
@@ -325,17 +347,18 @@ impl Palette {
             }
         } else {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
-            let strength = 1.0 - (1.0 - strength) * 0.62;
+            let strength = (1.0 - (1.0 - strength.max(FULL)) * 0.62) * haze.thick;
             let mut accent = accent;
             while own.is_none() && accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
             }
             Self {
                 dark,
+                haze,
                 text: rgb(0x16161a),
                 dim: Color::BLACK.alpha(0.62),
                 faint: Color::BLACK.alpha(0.44),
-                card: Color::WHITE.alpha(0.46),
+                card: Color::WHITE.alpha(part(CLEAREST_CARD, 0.46, haze.thick)),
                 track: Color::BLACK.alpha(0.08),
                 well: Color::BLACK.alpha(0.055),
                 raised: Color::WHITE.alpha(0.88),
@@ -343,7 +366,7 @@ impl Palette {
                 line: Color::BLACK.alpha(0.08),
                 accent,
                 on_accent: Color::WHITE,
-                tint: (PAPER.alpha(strength), PAPER.mix(Color::BLACK, 0.04).alpha((strength + 0.06).min(0.97))),
+                tint: (PAPER.alpha(strength), PAPER.mix(Color::BLACK, 0.04).alpha((strength + 0.06 * haze.thick).min(0.97))),
                 solid: PAPER,
                 rim: Color::WHITE.alpha(0.7),
                 good: rgb(0x16a34a),
@@ -391,7 +414,7 @@ mod tests {
         for hex in [0xffffff, 0x000000, 0xffff00, 0x0000ff, 0x808080, 0xff0000, 0x00ff00] {
             for dark in [true, false] {
                 let mut px = [hex as u8, (hex >> 8) as u8, (hex >> 16) as u8, 255];
-                settle(&mut px, dark);
+                Haze::full(dark).settle(&mut px);
                 assert_eq!(px[3], 255);
                 let behind = rgb((px[2] as u32) << 16 | (px[1] as u32) << 8 | px[0] as u32);
                 for (strength, least) in [(0.3, 4.5), (0.45, 5.0)] {
@@ -407,11 +430,12 @@ mod tests {
     #[test]
     fn text_on_liquid_glass_is_readable_over_any_window() {
         for dark in [true, false] {
-            let (amplitude, exponent, offset) = tone(dark);
+            let haze = Haze::full(dark);
+            let (amplitude, exponent, offset) = haze.tone();
             let toned = |c: [f32; 3]| c.map(|v| amplitude * v.powf(exponent) + offset);
             for bits in 0..8 {
                 let c = [2, 1, 0].map(|n| (bits >> n & 1) as f32);
-                let [r, g, b] = if dark { toned(rich(c, dark)) } else { rich(toned(c), dark) };
+                let [r, g, b] = if dark { toned(rich(c, haze.boost())) } else { rich(toned(c), haze.boost()) };
                 let behind = Color { r, g, b, a: 1.0 };
                 for (strength, least) in [(0.3, 4.5), (0.45, 5.0)] {
                     let p = Palette::liquid(dark, rgb(0x0091ff), strength);
@@ -426,7 +450,7 @@ mod tests {
     #[test]
     fn light_glass_is_as_clear_as_dark_glass() {
         let through = |dark: bool, v: f32| {
-            let (amplitude, exponent, offset) = tone(dark);
+            let (amplitude, exponent, offset) = Haze::full(dark).tone();
             let t = Palette::liquid(dark, rgb(0x0091ff), 0.3).tint.0;
             let v = amplitude * v.powf(exponent) + offset;
             v + (t.r - v) * t.a
@@ -442,6 +466,39 @@ mod tests {
             let seen = Color { r: v, g: v, b: v, a: 1.0 }.mix(Color::WHITE, p.card.a);
             assert!(p.written().contrast(seen) > p.accent.contrast(seen) * 1.3 && p.written().contrast(seen) > 2.4, "{dark} {}", p.written().contrast(seen));
         }
+    }
+    #[test]
+    fn without_tint_the_glass_adds_nothing() {
+        for dark in [true, false] {
+            let bare = Haze::new(dark, 0.0);
+            assert_eq!((bare.tone(), bare.boost()), ((1.0, 1.0, 0.0), 1.0));
+            let mut px = [10, 90, 200, 255];
+            bare.settle(&mut px);
+            assert_eq!(px, [10, 90, 200, 255]);
+            for make in [Palette::new, Palette::liquid] {
+                let p = make(dark, rgb(0x0091ff), 0.0);
+                assert_eq!((p.tint.0.a, p.tint.1.a, p.haze), (0.0, 0.0, bare));
+                assert!(p.card.a <= CLEAREST_CARD);
+            }
+        }
+    }
+    #[test]
+    fn less_tint_is_always_clearer_and_never_jumps() {
+        const STEPS: u8 = 95;
+        for dark in [true, false] {
+            for make in [Palette::new, Palette::liquid] {
+                let at = |i: u8| {
+                    let p = make(dark, rgb(0x0091ff), i as f32 / 100.0);
+                    let mut px = if dark { [255; 4] } else { [0, 0, 0, 255] };
+                    p.haze.settle(&mut px);
+                    [p.tint.0.a, p.tint.1.a, p.card.a, (px[0] as f32 / 255.0 - if dark { 1.0 } else { 0.0 }).abs()]
+                };
+                for (less, more) in (0..STEPS).map(|i| (at(i), at(i + 1))) {
+                    assert!(less.iter().zip(more).all(|(a, b)| *a <= b + 1e-6 && b - a < 0.04), "{dark} {less:?} {more:?}");
+                }
+            }
+        }
+        assert_eq!(Haze::new(false, FULL), Haze::full(false));
     }
     #[test]
     fn tones_of_a_cover() {

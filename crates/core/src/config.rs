@@ -164,7 +164,7 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
-    /// 0.3 (clear) – 0.95 (nearly solid).
+    /// 0 (nothing) – 0.95 (nearly solid).
     pub tint: f32,
     pub blur: f32,
     pub bend: f32,
@@ -329,6 +329,9 @@ impl Default for General {
         }
     }
 }
+impl Look {
+    pub const THICKEST: f32 = 0.95;
+}
 impl Default for Look {
     fn default() -> Self {
         Self {
@@ -486,7 +489,7 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.0, Look::THICKEST) } else { 0.62 };
         crate::knob::Knob::ALL.iter().for_each(|k| k.repair(&mut self.look));
         if !self.look.accent.is_empty() && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();

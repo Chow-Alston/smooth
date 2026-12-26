@@ -803,7 +803,7 @@ mod tests {
             picture.paint(64.0, 36.0, 1.0, |_| {}).unwrap();
             let wall: CompositionBrush = picture.brush().cast().unwrap();
             for wall in [Some(&wall), None] {
-                let desktop = crate::desktop::Desktop::new(&gfx, 0, (1920.0, 1080.0), wall, p.solid, dark).unwrap();
+                let desktop = crate::desktop::Desktop::new(&gfx, 0, (1920.0, 1080.0), wall, p.solid, p.haze).unwrap();
                 let mut style = GlassStyle::new(&gfx, Backdrop::Desktop(desktop.scene()), 1.5, 0.5).unwrap();
                 style.liquid = Some(1.5);
                 for all in [0.0, 1.0, 2.0] {

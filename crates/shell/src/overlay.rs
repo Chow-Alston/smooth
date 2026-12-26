@@ -10,6 +10,7 @@ use smooth_compose::desktop::{area, frames, pictures};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Amount, Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
+use smooth_core::color::Haze;
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -37,7 +38,7 @@ fn stirs(drawn: u64, pictures: u64) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Coat {
-    dark: Option<bool>,
+    haze: Option<Haze>,
     device: u64,
 }
 
@@ -293,20 +294,20 @@ impl Overlay {
         let liquid = !solid && st.cfg.look.glass == smooth_core::config::Glass::Liquid;
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
-            Some(b) => Backdrop::Wallpaper(self.paper(b, liquid.then_some(st.pal.dark))?),
+            Some(b) => Backdrop::Wallpaper(self.paper(b, liquid.then_some(st.pal.haze))?),
             None => Backdrop::Live,
         };
         let kept = self.desktop.take().filter(|d| liquid && d.lasts());
         let backdrop = if liquid {
             let wall = if let Backdrop::Wallpaper(b) = &backdrop { Some(b) } else { None };
             let size = (self.m.w as f32, self.m.h as f32);
-            let (plain, dark) = (st.pal.solid, st.pal.dark);
+            let (plain, haze) = (st.pal.solid, st.pal.haze);
             let desktop = match kept {
-                Some(mut d) => d.dress(wall, plain, dark).map(|_| d)?,
+                Some(mut d) => d.dress(wall, plain, haze).map(|_| d)?,
                 None => {
                     self.stirred = Instant::now();
                     self.behind_at = Some(self.stirred);
-                    Desktop::new(&self.gfx, self.show, size, wall, plain, dark)?
+                    Desktop::new(&self.gfx, self.show, size, wall, plain, haze)?
                 }
             };
             let scene = desktop.scene();
@@ -331,14 +332,14 @@ impl Overlay {
         Ok(())
     }
 
-    fn paper(&mut self, b: &Rc<Bitmap>, dark: Option<bool>) -> Result<CompositionBrush> {
-        let coat = Coat { dark, device: self.gfx.generation() };
+    fn paper(&mut self, b: &Rc<Bitmap>, haze: Option<Haze>) -> Result<CompositionBrush> {
+        let coat = Coat { haze, device: self.gfx.generation() };
         if let Some(w) = self.wall.as_ref().filter(|w| dry((&w.from, w.coat), (b, coat))) {
             return w.layer.brush().cast();
         }
-        let settled = dark.map(|dark| {
+        let settled = haze.map(|haze| {
             let mut px = b.bgra.clone();
-            smooth_core::color::settle(&mut px, dark);
+            haze.settle(&mut px);
             Bitmap::new(b.w, b.h, px)
         });
         let layer = self.gfx.layer()?;
@@ -995,10 +996,10 @@ mod tests {
     #[test]
     fn a_wallpaper_is_painted_again_only_for_a_reason() {
         let (one, two) = (Rc::new(1), Rc::new(1));
-        let coat = Coat { dark: Some(true), device: 1 };
+        let coat = Coat { haze: Some(Haze::full(true)), device: 1 };
         assert!(dry((&one, coat), (&one.clone(), coat)));
         assert!(!dry((&one, coat), (&two, coat)));
-        for other in [Coat { dark: Some(false), ..coat }, Coat { dark: None, ..coat }, Coat { device: 2, ..coat }] {
+        for other in [Coat { haze: Some(Haze::full(false)), ..coat }, Coat { haze: Some(Haze::new(true, 0.1)), ..coat }, Coat { haze: None, ..coat }, Coat { device: 2, ..coat }] {
             assert!(!dry((&one, coat), (&one, other)));
         }
     }

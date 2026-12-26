@@ -330,7 +330,8 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
                 self.dirty |= topic::NET;
             }
-            Act::Transparency(on) => jobs::transparency(on),
+            Act::Transparency(on) if !self.run.trial => jobs::transparency(on),
+            Act::Transparency(_) => {}
             Act::NightLight(on) => {
                 nightlight::set(on);
                 self.st.night = nightlight::on();

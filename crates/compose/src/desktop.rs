@@ -2,7 +2,7 @@ use crate::effect::Effect;
 use crate::gfx::Gfx;
 use crate::lens;
 use crate::thumbs::Live;
-use smooth_shapes::color::{boost, tone, Color};
+use smooth_shapes::color::{Color, Haze};
 use smooth_shapes::{rect, Rect};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -144,9 +144,10 @@ fn mirrored(name: &HSTRING) -> Result<IGraphicsEffectSource> {
     Effect::mirror(CompositionEffectSourceParameter::Create(name)?.cast()?).cast()
 }
 
-fn look(c: &Compositor, plain: Option<Color>, dark: bool) -> Result<CompositionEffectFactory> {
+fn look(c: &Compositor, plain: Option<Color>, haze: Haze) -> Result<CompositionEffectFactory> {
     let windows = mirrored(WINDOWS)?;
-    let windows = if dark { Effect::tone(Effect::saturation(windows, boost(dark)).cast()?, tone(dark)) } else { Effect::saturation(Effect::tone(windows, tone(dark)).cast()?, boost(dark)) };
+    let (tone, boost) = (haze.tone(), haze.boost());
+    let windows = if haze.dark { Effect::tone(Effect::saturation(windows, boost).cast()?, tone) } else { Effect::saturation(Effect::tone(windows, tone).cast()?, boost) };
     let ground = match plain {
         Some(p) => Effect::fill([p.r, p.g, p.b, 1.0]).cast()?,
         None => mirrored(GROUND)?,
@@ -215,7 +216,7 @@ pub struct Desktop {
     windows: ContainerVisual,
     flat: Option<Flat>,
     scene: Scene,
-    worn: (Option<Color>, bool),
+    worn: (Option<Color>, Haze),
     device: u64,
     since: Option<Instant>,
     views: Vec<View>,
@@ -230,7 +231,7 @@ pub fn pictures() -> u64 {
 }
 
 impl Desktop {
-    pub fn new(gfx: &Rc<Gfx>, win: isize, size: (f32, f32), wall: Option<&CompositionBrush>, plain: Color, dark: bool) -> Result<Desktop> {
+    pub fn new(gfx: &Rc<Gfx>, win: isize, size: (f32, f32), wall: Option<&CompositionBrush>, plain: Color, haze: Haze) -> Result<Desktop> {
         let c = &gfx.compositor;
         let small = Vector2 { X: (size.0 / SHRINK).ceil(), Y: (size.1 / SHRINK).ceil() };
         let windows = c.CreateContainerVisual()?;
@@ -241,14 +242,14 @@ impl Desktop {
 
         let ground = floor(wall, small)?;
         let bare = ground.is_none().then_some(plain);
-        let clear = look(c, bare, dark)?;
+        let clear = look(c, bare, haze)?;
         Ok(Desktop {
             gfx: gfx.clone(),
             win: HWND(win as _),
             windows,
             flat: Some(flat),
             scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![], waits: true, veiled: vec![] })), ground, size: small, clear },
-            worn: (bare, dark),
+            worn: (bare, haze),
             device: gfx.generation(),
             since: None,
             views: vec![],
@@ -261,12 +262,12 @@ impl Desktop {
     pub fn lasts(&self) -> bool {
         self.device == self.gfx.generation()
     }
-    pub fn dress(&mut self, wall: Option<&CompositionBrush>, plain: Color, dark: bool) -> Result<()> {
+    pub fn dress(&mut self, wall: Option<&CompositionBrush>, plain: Color, haze: Haze) -> Result<()> {
         let ground = floor(wall, self.scene.size)?;
-        let worn = (ground.is_none().then_some(plain), dark);
+        let worn = (ground.is_none().then_some(plain), haze);
         if worn != self.worn {
             let c = &self.gfx.compositor;
-            self.scene.clear = look(c, worn.0, dark)?;
+            self.scene.clear = look(c, worn.0, haze)?;
             self.worn = worn;
         }
         self.scene.ground = ground;
@@ -485,7 +486,7 @@ pub(crate) mod tests {
         let gfx = Gfx::new().unwrap();
         let c = &gfx.compositor;
         let size = (1280.0, 720.0);
-        let mut d = Desktop::new(&gfx, 0, size, None, rgb(0x000000), true).unwrap();
+        let mut d = Desktop::new(&gfx, 0, size, None, rgb(0x000000), Haze::full(true)).unwrap();
         for i in 0..80 {
             let v = c.CreateSpriteVisual().unwrap();
             let shade = (i * 37 % 200 + 40) as u32;
@@ -587,7 +588,7 @@ pub(crate) mod tests {
         let c = &gfx.compositor;
         let (_a, blue) = wall(&gfx, 0x0000ff);
         let (_b, green) = wall(&gfx, 0x00ff00);
-        let mut d = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0x0000ff), true).unwrap();
+        let mut d = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0x0000ff), Haze::full(true)).unwrap();
         d.windows.Children().unwrap().InsertAtTop(&sheet(&gfx, 0xff0000)).unwrap();
         let shape = c.CreatePropertySet().unwrap();
         for (name, v) in [(h!("px"), 300.0), (h!("py"), 200.0), (h!("w"), 240.0), (h!("h"), 120.0), (h!("ax"), 0.0), (h!("ay"), 0.0)] {
@@ -612,10 +613,10 @@ pub(crate) mod tests {
         picture(&mut d);
         shown(&d, RED);
         for (wall, dark) in [(Some(&green), true), (Some(&green), false), (None, false), (Some(&blue), true)] {
-            d.dress(wall, rgb(0x00ff00), dark).unwrap();
+            d.dress(wall, rgb(0x00ff00), Haze::full(dark)).unwrap();
             shown(&d, RED);
         }
-        d.dress(Some(&green), rgb(0x00ff00), true).unwrap();
+        d.dress(Some(&green), rgb(0x00ff00), Haze::full(true)).unwrap();
         d.bare();
         shown(&d, GREEN);
     }
@@ -644,7 +645,7 @@ pub(crate) mod tests {
         glass.style(&style(Backdrop::Solid, false, 0), &solid).unwrap();
         seen(GREEN);
 
-        let mut d = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0), true).unwrap();
+        let mut d = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0), Haze::full(true)).unwrap();
         d.windows.Children().unwrap().InsertAtTop(&sheet(&gfx, 0xff0000)).unwrap();
         for _ in 0..2 {
             glass.style(&style(Backdrop::Desktop(d.scene()), true, 0), &solid).unwrap();
@@ -654,14 +655,14 @@ pub(crate) mod tests {
         seen(RED);
 
         for dark in [false, true, true] {
-            d.dress(Some(&blue), rgb(0), dark).unwrap();
+            d.dress(Some(&blue), rgb(0), Haze::full(dark)).unwrap();
             glass.style(&style(Backdrop::Desktop(d.scene()), true, 400), &clear(dark)).unwrap();
             seen(RED);
         }
 
         glass.style(&style(Backdrop::Solid, false, 0), &solid).unwrap();
         seen(GREEN);
-        let mut late = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0), true).unwrap();
+        let mut late = Desktop::new(&gfx, 0, SIZE, Some(&blue), rgb(0), Haze::full(true)).unwrap();
         glass.style(&style(Backdrop::Desktop(late.scene()), true, 0), &solid).unwrap();
         let now = Instant::now();
         late.wait(now);
@@ -692,7 +693,7 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(300));
         let (a, b) = ((red.0 as isize, rect(0.0, 0.0, 400.0, 300.0)), (green.0 as isize, rect(600.0, 0.0, 400.0, 300.0)));
         for _ in 0..5 {
-            let mut d = Desktop::new(&gfx, own.0 as isize, SIZE, None, rgb(0), true).unwrap();
+            let mut d = Desktop::new(&gfx, own.0 as isize, SIZE, None, rgb(0), Haze::full(true)).unwrap();
             let shot = |d: &Desktop| {
                 let s = d.scene.sight.borrow().picture.as_ref().map(|p| p.surface.clone()).unwrap();
                 let px = gfx.read(&s, 640, 360).unwrap();
