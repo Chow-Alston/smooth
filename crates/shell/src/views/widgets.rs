@@ -7,6 +7,7 @@ use smooth_core::date::{span, Date, DAY};
 use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
+use smooth_platform::apps::App;
 use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
@@ -125,12 +126,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 ui.text(&name, t, 13.0, 600, c.text);
                 let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
                 let v = 1.0 - d.free as f32 / d.total.max(1) as f32;
-                ui.p.fill(b, 3.5, c.track);
-                ui.p.fill(rect(b.x, b.y, (b.w * v).max(7.0), b.h), 3.5, load_color(&c, v));
+                ui.meter(b, v, load_color(&c, v));
                 ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", d.letter)));
             }
             a.cut_top(6.0);
-            ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
+            ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Open(What::Storage));
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
@@ -300,6 +300,11 @@ fn limits(ui: &mut Ui, mut a: Rect) {
     }
     ui.out.body = Some((a, plans_height(st)));
 }
+fn program<'a>(apps: &'a [App], maker: &str) -> Option<&'a App> {
+    let package = |a: &App| a.id.split_once('_').and_then(|(name, _)| Some(name.rsplit_once('.')?.1.eq_ignore_ascii_case(maker))) == Some(true);
+    let named = apps.iter().find(|a| a.name.eq_ignore_ascii_case(maker)).or_else(|| apps.iter().find(|a| a.name.starts_with(maker)));
+    named.or_else(|| apps.iter().find(|a| package(a)))
+}
 fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let (st, c, now) = (ui.st, ui.c, utc(ui.st));
     ui.card(r);
@@ -307,7 +312,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
     h.h = 22.0;
     // The program of that service lends its icon, if it is here.
-    let app = st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&p.maker)).or_else(|| st.apps.iter().find(|a| a.name.starts_with(&p.maker)));
+    let app = program(&st.apps, &p.maker);
     let icon = h.cut_left(22.0);
     match app {
         Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
@@ -329,8 +334,9 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let w = w.current(now);
         let v = w.used / 100.0;
         let shown = st.cfg.ai.shown(v);
+        let u = usage(&c, st.cfg.ai.colours, v);
         let mut t = l.cut_top(20.0);
-        ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
+        ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, u.ink);
         let left = w.resets_at - now;
         let when = match left {
             _ if w.resets_at == 0 => String::new(),
@@ -341,9 +347,9 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         ui.right(&when, t.cut_right(long), 12.0, 400, c.faint);
         ui.text(&window_name(&w), t, 13.0, 400, c.dim);
         let bar = rect(l.x, l.y + 5.0, l.w, 7.0);
-        ui.p.fill(bar, 3.5, load_track(&c, v));
+        ui.p.fill(bar, 3.5, u.track);
         if shown > 0.0 {
-            ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(7.0), 7.0), 3.5, load_color(&c, v));
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(7.0), 7.0), 3.5, u.fill);
         }
         // Where an even pace would be by now.
         if let Some(g) = w.gone(now) {
@@ -518,5 +524,18 @@ pub fn body(ui: &mut Ui, w: &What) {
             let name = smooth_platform::util::file_stem(p);
             ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::App;
+    #[test]
+    fn a_service_finds_its_program_by_name_or_by_package() {
+        let app = |id: &str, name: &str| App { id: id.into(), name: name.into(), ..Default::default() };
+        let apps = [app("OpenAI.Codex_2p2nqsd0c76g0!App", "ChatGPT"), app("Claude_pzs8sxrjxfjjc!Claude", "Claude"), app("x", "Claude (Work)")];
+        let found = |maker: &str| super::program(&apps, maker).map(|a| a.name.as_str());
+        assert_eq!([found("Codex"), found("Claude"), found("Gemini")], [Some("ChatGPT"), Some("Claude"), None]);
+        assert_eq!(super::program(&[app("y", "Codex CLI"), apps[0].clone()], "Codex").unwrap().name, "Codex CLI");
     }
 }

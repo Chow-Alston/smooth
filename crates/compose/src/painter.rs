@@ -4,7 +4,7 @@ use crate::gfx::Gfx;
 use crate::glass::LIGHT;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use windows::core::*;
@@ -164,14 +164,33 @@ pub struct Bitmap {
     pub h: u32,
     /// Premultiplied BGRA.
     pub bgra: Vec<u8>,
+    shade: OnceCell<Option<Color>>,
     gpu: RefCell<Option<(u64, ID2D1Bitmap1)>>,
 }
 
 impl Bitmap {
     pub fn new(w: u32, h: u32, bgra: Vec<u8>) -> Rc<Bitmap> {
         assert_eq!(bgra.len(), (w * h * 4) as usize);
-        Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None) })
+        Rc::new(Bitmap { w, h, bgra, shade: OnceCell::new(), gpu: RefCell::new(None) })
     }
+    pub fn shade(&self) -> Option<Color> {
+        *self.shade.get_or_init(|| shade(&self.bgra))
+    }
+}
+
+const SEEN: u8 = 128;
+const ALIKE: u8 = 24;
+
+fn shade(bgra: &[u8]) -> Option<Color> {
+    let (mut least, mut most) = (u8::MAX, u8::MIN);
+    for p in bgra.as_chunks::<4>().0.iter().filter(|p| p[3] > SEEN) {
+        for v in &p[..3] {
+            let v = (*v as u32 * 255 / p[3] as u32).min(255) as u8;
+            (least, most) = (least.min(v), most.max(v));
+        }
+    }
+    let v = (least as f32 + most as f32) / 2.0 / 255.0;
+    (least <= most && most - least <= ALIKE).then_some(Color { r: v, g: v, b: v, a: 1.0 })
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -474,7 +493,7 @@ impl<'a> Painter<'a> {
     }
     /// Black pixels of a rounded, blurred box: the shadow texture.
     pub(crate) fn raw(&self, w: u32, h: u32, bgra: &[u8]) {
-        let b = Bitmap { w, h, bgra: bgra.to_vec(), gpu: RefCell::new(None) };
+        let b = Bitmap { w, h, bgra: bgra.to_vec(), shade: OnceCell::new(), gpu: RefCell::new(None) };
         if let Some(img) = self.upload(&b) {
             unsafe { self.dc.DrawBitmap(&img, Some(&r(rect(0.0, 0.0, w as f32 / self.scale, h as f32 / self.scale))), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) }
         }
@@ -486,5 +505,18 @@ impl Drop for Painter<'_> {
         while !self.clips.is_empty() {
             self.unclip();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_a_picture_of_one_grey_has_a_shade() {
+        let white = [255, 255, 255, 255];
+        assert_eq!(super::shade(&[white, [140, 140, 140, 140], [0; 4]].concat()).map(|c| c.r), Some(1.0));
+        assert_eq!(super::shade(&[[8, 8, 8, 255], [20, 20, 20, 255]].concat()).map(|c| c.r < 0.1), Some(true));
+        assert_eq!(super::shade(&[white, [0, 0, 0, 255]].concat()), None);
+        assert_eq!(super::shade(&[[200, 60, 60, 255]].concat()), None);
+        assert_eq!(super::shade(&[0; 8]), None);
     }
 }

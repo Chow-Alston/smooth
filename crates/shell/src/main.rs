@@ -17,6 +17,7 @@ mod render;
 mod reset;
 mod search;
 mod state;
+mod storage;
 mod surface;
 mod take;
 mod ui;

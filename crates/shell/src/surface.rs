@@ -59,10 +59,11 @@ struct Part {
     y: f32,
     h: f32,
 }
-fn parts(rows: Option<&Rows>, total: f32) -> Vec<Part> {
+fn parts(rows: Option<&Rows>, total: f32, scale: f32) -> Vec<Part> {
+    let tile = (TILE * scale).round() / scale;
     let sizes: Vec<_> = match rows {
         Some(r) => r.parts.clone(),
-        None => (0..(total / TILE).ceil().max(1.0) as u64).map(|i| (i, TILE.min(total - i as f32 * TILE).max(1.0))).collect(),
+        None => (0..(total / tile).ceil().max(1.0) as u64).map(|i| (i, tile.min(total - i as f32 * tile).max(1.0))).collect(),
     };
     let mut y = 0.0;
     let mut put = |(key, h)| {
@@ -109,7 +110,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        let (list, parts) = (rows.map(|r| r.list), parts(rows, total));
+        let (list, parts) = (rows.map(|r| r.list), parts(rows, total, cx.scale));
         Ok(Body { clip, scroller, list, parts, painted: HashMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool, was: Option<&HashMap<u64, f32>>) -> Result<()> {
@@ -390,7 +391,7 @@ impl Page {
                 let rows = self.out.rows.as_ref();
                 let same = !swap && rows.is_some();
                 if let Some(b) = self.body.as_mut().filter(|b| same && b.area == area && b.list == self.out.list()) {
-                    let parts = parts(rows, total);
+                    let parts = parts(rows, total, cx.scale);
                     if b.parts == parts {
                         return b.paint(cx, w, true, None);
                     }
@@ -1085,16 +1086,29 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_compose::gfx::whole;
     #[test]
     fn parts_fill_the_list_without_gaps() {
         let ends = |v: &[Part]| v.windows(2).all(|p| p[0].y + p[0].h == p[1].y);
-        let strips = parts(None, TILE * 2.5);
+        let strips = parts(None, TILE * 2.5, 1.0);
         assert_eq!((strips.len(), strips[2].h), (3, TILE * 0.5));
-        assert_eq!(parts(None, 0.0).len(), 1);
+        assert_eq!(parts(None, 0.0, 1.0).len(), 1);
         let rows = Rows { list: Tab::Notes, parts: vec![(7, 62.0), (3, 62.0), (9, 34.0)] };
-        let rows = parts(Some(&rows), 158.0);
+        let rows = parts(Some(&rows), 158.0, 1.0);
         assert_eq!(rows.iter().map(|p| p.key).collect::<Vec<_>>(), [7, 3, 9]);
         assert_eq!(rows[2].y + rows[2].h, 158.0);
         assert!(ends(&strips) && ends(&rows));
+    }
+    #[test]
+    fn strips_never_share_a_row_of_pixels() {
+        for size in [0.88, 1.0, 1.14, 1.3] {
+            for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
+                let k: f32 = size * screen;
+                let v = parts(None, TILE * 6.3, k);
+                for p in v.windows(2) {
+                    assert_eq!((p[0].y * k).round() as i32 + whole(p[0].h * k), (p[1].y * k).round() as i32, "{k}");
+                }
+            }
+        }
     }
 }

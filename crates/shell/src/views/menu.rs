@@ -39,6 +39,9 @@ pub fn question(st: &State, id: &str) -> String {
     };
     tr("Uninstall {}?").replace("{}", &name)
 }
+pub fn bin_question(path: &str) -> String {
+    tr("Move {} to the recycle bin?").replace("{}", super::storage::name(path))
+}
 fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
@@ -95,6 +98,18 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
+        }
+        Menu::Stored(path, folder) => {
+            let open = if *folder { Act::Storage(st.storage.letter, path.clone()) } else { Act::Url(path.clone()) };
+            let mut v = vec![i(g::WINDOW, tr("Open"), open), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
+            if super::storage::can_go(path) {
+                v.extend([None, bad(g::DELETE, tr("Move to the recycle bin…"), Act::Open(What::Menu(Menu::Recycle(path.clone()))))]);
+            }
+            v
+        }
+        Menu::Recycle(path) => {
+            let first = Item { glyph: QUESTION, label: bin_question(path), act: Act::None, bad: false };
+            vec![Some(first), None, bad(g::DELETE, tr("Move to the recycle bin"), Act::Recycle(path.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::Bar => {
             let mut v = vec![];

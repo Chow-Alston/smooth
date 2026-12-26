@@ -457,7 +457,9 @@ impl Glass {
         self.bend(stretch(far, (target[2], target[3]), unit), on)
     }
     pub fn glide_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
-        let now = Instant::now();
+        self.glide_from(Instant::now(), s, spring)
+    }
+    fn glide_from(&self, now: Instant, s: Shape, spring: Option<Spring>) -> Result<()> {
         let target = self.numbers(s);
         for (i, a) in self.values.borrow_mut().iter_mut().enumerate() {
             if a.target() == target[i] && (spring.is_some() || a.settled(now)) {
@@ -753,17 +755,13 @@ mod tests {
         for m in motions() {
             let (a, b) = (island(&gfx, SMALL), island(&gfx, SMALL));
             b.move_to(beside(SMALL), None).unwrap();
-            let mut apart = 0.0;
+            let mut now = Instant::now();
             for size in [WIDE, SMALL, (200.0, 48.0)] {
-                let first = Instant::now();
-                a.glide_to(sized(size), m.glide()).unwrap();
-                b.glide_to(beside(size), m.glide()).unwrap();
-                let start = Instant::now();
-                apart += (start - first).as_secs_f32() * 1000.0;
-                let edges = over_time(start, |t| (a.shape(t).rect.right(), b.shape(t).rect.x));
-                let fastest = edges.windows(2).map(|e| (e[1].0 - e[0].0).abs()).fold(0.0, f32::max);
-                assert!(edges.iter().all(|(a, b)| (b - a - GAP).abs() < 0.5 + fastest * apart), "{m:?}: {apart} ms");
-                std::thread::sleep(Duration::from_millis(40));
+                a.glide_from(now, sized(size), m.glide()).unwrap();
+                b.glide_from(now, beside(size), m.glide()).unwrap();
+                let gaps = over_time(now, |t| b.shape(t).rect.x - a.shape(t).rect.right());
+                assert!(gaps.iter().all(|g| (g - GAP).abs() < 0.01), "{m:?}");
+                now += Duration::from_millis(40);
             }
         }
     }

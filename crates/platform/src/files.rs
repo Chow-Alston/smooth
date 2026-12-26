@@ -2,6 +2,8 @@
 use windows::core::*;
 use windows::Storage::Search::*;
 use windows::Storage::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::UI::Shell::*;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
@@ -27,6 +29,23 @@ pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
         }
     }
     out
+}
+
+pub fn recycle(path: &str) -> Result<bool> {
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let work = || -> Result<bool> {
+            let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE)?;
+            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
+            op.DeleteItem(&item, None)?;
+            op.PerformOperations()?;
+            Ok(!op.GetAnyOperationsAborted()?.as_bool() && std::fs::symlink_metadata(path).is_err())
+        };
+        let done = work();
+        CoUninitialize();
+        done
+    }
 }
 
 /// What programs keep for themselves, and shortcuts to apps, which are found as apps.
@@ -55,4 +74,18 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
         .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
         .filter(|h| !h.path.is_empty() && !OF_NO_USE.iter().any(|p| h.path.contains(p)))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "leaves a small file in the recycle bin"]
+    fn a_file_goes_to_the_recycle_bin() {
+        let f = std::env::temp_dir().join(format!("smooth-recycle-{}.txt", std::process::id()));
+        std::fs::write(&f, "made by a test").unwrap();
+        assert_eq!(recycle(&f.to_string_lossy()), Ok(true));
+        assert!(!f.exists());
+        assert!(recycle(&f.to_string_lossy()).is_err());
+    }
 }

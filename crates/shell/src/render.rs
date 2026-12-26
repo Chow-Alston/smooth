@@ -15,6 +15,7 @@ use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
+use smooth_core::storage::{layout, Folders, Kid, Part};
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::tasks::Task;
 use smooth_core::usage::{Plan, Window};
@@ -27,7 +28,8 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [pl] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`; with an accent the
+const SCREEN: (f32, f32) = (1920.0, 1080.0);
+/// `what out.png [light] [pl] [scale=1.5] [screen=1366x768] [wall=picture.jpg] [accent=#rrggbb]`; with an accent the
 /// picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -38,6 +40,7 @@ pub fn run(args: &[String]) -> Result<()> {
         smooth_core::i18n::set_polish(has("pl"));
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+        let screen = val("screen").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or(SCREEN);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         st.cfg.general.date = match val("date") {
             Some("day-month") => DateStyle::DayMonth,
@@ -70,14 +73,14 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
-        let Some(list) = pick(&mut st, name) else {
+        let Some(list) = pick(&mut st, name, screen) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
         };
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, screen)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -94,7 +97,7 @@ fn cover(p: Pixels) -> (Arc<Pixels>, Rc<Bitmap>, Vec<Color>) {
     (Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), tones)
 }
 
-fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
+fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
@@ -190,6 +193,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "storage" => {
+            (st.storage.letter, st.storage.path) = ('C', "C:\\".into());
+            st.stats.disks = vec![disk('C', 180), disk('D', 400)];
+            st.storage.map = Some(storage(Ctx { apps: 10, monitor: 1, w: screen.0, h: screen.1, flat: true }));
+            st.storage.chosen = Some(r"C:\Games\Harbour\world.pak".into());
+            What::Storage
+        }
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
@@ -229,6 +239,43 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+fn disk(letter: char, free: u64) -> os::stats::Disk {
+    os::stats::Disk { letter, label: String::new(), free: free << 30, total: 1000 << 30 }
+}
+type Pile = &'static [(&'static str, u64, usize)];
+const PILES: [Pile; 11] = [
+    &[("Games", 0, 1), ("Users", 0, 2), ("Program Files", 0, 3), ("Windows", 0, 4), ("pagefile.sys", 32, 0)],
+    &[("Harbour", 0, 5), ("Night Train", 0, 6), ("Orchard", 0, 6)],
+    &[("Videos", 0, 7), ("Documents", 0, 8), ("Pictures", 0, 9), ("Music", 0, 9)],
+    &[("Studio", 0, 10), ("Editor", 0, 9), ("Browser", 0, 9)],
+    &[("System32", 0, 9), ("WinSxS", 0, 9), ("Installer", 6, 0)],
+    &[("world.pak", 84, 0), ("textures.pak", 46, 0), ("sound.pak", 22, 0), ("video.pak", 12, 0), ("shaders", 0, 9)],
+    &[("levels.pak", 38, 0), ("music.pak", 14, 0), ("characters.pak", 11, 0), ("ui.pak", 3, 0)],
+    &[("Holiday.mp4", 41, 0), ("Concert.mp4", 28, 0), ("Interview.mov", 19, 0), ("Garden.mp4", 9, 0)],
+    &[("Archive.zip", 24, 0), ("Drawings", 0, 9), ("Letters", 0, 9)],
+    &[("a", 5, 0), ("b", 4, 0), ("c", 3, 0), ("d", 2, 0), ("e", 1, 0), ("f", 1, 0), ("g", 1, 0)],
+    &[("Assets", 31, 0), ("Plugins", 0, 9), ("Cache", 17, 0)],
+];
+struct Made;
+impl Folders for Made {
+    fn size(&self, folder: u32) -> u64 {
+        PILES[folder as usize].iter().map(|p| if p.2 > 0 { self.size(p.2 as u32) } else { p.1 << 30 }).sum()
+    }
+    fn kids(&self, folder: u32, _: u64) -> Vec<Kid> {
+        let kid = |(i, p): (usize, &(&str, u64, usize))| Kid { place: i as u32, size: if p.2 > 0 { self.size(p.2 as u32) } else { p.1 << 30 }, folder: Some(p.2 as u32).filter(|f| *f > 0) };
+        PILES[folder as usize].iter().enumerate().map(kid).collect()
+    }
+    fn name(&self, folder: u32, place: u32) -> String {
+        PILES[folder as usize][place as usize].0.into()
+    }
+}
+fn storage(ctx: Ctx) -> os::index::Map {
+    let size = Made.size(0);
+    let extra = [(Part::Free, 180 << 30), (Part::Other, (820u64 << 30).saturating_sub(size))];
+    let blocks = layout(&Made, 0, "C:\\", views::storage::map_area(ctx), &extra);
+    os::index::Map { letter: 'C', path: "C:\\".into(), size, disks: vec![], blocks }
 }
 
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.
@@ -282,7 +329,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
     for (n, full) in names.iter().enumerate() {
         let (name, value) = full.split_once(':').unwrap_or((full, ""));
         let mut st = demo();
-        let Some(list) = pick(&mut st, name) else {
+        let Some(list) = pick(&mut st, name, SCREEN) else {
             eprintln!("unknown view: {name}");
             continue;
         };
@@ -444,9 +491,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32)) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: true };
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: screen.0, h: screen.1, flat: true };
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {
@@ -585,7 +632,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         muted: false,
         device: "a".into(),
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
-        sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, false), ses("", 0.5, false)],
+        sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
     let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };

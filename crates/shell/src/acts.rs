@@ -330,6 +330,7 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
                 self.dirty |= topic::NET;
             }
+            Act::Transparency(on) => jobs::transparency(on),
             Act::NightLight(on) => {
                 nightlight::set(on);
                 self.st.night = nightlight::on();
@@ -407,6 +408,13 @@ impl App {
                     util::open(&u);
                 });
             }
+            Act::Storage(letter, path) => self.show_storage(letter, path),
+            Act::StorageChoose(path) => {
+                self.st.storage.chosen = Some(path).filter(|p| self.st.storage.chosen.as_ref() != Some(p));
+                self.dirty |= topic::STORAGE;
+            }
+            Act::StorageAgain => self.to.index.send(smooth_platform::index::Cmd::Again),
+            Act::Recycle(path) => jobs::recycle(&self.link, path),
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);

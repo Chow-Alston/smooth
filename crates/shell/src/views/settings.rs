@@ -78,6 +78,15 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.out.body = Some((a, h + 12.0));
 }
 
+fn files(st: &State) -> String {
+    match (st.index.reading, st.index.files) {
+        _ if !st.cfg.search.files => tr("Smooth keeps a list of the files on this PC").into(),
+        (Some(l), _) => tr("Reading drive {}, this happens once").replace("{}", &format!("{l}:")),
+        (None, 0) => tr("Smooth keeps a list of the files on this PC").into(),
+        (None, n) => tr("{} files and folders").replace("{}", &thousands(n)),
+    }
+}
+
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
     rows(&mut List { ui, a, dry: false }, p);
@@ -196,6 +205,16 @@ macro_rules! picks {
     };
 }
 
+fn backgrounds(glass: Glass, transparency: bool) -> Vec<Pick<'static>> {
+    let needs = |g: Glass| matches!(g, Glass::Live | Glass::Wallpaper);
+    let shown = if needs(glass) && !transparency { Glass::Solid } else { glass };
+    [(tr("Live"), Glass::Live), (tr("Wallpaper"), Glass::Wallpaper), (tr("Solid"), Glass::Solid), (tr("Liquid"), Glass::Liquid)]
+        .into_iter()
+        .filter(|(_, g)| transparency || !needs(*g))
+        .map(|(name, g)| (name, g == shown, Rc::new(move |c: &mut Config| c.look.glass = g) as Change))
+        .collect()
+}
+
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -221,7 +240,7 @@ fn rows(l: &mut List, p: Page) {
         Page::General => {
             l.section(tr("Basics"));
             l.drop(tr("Language"), super::menu::language(cfg.general.language), Menu::Language);
-            l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
+            l.field(tr("What to call you"), "", Field::Name, tr("User"));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
             let example = st.date(Date::of(st.now), DateStyle::Weekday);
@@ -235,14 +254,14 @@ fn rows(l: &mut List, p: Page) {
         Page::Look => {
             l.section(tr("Glass"));
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
-            l.pick(
-                tr("Background"),
-                tr("What shows through the glass"),
-                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid, tr("Liquid") => Glass::Liquid),
-            );
-            if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
-                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+            let clear = l.ui.st.look.transparency;
+            l.pick(tr("Background"), tr("What shows through the glass"), &backgrounds(cfg.look.glass, clear));
+            l.switch(tr("Transparency effects"), tr("A Windows setting for all programs. Live and Wallpaper need it"), clear, Act::Transparency(!clear));
+            if !l.ui.st.solid() {
+                if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+                }
             }
             let liquid = cfg.look.glass == Glass::Liquid;
             if liquid {
@@ -282,7 +301,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Drag islands along the bar to arrange them."));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
                 let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.show(i, !on))));
             }
             l.section(tr("Apps"));
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
@@ -306,12 +325,15 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Search => {
             l.section(tr("Search"));
-            l.pick(
-                tr("Search the web with"),
-                "",
-                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
-            );
-            l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
+            l.toggle(tr("Search the web"), tr("The last result opens your words in the browser"), cfg.search.web, |c| c.search.web ^= true);
+            if cfg.search.web {
+                l.pick(
+                    tr("Search with"),
+                    "",
+                    picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
+                );
+            }
+            l.toggle(tr("Find files"), &files(l.ui.st), cfg.search.files, |c| c.search.files ^= true);
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
@@ -429,9 +451,10 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
+            l.toggle(tr("Colours"), tr("Green, orange and red show how much is left"), cfg.ai.colours, |c| c.ai.colours ^= true);
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
             let on = cfg.bar.order.contains(&Island::Ai);
-            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
+            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| c.bar.show(Island::Ai, !on))));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
@@ -637,4 +660,21 @@ fn whose(l: &mut List, app: Option<&str>, own: bool, open: &[(String, String)], 
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn names(glass: Glass, transparency: bool) -> (Vec<&'static str>, Vec<&'static str>) {
+        let all = backgrounds(glass, transparency);
+        (all.iter().map(|p| p.0).collect(), all.iter().filter(|p| p.1).map(|p| p.0).collect())
+    }
+    #[test]
+    fn only_backgrounds_that_work_are_offered() {
+        for (glass, name) in [(Glass::Live, "Live"), (Glass::Wallpaper, "Wallpaper"), (Glass::Solid, "Solid"), (Glass::Liquid, "Liquid")] {
+            assert_eq!(names(glass, true), (vec!["Live", "Wallpaper", "Solid", "Liquid"], vec![name]));
+            let drawn = if glass == Glass::Liquid { "Liquid" } else { "Solid" };
+            assert_eq!(names(glass, false), (vec!["Solid", "Liquid"], vec![drawn]));
+        }
+    }
 }

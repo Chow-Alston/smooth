@@ -49,6 +49,8 @@ pub enum Msg {
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
+    Index(os::index::Event),
+    Recycled(String, Result<bool, String>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
     Events(Vec<Event>),
@@ -284,16 +286,23 @@ pub fn files(link: &Link, query: String) {
         // Something else may be typed in the meantime.
         let current = || QUERY.load(SeqCst) == turn;
         let mut hits = os::files::search(&query, MAX).unwrap_or_default();
-        if current() {
+        if !hits.is_empty() && current() {
             link.send(Msg::Files(query.clone(), hits.clone()));
         }
         if hits.len() < MAX && current() {
-            let more = os::files::elsewhere(&query, MAX - hits.len());
-            if !more.is_empty() && current() {
-                hits.extend(more);
+            hits.extend(os::files::elsewhere(&query, MAX - hits.len()));
+            if current() {
                 link.send(Msg::Files(query, hits));
             }
         }
+    });
+}
+
+pub fn recycle(link: &Link, path: String) {
+    let link = link.clone();
+    std::thread::spawn(move || {
+        let done = os::files::recycle(&path).map_err(|e| e.message());
+        link.send(Msg::Recycled(path, done));
     });
 }
 
@@ -451,6 +460,12 @@ fn codex() -> Option<Plan> {
         f.read_to_end(&mut b).ok()?;
         usage::codex(&String::from_utf8_lossy(&b), *at)
     })
+}
+
+pub fn transparency(on: bool) {
+    thread("transparency", move || {
+        let _ = os::util::set_transparency(on);
+    });
 }
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.

@@ -28,8 +28,8 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
         }
         Page::Ai => {
             c.ai = Ai { sources: c.ai.sources, accounts: c.ai.accounts, ..usual.ai };
-            if !c.bar.order.contains(&Island::Ai) {
-                c.bar.order.push(Island::Ai);
+            if !usual.bar.order.contains(&Island::Ai) {
+                c.bar.show(Island::Ai, false);
             }
         }
         Page::Feeds => c.weather.units = usual.weather.units,
@@ -95,21 +95,21 @@ mod tests {
             },
             bar: Bar {
                 edge: Edge::Top,
-                order: vec![Island::Status, Island::Pill, Island::Apps],
+                order: vec![Island::Ai, Island::Status, Island::Pill, Island::Apps],
                 all_screens: false,
                 hide: Hide::Always,
-                reserve_space: false,
+                reserve_space: true,
                 magnify: false,
                 labels: false,
                 ..own.bar
             },
             home: Home { media: false, focus_minutes: 90, agents: true, ..own.home },
             weather: WeatherCfg { units: Units::Fahrenheit, ..own.weather },
-            search: SearchCfg { engine: Engine::Brave, files: false, recent: false, all_apps: false },
+            search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false },
             alerts: Alerts { do_not_disturb: true, in_pill: false, codes: false, seconds: 20, agents: Agents::All, shots: false, remind: -1, muted: vec!["d".into()] },
             games: Games { step_aside: false, ..own.games },
             feeds: Feeds { clipboard: false, ..own.feeds },
-            ai: Ai { t3: false, codex: false, number: Number::Week, count: Count::Used, detail: Detail::Names, warn: false, ..own.ai },
+            ai: Ai { t3: false, codex: false, number: Number::Week, count: Count::Used, detail: Detail::Names, colours: false, warn: false, ..own.ai },
             scroll: Scroll { on: true, reach: Reach::Others, apps: vec![], except: vec!["e.exe".into()], feel: Feel { step: 3.0, ..Feel::default() }, ..own.scroll },
         }
     }

@@ -220,6 +220,7 @@ pub struct WeatherCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchCfg {
+    pub web: bool,
     pub engine: Engine,
     pub files: bool,
     pub recent: bool,
@@ -267,6 +268,7 @@ pub struct Ai {
     pub number: Number,
     pub count: Count,
     pub detail: Detail,
+    pub colours: bool,
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
@@ -330,7 +332,7 @@ impl Default for Look {
             bend: 1.0,
             fringe: 1.0,
             flex: 1.0,
-            accent: String::new(),
+            accent: "#0091ff".into(),
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
@@ -339,15 +341,24 @@ impl Default for Look {
         }
     }
 }
+impl Bar {
+    pub fn show(&mut self, i: Island, on: bool) {
+        self.order.retain(|x| *x != i);
+        if on {
+            let end = self.order.len() - usize::from(self.order.last() == Some(&Island::Status));
+            self.order.insert(end, i);
+        }
+    }
+}
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Apps, Pill, Status],
             all_screens: true,
             hide: Hide::Never,
-            reserve_space: true,
+            reserve_space: false,
             magnify: true,
             labels: true,
             pins: None,
@@ -369,7 +380,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { web: false, engine: Engine::Google, files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -390,7 +401,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, colours: true, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Default for Feel {
@@ -463,7 +474,7 @@ impl Config {
     pub fn repair(&mut self) {
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+        for (must, at) in [(Island::Apps, 0), (Island::Pill, 1), (Island::Status, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
@@ -503,6 +514,28 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         c.scroll.change(Some("C:\\a b\\x.exe"), |f| f.reverse = true);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn a_new_bar_has_the_apps_then_the_song_then_the_status() {
+        let mut c = Config::default();
+        assert_eq!(c.bar.order, [Island::Apps, Island::Pill, Island::Status]);
+        c.repair();
+        assert_eq!(c, Config::default());
+        c.bar.order = vec![Island::Cpu];
+        c.repair();
+        assert_eq!(c.bar.order, [Island::Apps, Island::Pill, Island::Cpu, Island::Status]);
+    }
+    #[test]
+    fn the_status_stays_last_when_an_island_is_added() {
+        let mut b = Bar::default();
+        b.show(Island::Ai, true);
+        b.show(Island::Ai, true);
+        assert_eq!(b.order, [Island::Apps, Island::Pill, Island::Ai, Island::Status]);
+        b.show(Island::Ai, false);
+        assert_eq!(b, Bar::default());
+        b.order.reverse();
+        b.show(Island::Cpu, true);
+        assert_eq!(b.order.last(), Some(&Island::Cpu));
     }
     #[test]
     fn one_bad_value_costs_one_value() {

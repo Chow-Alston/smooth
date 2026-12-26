@@ -745,8 +745,13 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
-                (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
-                self.later(Tick::Files, 120);
+                (self.st.results, self.st.selected) = (crate::search::typed(&self.st, self.st.draft(f), &self.st.results), 0);
+                self.reveal = true;
+                self.st.seeking = self.st.files_wanted().is_some();
+                match self.st.files_wanted() {
+                    Some(q) if self.st.index.files > 0 => self.to.index.find(q),
+                    _ => self.later(Tick::Files, 120),
+                }
                 self.dirty |= topic::SEARCH;
             }
             Field::Town => self.later(Tick::Towns, 350),
@@ -787,14 +792,21 @@ impl App {
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
-            VK_UP | VK_DOWN if searching && self.focus.is_none() => {
-                let n = self.st.results.len().min(crate::views::start::ROWS);
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if searching && self.focus.is_none() => {
+                let (n, at) = (self.st.results.len(), self.st.selected);
                 if n > 0 {
-                    self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
+                    self.st.selected = match k {
+                        VK_UP => (at + n - 1) % n,
+                        VK_DOWN => (at + 1) % n,
+                        VK_PRIOR => at.saturating_sub(crate::views::start::ROWS),
+                        _ => (at + crate::views::start::ROWS).min(n - 1),
+                    };
+                    self.reveal = true;
                     self.dirty |= topic::SEARCH;
                 }
                 return;
             }
+            _ if !menu && self.storage_key(k) => return,
             VK_RETURN if self.focus.is_none() => {
                 if searching {
                     let hit = self.st.results.get(self.st.selected).cloned();
@@ -873,12 +885,17 @@ impl App {
             Some(r) => r,
             None => match self.st.field.and_then(|f| s.page.edit(f)) {
                 Some((r, _)) => r,
+                None if self.panel() == Some(&What::Storage) && s.page.place(Place::Body(0)).is_some() => return self.focus_on(n, slot, Place::Body(0)),
                 None => return self.step(1),
             },
         };
+        let nested = self.panel() == Some(&What::Storage);
+        let holds = |a: &Rect, b: &Rect| a != b && a.x <= b.x && a.y <= b.y && a.right() >= b.right() && a.bottom() >= b.bottom();
+        let outer = |r: &Rect| !nested || !all.iter().any(|(_, o)| holds(o, r) && !holds(o, &here));
         let best = all
-            .into_iter()
-            .filter_map(|(p, r)| {
+            .iter()
+            .filter(|(_, r)| outer(r))
+            .filter_map(|&(p, r)| {
                 let (ox, oy) = (r.cx() - here.cx(), r.cy() - here.cy());
                 let (along, across) = if dx != 0.0 { (ox * dx, (oy.abs() - (r.h + here.h) / 2.0).max(0.0)) } else { (oy * dy, (ox.abs() - (r.w + here.w) / 2.0).max(0.0)) };
                 let edge = if dx != 0.0 { along - (r.w + here.w) / 2.0 } else { along - (r.h + here.h) / 2.0 };

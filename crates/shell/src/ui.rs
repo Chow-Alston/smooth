@@ -292,6 +292,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
+    pub fn meter(&mut self, r: Rect, value: f32, color: Color) {
+        let q = r.h / 2.0;
+        self.p.fill(r, q, self.c.track);
+        if value > 0.0 {
+            self.p.fill(rect(r.x, r.y, (r.w * value.min(1.0)).max(r.h), r.h), q, color);
+        }
+    }
     /// A thick slider with an icon inside.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
@@ -379,7 +386,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
             IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
-                Some(b) => self.p.image_fit(&b, r, 1.0),
+                Some(b) => icon(self.p, &self.c, &b, r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
             },
         }
@@ -405,6 +412,16 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 }
 
+const FAINT: f32 = 1.3;
+const PLATE: (f32, f32) = (0.26, 0.17);
+
+fn icon(p: &Painter, c: &Palette, b: &Bitmap, r: Rect, opacity: f32) {
+    if b.shade().is_some_and(|s| s.contrast(c.solid) < FAINT) {
+        p.fill(r, r.h * PLATE.0, c.text.alpha(opacity));
+        return p.image_fit(b, r.inset(r.w * PLATE.1, r.h * PLATE.1), opacity);
+    }
+    p.image_fit(b, r, opacity);
+}
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.fill(r, r.h * 0.26, c.track);
     let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
@@ -449,7 +466,7 @@ pub fn mark(p: &Painter, c: &Palette, r: Rect) {
 
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
-        Drawn::Icon(b, o) => p.image_fit(b, r, *o),
+        Drawn::Icon(b, o) => icon(p, c, b, r, *o),
         Drawn::Badged(d, b) => {
             draw_sprite(p, c, d, r);
             let s = r.h * BADGE;
@@ -461,6 +478,18 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     }
 }
 
+pub fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let gap = if smooth_core::i18n::polish() { ' ' } else { ',' };
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(gap);
+        }
+        out.push(c);
+    }
+    out
+}
 /// `1,5 GB` style, short.
 pub fn bytes(n: u64) -> String {
     let n = n as f64;
@@ -472,4 +501,13 @@ pub fn bytes(n: u64) -> String {
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
     format!("{} {u}", if smooth_core::i18n::polish() { s.replace('.', ",") } else { s })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn big_numbers_are_readable() {
+        assert_eq!([0, 999, 1000, 2_504_536].map(thousands), ["0", "999", "1,000", "2,504,536"]);
+    }
 }

@@ -242,7 +242,7 @@ pub struct Layer {
 impl Layer {
     /// Paint `w`×`h` DIPs at `scale`. The surface is reused while the size stays the same.
     pub fn paint(&self, w: f32, h: f32, scale: f32, draw: impl FnOnce(&mut Painter)) -> Result<()> {
-        let px = ((w * scale).ceil().max(1.0) as i32, (h * scale).ceil().max(1.0) as i32);
+        let px = (whole(w * scale), whole(h * scale));
         unsafe {
             let mut slot = self.surface.borrow_mut();
             if slot.is_none() {
@@ -308,4 +308,10 @@ impl Layer {
     pub fn brush(&self) -> &CompositionSurfaceBrush {
         &self.brush
     }
+}
+
+const ROUNDING: f32 = 0.01;
+
+pub fn whole(px: f32) -> i32 {
+    (px - ROUNDING).ceil().max(1.0) as i32
 }

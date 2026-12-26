@@ -1,5 +1,5 @@
 //! Quick settings: what the status island grows into.
-use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
+use super::bar::{battery_glyph, level_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Sky;
@@ -380,17 +380,24 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 } else {
                     ui.picture(&IconRef::App(s.exe.clone()), i);
                 }
-                ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), 9.0, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
                 r.cut_left(12.0);
+                let button = r.cut_right(36.0).center(34.0, 34.0);
+                r.cut_right(12.0);
+                ui.p.fill(button, 17.0, if s.muted { c.bad.alpha(0.2) } else { c.track });
+                ui.p.icon(level_glyph(s.volume, s.muted), button, 15.0, if s.muted { c.bad } else { c.text });
+                let label = format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") });
+                let spot = ui.spot(button, &label, 17.0, Act::MuteApp(s.exe.clone(), !s.muted));
+                (spot.role, spot.tip) = (Role::Toggle(s.muted), Some(label));
                 let mut top = r.cut_top(24.0);
                 ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), 11.5, 400, c.dim);
                 ui.text(&name, top, 12.5, 600, c.text);
                 let line = r.cut_top(18.0);
-                let v = if s.muted { 0.0 } else { s.volume };
+                let v = s.volume;
+                let ink = if s.muted { c.faint } else { c.accent };
                 let b = rect(line.x, line.cy() - 3.0, line.w, 6.0);
                 ui.p.fill(b, 3.0, c.track);
-                ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, c.accent);
-                ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, c.accent.mix(c.text, 0.35));
+                ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, ink);
+                ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, ink.mix(c.text, 0.35));
                 let s = ui.spot(line, &name, 0.0, Act::Slide(Slide::App(s.exe.clone())));
                 s.role = Role::Slider;
                 s.glow = None;

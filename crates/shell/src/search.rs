@@ -2,6 +2,7 @@
 use crate::state::*;
 use crate::ui::g;
 use smooth_core::config::Island;
+use smooth_core::date::Date;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
@@ -35,7 +36,7 @@ const PAGES: &[(&str, &str, char)] = &[
 ];
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
-    Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }
+    Hit { title: title.into(), sub: sub.into(), icon, act, kind, info: String::new(), more: vec![], score }
 }
 
 pub fn app_hit(st: &State, id: &str, score: i32) -> Hit {
@@ -94,6 +95,40 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
     h
 }
+pub fn found(f: &smooth_core::index::Found, month_first: bool) -> Hit {
+    let mut h = file_hit(&smooth_platform::files::Hit { name: f.name.clone(), path: f.path.clone(), folder: f.folder });
+    h.score = LEAST + f.score.max(0) / 5;
+    let day = Date::of(smooth_platform::util::to_local(f.time as i64));
+    let day = if month_first { day.month_first() } else { day.day_first() };
+    h.info = if f.folder { day } else { format!("{}, {day}", crate::ui::bytes(f.size)) };
+    h
+}
+const LEAST: i32 = 40;
+pub fn put_files(st: &mut State, files: Vec<Hit>) -> bool {
+    let is_file = |h: &Hit| matches!(h.icon, IconRef::File(_));
+    let what = |v: &[Hit]| v.iter().map(|h| (h.title.clone(), h.sub.clone(), h.info.clone())).collect::<Vec<_>>();
+    let before = what(&st.results);
+    let on = before.get(st.selected).cloned();
+    st.results.retain(|h| !is_file(h));
+    st.results.extend(files);
+    merge(&mut st.results);
+    let after = what(&st.results);
+    if st.selected > 0 {
+        st.selected = on.and_then(|on| after.iter().position(|a| *a == on)).unwrap_or(st.selected.min(after.len().saturating_sub(1)));
+    }
+    before != after
+}
+fn merge(v: &mut [Hit]) {
+    v.sort_by_key(|h| std::cmp::Reverse(h.score));
+}
+pub fn typed(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
+    let mut v = results(st, query);
+    if st.files_wanted().is_some() {
+        v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_)) && search::score(query, &h.title).is_some()).cloned());
+        merge(&mut v);
+    }
+    v
+}
 
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
@@ -138,7 +173,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 15] = [
+    let commands: [(&'static str, char, Act); 16] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -150,6 +185,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
+        ("Storage", g::DISK, Act::Open(What::Storage)),
         ("Task Manager", g::SPEED, Act::Url("taskmgr.exe".into())),
         ("Alarms", g::BELL, Act::Open(What::Widget(Island::Alarms))),
         ("Shut down timer", g::CLOCK, Act::Open(What::Widget(Island::Shutdown))),
@@ -179,20 +215,22 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
-    let e = st.cfg.search.engine;
-    v.push(hit(q, &format!("{} {}", tr("Search with"), e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    if st.cfg.search.web {
+        let e = st.cfg.search.engine;
+        v.push(hit(q, &format!("{} {}", tr("Search with"), e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    }
     sort(&mut v);
     v
 }
-pub fn sort(v: &mut [Hit]) {
+fn sort(v: &mut [Hit]) {
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
 }
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
-    if !v.is_empty() {
+    if !query.trim().is_empty() {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
-        sort(&mut v);
+        merge(&mut v);
     }
     v
 }
@@ -208,7 +246,8 @@ mod tests {
     }
     #[test]
     fn the_obvious_answer_comes_first() {
-        let st = state();
+        let mut st = state();
+        st.cfg.search.web = true;
         let first = |q: &str| results(&st, q)[0].title.clone();
         assert_eq!(first("notep"), "Notepad");
         assert_eq!(first("2+2*3"), "8");
@@ -221,6 +260,40 @@ mod tests {
         assert_eq!(first("shut"), "Shut down");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+    }
+    #[test]
+    fn found_files_join_without_moving_the_choice() {
+        let mut st = state();
+        st.cfg.search.files = true;
+        let file = |name: &str, score| {
+            let f = smooth_core::index::Found { name: name.into(), path: format!(r"C:\Work\{name}"), folder: false, size: 2048, time: 1_800_000_000, score };
+            found(&f, false)
+        };
+        let names = |v: &[Hit]| v.iter().map(|h| h.title.clone()).collect::<Vec<_>>();
+        st.results = results(&st, "not");
+        assert_eq!(names(&st.results), ["Notion", "Notepad"]);
+        assert!(put_files(&mut st, vec![file("notes.txt", 900), file("nothing.txt", 300)]));
+        assert_eq!(names(&st.results), ["Notion", "Notepad", "notes.txt", "nothing.txt"]);
+        assert!(st.results[2].info.contains("2"));
+        st.selected = 2;
+        assert!(put_files(&mut st, vec![file("not.txt", 1160), file("notes.txt", 900)]));
+        assert_eq!(st.results[st.selected].title, "notes.txt");
+        assert!(!put_files(&mut st, vec![file("not.txt", 1160), file("notes.txt", 900)]));
+        st.drafts.entry(Field::Search).or_default().insert("note");
+        assert_eq!(names(&typed(&st, "note", &st.results)), ["Notepad", "notes.txt"]);
+        st.cfg.search.files = false;
+        assert_eq!(names(&typed(&st, "note", &st.results)), ["Notepad"]);
+    }
+    #[test]
+    fn the_web_is_only_searched_on_request() {
+        let mut st = state();
+        let words = "how tall is the eiffel tower";
+        assert!(results(&st, words).is_empty());
+        let file = file_hit(&smooth_platform::files::Hit { name: "tower.txt".into(), path: r"C:\tower.txt".into(), folder: false });
+        assert_eq!(refresh(&st, words, std::slice::from_ref(&file)).len(), 1);
+        assert!(refresh(&st, " ", &[file]).is_empty());
+        st.cfg.search.web = true;
+        assert!(matches!(&results(&st, words)[0].act, Act::Url(u) if u.contains("google")));
     }
     #[test]
     fn pinning_from_the_results_can_be_taken_back() {
@@ -266,10 +339,6 @@ mod tests {
         assert!(all.len() > 300);
         let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t)).collect();
         assert!(missing.is_empty(), "{missing:?}");
-    }
-    #[test]
-    fn the_web_is_always_an_option() {
-        assert!(results(&state(), "zzzz").iter().any(|h| matches!(&h.act, Act::Url(u) if u.contains("zzzz"))));
     }
     #[test]
     fn refresh_drops_uninstalled_apps_and_keeps_files() {

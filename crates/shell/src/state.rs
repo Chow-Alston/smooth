@@ -3,7 +3,7 @@ use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::alarm::{Alarms, Remind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DateStyle, Island};
+use smooth_core::config::{Agents, Config, DateStyle, Glass, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -40,6 +40,7 @@ pub enum What {
     Quick(Quick),
     Widget(Island),
     Weather,
+    Storage,
     /// The windows of one app.
     Windows(String),
     /// One of them, taken from there by the pointer.
@@ -66,6 +67,8 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
+    Stored(String, bool),
+    Recycle(String),
     Bar,
     Power,
     Language,
@@ -220,6 +223,7 @@ pub enum Act {
     Wifi(bool),
     Bluetooth(bool),
     NightLight(bool),
+    Transparency(bool),
     Connect(String, bool),
     Disconnect,
     Output(String),
@@ -232,6 +236,10 @@ pub enum Act {
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
+    Storage(char, String),
+    StorageChoose(String),
+    StorageAgain,
+    Recycle(String),
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -263,6 +271,7 @@ pub struct Hit {
     pub icon: IconRef,
     pub act: Act,
     pub kind: &'static str,
+    pub info: String,
     /// Further things to do: glyph, name, action.
     pub more: Vec<(char, &'static str, Act)>,
     pub score: i32,
@@ -389,6 +398,21 @@ pub enum Pill {
     Idle,
 }
 
+#[derive(Default)]
+pub struct Storage {
+    pub letter: char,
+    pub path: String,
+    pub map: Option<os::index::Map>,
+    pub chosen: Option<String>,
+    pub read: u64,
+    pub open: bool,
+}
+impl Storage {
+    pub fn target(&self) -> Option<&str> {
+        self.chosen.as_deref().or(self.map.as_ref().map(|m| m.path.as_str()))
+    }
+}
+
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
@@ -473,6 +497,10 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    pub files_found: usize,
+    pub index: os::index::Status,
+    pub storage: Storage,
+    pub seeking: bool,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -493,6 +521,14 @@ impl State {
     pub fn offer(&self) -> Option<&Release> {
         let by_itself = self.cfg.general.updates && !matches!(self.update.stage, Stage::Failed(_));
         self.update.newer().filter(|_| !by_itself)
+    }
+    /// Without transparency in Windows there is nothing to blur.
+    pub fn solid(&self) -> bool {
+        match self.cfg.look.glass {
+            Glass::Solid => true,
+            Glass::Liquid => false,
+            _ => !self.look.transparency,
+        }
     }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
@@ -569,6 +605,10 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            files_found: 0,
+            index: Default::default(),
+            storage: Default::default(),
+            seeking: false,
             clips: vec![],
             sort: Sort::All,
             selected: 0,
@@ -612,6 +652,10 @@ impl State {
     pub fn newest(&self) -> usize {
         let kept = |id: &u64| self.stash.get(*id).is_some_and(|i| i.pinned);
         self.clips.iter().position(|id| !kept(id)).filter(|_| self.draft(Field::Clips).trim().is_empty()).unwrap_or(0)
+    }
+    pub fn files_wanted(&self) -> Option<String> {
+        let q = self.draft(Field::Search).trim();
+        (self.cfg.search.files && q.chars().count() >= 2).then(|| q.to_string())
     }
     /// The picture for an app or file, or nothing yet; a missing one is asked for.
     pub fn icon(&self, key: &str) -> Option<Rc<Bitmap>> {

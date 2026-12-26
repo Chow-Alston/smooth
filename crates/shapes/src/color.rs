@@ -157,6 +157,11 @@ pub fn vivid(c: Color) -> Color {
 const SYSTEM_BLUE: (Color, Color) = (rgb(0x0091ff), rgb(0x0088ff));
 const FORMER_BLUE: (Color, Color) = (rgb(0x0a84ff), rgb(0x007aff));
 
+fn system_blue(accent: Color, dark: bool) -> Option<Color> {
+    let own = [SYSTEM_BLUE.0, SYSTEM_BLUE.1, FORMER_BLUE.0, FORMER_BLUE.1].contains(&accent);
+    own.then_some(if dark { SYSTEM_BLUE.0 } else { SYSTEM_BLUE.1 })
+}
+
 const BEHIND: (f32, f32) = (0.50, 0.68);
 const LIT: f32 = 0.23;
 const CLEAR: f32 = 0.55;
@@ -202,6 +207,11 @@ pub fn settle(bgra: &mut [u8], dark: bool) {
     }
 }
 
+const INK: Color = rgb(0x1c1c1e);
+const PAPER: Color = rgb(0xf2f2f7);
+const CARD: (Color, Color) = (Color::WHITE.alpha(0.07), Color::WHITE);
+const HAIRLINE: f32 = 0.10;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -231,16 +241,11 @@ pub struct Palette {
 
 impl Palette {
     pub fn liquid(dark: bool, accent: Color, strength: f32) -> Self {
-        let own = [SYSTEM_BLUE.0, SYSTEM_BLUE.1, FORMER_BLUE.0, FORMER_BLUE.1].contains(&accent);
-        let accent = match (own, dark) {
-            (false, _) => accent,
-            (true, true) => SYSTEM_BLUE.0,
-            (true, false) => SYSTEM_BLUE.1,
-        };
         let p = Self::new(dark, accent, strength);
+        let accent = system_blue(accent, dark).unwrap_or(accent);
+        let on_accent = if accent.contrast(Color::WHITE) >= 3.0 { Color::WHITE } else { INK };
         let strength = strength.clamp(0.3, 0.95) * CLEAR;
         let deep = strength + 0.06;
-        let on_accent = if accent.contrast(Color::WHITE) >= 3.0 { Color::WHITE } else { rgb(0x1c1c1e) };
         if dark {
             Self {
                 text: Color::WHITE,
@@ -248,8 +253,8 @@ impl Palette {
                 faint: Color::WHITE.alpha(0.62),
                 accent,
                 on_accent,
-                tint: (rgb(0x2c2c2e).alpha(strength), rgb(0x1c1c1e).alpha(deep)),
-                solid: rgb(0x1c1c1e),
+                tint: (rgb(0x2c2c2e).alpha(strength), INK.alpha(deep)),
+                solid: INK,
                 rim: Color::WHITE.alpha(0.86),
                 good: rgb(0x30d158),
                 warn: rgb(0xff9230),
@@ -258,13 +263,13 @@ impl Palette {
             }
         } else {
             Self {
-                text: rgb(0x1c1c1e),
+                text: INK,
                 dim: Color::BLACK.alpha(0.70),
                 faint: Color::BLACK.alpha(0.56),
                 accent,
                 on_accent,
-                tint: (Color::WHITE.alpha(strength), rgb(0xf2f2f7).alpha(deep)),
-                solid: rgb(0xf2f2f7),
+                tint: (Color::WHITE.alpha(strength), PAPER.alpha(deep)),
+                solid: PAPER,
                 rim: Color::WHITE.alpha(0.95),
                 good: rgb(0x008932),
                 warn: rgb(0xc55300),
@@ -273,13 +278,17 @@ impl Palette {
             }
         }
     }
+    pub fn plain(dark: bool, accent: Color, strength: f32) -> Self {
+        let (own, usual) = (Self::liquid(dark, accent, strength), Self::new(dark, accent, strength));
+        let (card, rim) = if dark { (CARD.0, Color::WHITE.alpha(HAIRLINE)) } else { (CARD.1, usual.rim) };
+        Self { card, rim, dim: usual.dim, faint: usual.faint, tint: (own.solid, own.solid), ..own }
+    }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
-        let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
-        let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
+        let own = system_blue(accent, dark);
+        let accent = own.unwrap_or(accent);
+        let on_accent = if own.is_none() && accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            let base = Color::from_hsl(h, 0.16, 0.075);
-            let deep = Color::from_hsl(h, 0.20, 0.055);
             Self {
                 dark,
                 text: rgb(0xf6f6f8),
@@ -293,8 +302,8 @@ impl Palette {
                 line: Color::WHITE.alpha(0.09),
                 accent,
                 on_accent,
-                tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
-                solid: Color::from_hsl(h, 0.10, 0.09),
+                tint: (INK.alpha(strength), INK.mix(Color::BLACK, 0.25).alpha((strength + 0.08).min(0.97))),
+                solid: INK,
                 rim: Color::WHITE.alpha(0.16),
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
@@ -303,9 +312,8 @@ impl Palette {
         } else {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = 1.0 - (1.0 - strength) * 0.62;
-            let base = Color::from_hsl(h, 0.30, 0.97);
             let mut accent = accent;
-            while accent.contrast(Color::WHITE) < 4.5 {
+            while own.is_none() && accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
             }
             Self {
@@ -321,8 +329,8 @@ impl Palette {
                 line: Color::BLACK.alpha(0.08),
                 accent,
                 on_accent: Color::WHITE,
-                tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
-                solid: Color::from_hsl(h, 0.16, 0.95),
+                tint: (PAPER.alpha(strength), PAPER.mix(Color::BLACK, 0.04).alpha((strength + 0.06).min(0.97))),
+                solid: PAPER,
                 rim: Color::WHITE.alpha(0.7),
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),
@@ -425,10 +433,34 @@ mod tests {
     fn text_is_readable_on_every_accent() {
         for h in (0..360).step_by(15) {
             for dark in [true, false] {
-                let p = Palette::new(dark, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.7);
-                assert!(p.text.contrast(p.solid) > 7.0);
-                assert!(p.on_accent.contrast(p.accent) > 3.0, "hue {h} dark {dark}: {}", p.on_accent.contrast(p.accent));
+                for make in [Palette::new, Palette::plain] {
+                    let p = make(dark, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.7);
+                    assert!(p.text.contrast(p.solid) > 7.0);
+                    assert!(p.on_accent.contrast(p.accent) > 3.0, "hue {h} dark {dark}: {}", p.on_accent.contrast(p.accent));
+                }
             }
+        }
+    }
+    #[test]
+    fn the_system_blue_is_the_same_on_every_background() {
+        for (dark, blue) in [(true, "#0091ff"), (false, "#0088ff")] {
+            for make in [Palette::new, Palette::plain, Palette::liquid] {
+                let p = make(dark, rgb(0x0091ff), 0.62);
+                assert_eq!((p.accent.hex().as_str(), p.on_accent), (blue, Color::WHITE));
+            }
+        }
+    }
+    #[test]
+    fn no_background_takes_the_colour_of_the_accent() {
+        for (dark, ground, card) in [(true, "#1c1c1e", "#2c2c2e"), (false, "#f2f2f7", "#ffffff")] {
+            for make in [Palette::new, Palette::plain, Palette::liquid] {
+                let (red, blue) = (make(dark, rgb(0xff4245), 0.5), make(dark, rgb(0x0091ff), 0.5));
+                assert_eq!((red.tint, red.solid), (blue.tint, blue.solid));
+                assert_eq!(red.solid.hex(), ground);
+            }
+            let p = Palette::plain(dark, rgb(0x0091ff), 0.5);
+            assert_eq!(p.solid.mix(p.card.alpha(1.0), p.card.a).hex(), card);
+            assert_eq!(p.tint, (p.solid, p.solid));
         }
     }
 }

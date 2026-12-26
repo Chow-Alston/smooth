@@ -44,6 +44,10 @@ pub fn data_dir() -> PathBuf {
     base.join(smooth_core::APP)
 }
 
+pub fn windows_dir() -> String {
+    std::env::var("SystemRoot").unwrap_or("C:\\Windows".into())
+}
+
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -147,8 +151,18 @@ pub struct SystemLook {
     pub h24: bool,
     pub polish: bool,
 }
+const PERSONAL: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+const TRANSPARENCY: &str = "EnableTransparency";
+const ANSWER_MS: u32 = 200;
+
+pub fn set_transparency(on: bool) -> Result<()> {
+    reg_set_u32(HKEY_CURRENT_USER, PERSONAL, TRANSPARENCY, on as u32)?;
+    unsafe {
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, ANSWER_MS, None);
+    }
+    Ok(())
+}
 pub fn system_look() -> SystemLook {
-    const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {
         let mut anim = BOOL(1);
         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut anim as *mut _ as _), Default::default());
@@ -156,8 +170,8 @@ pub fn system_look() -> SystemLook {
         windows::Win32::Globalization::GetUserDefaultLocaleName(&mut lang);
         let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
         SystemLook {
-            dark: reg_u32(HKEY_CURRENT_USER, P, "SystemUsesLightTheme") != Some(1),
-            transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
+            dark: reg_u32(HKEY_CURRENT_USER, PERSONAL, "SystemUsesLightTheme") != Some(1),
+            transparency: reg_u32(HKEY_CURRENT_USER, PERSONAL, TRANSPARENCY) != Some(0),
             animations: anim.as_bool(),
             h24,
             polish: windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x15 || text(&lang).starts_with("pl"),

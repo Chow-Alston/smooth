@@ -22,7 +22,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, nightlight, notify, power, scroll, taskbar, tray, util, wins};
+use smooth_platform::{audio, index, keys, media, net, nightlight, notify, power, scroll, taskbar, tray, util, wins};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -66,6 +66,7 @@ pub enum Tick {
     Switcher,
     Apps,
     Files,
+    Index,
     Towns,
     Rescan,
     Weather,
@@ -137,6 +138,7 @@ pub struct Services {
     pub stats: Sender<Option<bool>>,
     pub clips: Sender<()>,
     pub loader: Loader,
+    pub index: smooth_platform::index::Index,
 }
 
 /// How it was started.
@@ -266,6 +268,7 @@ impl App {
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
+            index: smooth_platform::index::start(link.post(Msg::Index)),
         };
         let mut a = App {
             gfx,
@@ -342,6 +345,7 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.after(Tick::Index, 8000);
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -608,11 +612,12 @@ impl App {
                 }
             }
             Tick::Files => {
-                let q = self.st.draft(Field::Search).trim().to_string();
-                if self.st.cfg.search.files && q.chars().count() >= 2 {
-                    jobs::files(&self.link, q);
+                if let Some(q) = self.st.files_wanted() {
+                    self.to.index.find(q);
                 }
             }
+            Tick::Index if self.st.cfg.search.files => self.to.index.send(index::Cmd::Start),
+            Tick::Index => self.to.index.send(index::Cmd::Stop),
             Tick::Towns => {
                 let q = self.st.draft(Field::Town).trim().to_string();
                 if q.chars().count() >= 2 {
@@ -1033,12 +1038,14 @@ impl App {
             }
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
-                    st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
-                    st.results.extend(v.iter().map(crate::search::file_hit));
-                    crate::search::sort(&mut st.results);
+                    st.seeking = false;
+                    st.files_found = v.len();
+                    crate::search::put_files(st, v.iter().map(crate::search::file_hit).collect());
                     self.dirty |= topic::SEARCH;
                 }
             }
+            Msg::Index(e) => self.indexed(e),
+            Msg::Recycled(path, done) => self.recycled(&path, done),
             Msg::Weather(w) => match w {
                 Some(w) => {
                     st.weather = Some(w);
@@ -1158,16 +1165,12 @@ impl App {
             },
             reduced: !sys.animations,
         };
-        let palette = if cfg.look.glass == Glass::Liquid { Palette::liquid } else { Palette::new };
+        let palette = match cfg.look.glass {
+            Glass::Liquid => Palette::liquid,
+            _ if self.st.solid() => Palette::plain,
+            _ => Palette::new,
+        };
         self.st.pal = palette(dark, accent, cfg.look.tint);
-    }
-    /// Without transparency in Windows there is nothing to blur.
-    fn solid(&self) -> bool {
-        match self.st.cfg.look.glass {
-            Glass::Solid => true,
-            Glass::Liquid => false,
-            _ => !self.st.look.transparency,
-        }
     }
     fn pictured(&self) -> bool {
         match self.st.cfg.look.glass {
@@ -1177,7 +1180,7 @@ impl App {
         }
     }
     pub fn restyle(&mut self) {
-        let (solid, pictured) = (self.solid(), self.pictured());
+        let (solid, pictured) = (self.st.solid(), self.pictured());
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| pictured);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
@@ -1606,8 +1609,16 @@ impl App {
     fn prepare(&mut self, w: &What) {
         let watch = matches!(w, What::Quick(Quick::Sound) | What::Home);
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
+        if !matches!(w, What::Storage) {
+            self.leave_storage();
+        }
         match w {
+            What::Storage => self.open_storage(),
             What::Start => {
+                if self.st.cfg.search.files {
+                    self.to.index.send(index::Cmd::Look);
+                }
+                self.st.files_found = 0;
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
@@ -1667,6 +1678,7 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        self.leave_storage();
         self.st.undo = None;
         self.commit_field();
         self.set_field(None);
@@ -2075,6 +2087,9 @@ impl App {
         self.st.undo = None;
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.search.files != now.search.files {
+            self.later(Tick::Index, 0);
+        }
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);

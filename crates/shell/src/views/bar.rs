@@ -124,7 +124,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             },
             Pill::Ring => (tr("Alarm").into(), Act::Open(What::Widget(Island::Alarms))),
             Pill::Later => (session_name(st.later_act).into(), Act::Open(What::Widget(Island::Shutdown))),
-            Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
+            Pill::Shot => (tr("Screenshot copied").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
@@ -152,22 +152,25 @@ fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth
 pub fn percent(v: f32) -> String {
     format!("{}%", (v.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
-pub fn load_color(c: &Palette, v: f32) -> Color {
-    if v > 0.92 {
-        c.bad
-    } else if v > 0.8 {
-        c.warn
-    } else {
-        c.accent
-    }
+const LOAD: (f32, f32) = (0.8, 0.92);
+const USED: (f32, f32) = (0.6, 0.85);
+
+fn step(v: f32, at: (f32, f32), colors: [Color; 3]) -> Color {
+    colors[usize::from(v > at.0) + usize::from(v > at.1)]
 }
-/// The empty part next to it. That is all there is to see of a limit with nothing left, so it has to say so.
-pub fn load_track(c: &Palette, v: f32) -> Color {
-    if v > 0.8 {
-        load_color(c, v).alpha(0.3)
-    } else {
-        c.track
-    }
+pub fn load_color(c: &Palette, v: f32) -> Color {
+    step(v, LOAD, [c.accent, c.warn, c.bad])
+}
+pub struct Usage {
+    pub fill: Color,
+    pub ring: Color,
+    /// The empty part next to it. That is all there is to see of a limit with nothing left, so it has to say so.
+    pub track: Color,
+    pub ink: Color,
+}
+pub fn usage(c: &Palette, colours: bool, used: f32) -> Usage {
+    let (fill, calm) = if colours { (step(used, USED, [c.good, c.warn, c.bad]), used <= USED.0) } else { (load_color(c, used), used <= LOAD.0) };
+    Usage { fill, ring: if calm && !colours { c.dim } else { fill }, track: if calm { c.track } else { fill.alpha(0.3) }, ink: if calm { c.text } else { fill } }
 }
 /// How far a limit is used, in words.
 pub fn limit(ai: &Ai, used: f32) -> String {
@@ -343,7 +346,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let cfg = &st.cfg.ai;
             let none = on_bar(st).next().is_none();
             if cfg.detail == Detail::Rings || none {
-                // One small thing, quiet until a limit is nearly used up. The rest is a click away.
                 f.x = (f.h - 24.0) / 2.0;
                 f.add(24.0, |ui, r| {
                     if none {
@@ -351,7 +353,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                     for (i, (_, w)) in on_bar(st).take(3).enumerate() {
                         let v = w.used / 100.0;
-                        ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
+                        let u = usage(&c, cfg.colours, v);
+                        ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), u.ring, u.track);
                     }
                 });
                 f.x += (f.h - 24.0) / 2.0;
@@ -362,7 +365,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                let u = usage(&c, cfg.colours, v);
+                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, u.fill, u.track));
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
@@ -500,12 +504,8 @@ pub fn greeting(st: &State) -> String {
         18..=22 => tr("Good evening"),
         _ => tr("Good night"),
     };
-    let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
-    if name.is_empty() {
-        hello.into()
-    } else {
-        format!("{hello}, {name}")
-    }
+    let name = if st.cfg.general.name.is_empty() { tr("User") } else { &st.cfg.general.name };
+    format!("{hello}, {name}")
 }
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {
@@ -739,7 +739,7 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(11.0);
-            let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
+            let (title, sub) = (tr("Screenshot copied"), tr("Drag it anywhere"));
             let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0;
             f.add(w, |ui, r| {
                 ui.text(title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
@@ -763,9 +763,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.icon(volume_glyph(st), 16.0, c.text);
             f.gap(12.0);
             f.add(130.0, |ui, r| {
-                let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
-                ui.p.fill(b, 3.0, c.track);
-                ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
+                ui.meter(rect(r.x, r.cy() - 3.0, r.w, 6.0), v, c.accent);
             });
             f.gap(12.0);
             f.sized(&percent(v), "100%", 13.0, 600, c.text);
@@ -825,6 +823,17 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn usage_goes_from_green_over_orange_to_red() {
+        for dark in [true, false] {
+            let c = super::Palette::liquid(dark, super::Color::WHITE, 0.6);
+            let fill = |on: bool, v: f32| super::usage(&c, on, v).fill;
+            assert_eq!([0.0, 0.6, 0.61, 0.85, 0.86, 1.0].map(|v| fill(true, v)), [c.good, c.good, c.warn, c.warn, c.bad, c.bad]);
+            assert_eq!([0.0, 0.8, 0.81, 0.92, 0.93, 1.0].map(|v| fill(false, v)), [c.accent, c.accent, c.warn, c.warn, c.bad, c.bad]);
+            assert_eq!([0.3, 0.7].map(|v| super::usage(&c, true, v).ink), [c.text, c.warn]);
+            assert_eq!([0.3, 0.7, 0.9].map(|v| super::usage(&c, false, v).ring), [c.dim, c.dim, c.warn]);
+        }
+    }
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");

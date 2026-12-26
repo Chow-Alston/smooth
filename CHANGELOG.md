@@ -3,6 +3,29 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- Start finds files at once while you type, on every built-in drive. Smooth keeps its own list of names for this on your PC: it reads each drive once and then follows what changes. *Settings, Start and search, Find files* turns it off and deletes the list. Several words, `"exact words"` and `*.png` work, and all results can be scrolled.
+- *Storage* shows what fills a drive as a map: the bigger the block, the bigger the file or folder. Click a folder to go in, open things, show them in their folder, or move them to the recycle bin after a question. Windows and other folders that must stay cannot be deleted there. *Free up space* opens it, and the arrow keys, Enter, Backspace and Delete work too.
+- Every app in *Sound* has its own mute button. Its volume stays where it was.
+
+### Better
+
+- The backgrounds Live and Wallpaper did nothing while Transparency effects was off in Windows. They are only offered when they work now, and *Settings, Appearance* has the switch for Transparency effects right below.
+- After a screenshot the pill says that it is copied.
+- Solid, Live and Wallpaper are neutral grey now, dark and light. They took on the colour of the accent before.
+- AI usage has colours: green while there is plenty left, orange above 60 percent used, red above 85. *Settings, AI limits, Colours* turns them off.
+- A new bar starts simple: apps, the song, and the clock with network and sound at the right end. Disk, memory, processor and AI limits can be added in *Settings, Bar*. A bar you have already set up stays as it is.
+- The accent is blue at the start and looks the same on every background. *Automatic* still follows the wallpaper.
+- Maximised windows fill the whole screen at the start. *Settings, Bar, Keep space for the bar* makes them end above it.
+- Start finds things on your PC only. *Settings, Start and search, Search the web* adds Google or another search engine.
+- Codex shows its icon again in *Remaining Usage*. Its program is called ChatGPT now.
+- White icons can be seen on a light bar, and black ones on a dark one.
+- No more thin line across long lists when the size is not *Normal*.
+- Without a name of your own, Smooth calls you User instead of the name of your Windows account.
+
 ## 0.5.6
 
 ### Better
