@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
+<p align="center"><img src="docs/images/banner.avif" width="100%" alt="The bar over changing colours: its glass takes them on while the pill shows a song, a message, the volume and a screenshot"></p>
 <h1 align="center">Smooth</h1>
 
 **A taskbar for Windows 11: glass islands that float at the edge of the screen, and one pill that grows into whatever you need.**
@@ -11,7 +11,7 @@ version 0.6.0, and the additions listed [below](#what-this-version-adds).
 
 **[Download smooth.exe](https://github.com/basarersek/smooth/releases/latest)**
 
-![Quick settings, the home panel and Start above the bar, in the dark theme](docs/images/dark.jpg)
+![The home panel opens from the pill and shows the notifications, then Start opens and finds files, in the dark theme](docs/images/dark.avif)
 
 ## Install
 
@@ -44,7 +44,7 @@ Your settings and lists are in `%LOCALAPPDATA%\Smooth`. They are only deleted if
 - **Start** finds apps, files and settings, and works out sums.
 - **Quick settings** hold Wi-Fi, Bluetooth, sound, brightness and power mode.
 
-![The weather, the home panel and Start in the light theme](docs/images/light.jpg)
+![Quick settings open and switch to the volume of each app, then the weather opens, in the light theme](docs/images/light.avif)
 
 | Keys | |
 |---|---|
@@ -62,7 +62,7 @@ Your settings and lists are in `%LOCALAPPDATA%\Smooth`. They are only deleted if
 
 Each of these can be handed back to Windows under *Settings → Shortcuts*.
 
-![The list of what you copied, and a screenshot in the pill](docs/images/clipboard.jpg)
+![The list of what you copied, then only the pictures, then a new screenshot that grows out of the pill](docs/images/clipboard.avif)
 
 ## What this version adds
 
