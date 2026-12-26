@@ -40,6 +40,7 @@ choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
+choice!(Position { Bar, TopLeft, Top, TopRight, BottomLeft, Bottom, BottomRight });
 choice!(Glass { Live, Wallpaper, Solid, Liquid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -51,6 +52,20 @@ choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+
+impl Position {
+    pub fn place(self) -> Option<(Edge, f32)> {
+        Some(match self {
+            Position::Bar => return None,
+            Position::TopLeft => (Edge::Top, 0.0),
+            Position::Top => (Edge::Top, 0.5),
+            Position::TopRight => (Edge::Top, 1.0),
+            Position::BottomLeft => (Edge::Bottom, 0.0),
+            Position::Bottom => (Edge::Bottom, 0.5),
+            Position::BottomRight => (Edge::Bottom, 1.0),
+        })
+    }
+}
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -240,6 +255,7 @@ pub struct SearchCfg {
 pub struct Alerts {
     pub do_not_disturb: bool,
     pub in_pill: bool,
+    pub position: Position,
     pub codes: bool,
     pub seconds: u32,
     pub agents: Agents,
@@ -395,7 +411,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, remind: 10, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, position: Position::Bar, codes: true, seconds: 6, agents: Agents::Off, shots: true, remind: 10, muted: vec![] }
     }
 }
 impl Default for Games {

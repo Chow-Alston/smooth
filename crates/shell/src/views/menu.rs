@@ -3,7 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Island, Lang};
+use smooth_core::config::{Island, Lang, Position};
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
@@ -28,6 +28,18 @@ pub fn language(l: Lang) -> &'static str {
         Lang::Auto => tr("Automatic"),
         Lang::En => "English",
         Lang::Pl => "Polski",
+    }
+}
+
+pub fn position(p: Position) -> &'static str {
+    match p {
+        Position::Bar => tr("In the bar"),
+        Position::TopLeft => tr("Top left"),
+        Position::Top => tr("Top center"),
+        Position::TopRight => tr("Top right"),
+        Position::BottomLeft => tr("Bottom left"),
+        Position::Bottom => tr("Bottom center"),
+        Position::BottomRight => tr("Bottom right"),
     }
 }
 
@@ -137,6 +149,7 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             i(g::CLOCK, tr("Shut down later…"), Act::Open(What::Widget(Island::Shutdown))),
         ],
         Menu::Language => LANGUAGES.iter().map(|&l| i(if l == st.cfg.general.language { g::CHECK } else { NOTHING }, language(l), Act::Set(Rc::new(move |c| c.general.language = l)))).collect(),
+        Menu::Position => Position::ALL.iter().map(|&p| i(if p == st.cfg.alerts.position { g::CHECK } else { NOTHING }, position(p), Act::Set(Rc::new(move |c| c.alerts.position = p)))).collect(),
         Menu::Tray(pid) => vec![bad(g::STOP, tr("End task"), Act::EndProcess(*pid))],
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };

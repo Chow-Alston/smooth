@@ -311,8 +311,8 @@ fn rows(l: &mut List, p: Page) {
             );
             match cfg.bar.hide {
                 Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
-                Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
-                Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
+                Hide::Covered => l.note(tr("The bar leaves while a window reaches it. Notifications, codes and the volume still show up.")),
+                Hide::Always => l.note(tr("Notifications, codes and the volume still show up.")),
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
@@ -360,10 +360,11 @@ fn rows(l: &mut List, p: Page) {
         Page::Alerts => {
             l.section(tr("Notifications"));
             l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
-            l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
+            l.toggle(tr("Show new ones"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
+            l.drop(tr("Position"), super::menu::position(cfg.alerts.position), Menu::Position);
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
-            l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.toggle(tr("Screenshots"), tr("They wait for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             l.section(tr("Reminders"));
             l.pick(
                 tr("Before events"),

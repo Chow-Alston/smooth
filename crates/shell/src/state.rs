@@ -34,6 +34,7 @@ pub enum What {
     Clips,
     /// The screenshot that was just taken.
     Shot,
+    Notice,
     /// A new version, and what is new in it.
     Update,
     Switcher,
@@ -72,6 +73,7 @@ pub enum Menu {
     Bar,
     Power,
     Language,
+    Position,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(u32),
@@ -708,23 +710,44 @@ impl State {
     pub fn urgent(&self) -> bool {
         self.ring.is_some() || self.later.as_ref().is_some_and(|l| l.warned)
     }
-    pub fn pill(&self) -> Pill {
+    pub fn apart(&self) -> bool {
+        self.cfg.alerts.position.place().is_some()
+    }
+    pub fn notice(&self) -> Option<Pill> {
+        self.news().filter(|_| self.apart()).filter(|p| *p != Pill::Code || self.code_is_new())
+    }
+    pub fn code_is_new(&self) -> bool {
+        let now = Instant::now();
+        self.code.as_ref().is_some_and(|c| c.until > now && c.copied) || self.code_grows_old().is_some_and(|t| t > now)
+    }
+    pub fn code_grows_old(&self) -> Option<Instant> {
+        self.code.as_ref().filter(|c| !c.copied)?.until.checked_sub(crate::app::CODE)?.checked_add(Duration::from_secs(self.cfg.alerts.seconds as u64))
+    }
+    fn news(&self) -> Option<Pill> {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.ring.is_some() {
-            Pill::Ring
+            Some(Pill::Ring)
         } else if self.later.as_ref().is_some_and(|l| l.warned) {
-            Pill::Later
-        } else if self.volume_until.is_some_and(|t| t > now) {
-            Pill::Volume
+            Some(Pill::Later)
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
-            Pill::Shot
+            Some(Pill::Shot)
         } else if toast.is_some() {
-            Pill::Toast
-        } else if self.code.as_ref().is_some_and(|c| c.until > now) {
-            Pill::Code
+            Some(Pill::Toast)
+        } else {
+            self.code.as_ref().is_some_and(|c| c.until > now).then_some(Pill::Code)
+        }
+    }
+    pub fn pill(&self) -> Pill {
+        let news = self.news().filter(|p| !self.apart() || *p == Pill::Code && !self.code_is_new());
+        if let Some(p @ (Pill::Ring | Pill::Later)) = news {
+            p
+        } else if self.volume_until.is_some_and(|t| t > Instant::now()) {
+            Pill::Volume
+        } else if let Some(p) = news {
+            p
         } else if self.timer.is_some() {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
@@ -794,6 +817,23 @@ mod tests {
         assert!(st.badge(&chat).is_some() && st.badge(&mail).is_none());
         st.badges.remove(&8);
         assert!(st.badge(&chat).is_none());
+    }
+    #[test]
+    fn news_is_told_in_one_place() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false });
+        let soon = Instant::now() + Duration::from_secs(60);
+        st.ring = Some(Ring { label: "Gym".into(), at: st.now, until: soon });
+        assert_eq!((st.pill(), st.notice()), (Pill::Ring, None));
+        st.cfg.alerts.position = smooth_core::config::Position::TopRight;
+        assert_eq!((st.pill(), st.notice()), (Pill::Idle, Some(Pill::Ring)));
+        st.volume_until = Some(soon);
+        assert_eq!((st.pill(), st.notice()), (Pill::Volume, Some(Pill::Ring)));
+        (st.ring, st.volume_until) = (None, None);
+        let code = |left: u64| Some(Code { digits: "123456".into(), from: String::new(), copied: false, until: Instant::now() + Duration::from_secs(left) });
+        st.code = code(45);
+        assert_eq!((st.pill(), st.notice()), (Pill::Idle, Some(Pill::Code)));
+        st.code = code(20);
+        assert_eq!((st.pill(), st.notice()), (Pill::Code, None));
     }
     #[test]
     fn a_holiday_lasts_all_day() {

@@ -53,7 +53,7 @@ pub struct Flight {
     pub fresh: bool,
 }
 /// How long a screenshot stays after somebody looked at it, and after a drag that came to nothing.
-const LINGER: Duration = Duration::from_millis(2500);
+pub const LINGER: Duration = Duration::from_millis(2500);
 const AGAIN: Duration = Duration::from_secs(5);
 /// The Snipping Tool tells about its screenshot too.
 const SNIPPING: &str = "Microsoft.ScreenSketch_";
@@ -334,7 +334,7 @@ impl App {
         self.dirty |= topic::PILL;
         for screen in &mut self.screens {
             if screen.end_flight() {
-                screen.land(Island::Pill, self.motion);
+                screen.land(self.motion);
             }
         }
     }
@@ -351,7 +351,7 @@ impl App {
     pub fn shot_expires(&mut self) {
         let now = Instant::now();
         let Some(s) = self.st.shot.filter(|s| s.until <= now) else { return };
-        let looking = self.panel() == Some(&What::Shot) || self.taking.is_some() || matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
+        let looking = self.panel() == Some(&What::Shot) || self.taking.is_some() || matches!(self.hover, Some((_, Slot::Bar(Island::Pill) | Slot::Notice, _)));
         if looking {
             self.st.shot = Some(Shot { until: now + LINGER, ..s });
         } else {

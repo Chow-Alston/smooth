@@ -61,6 +61,7 @@ pub enum Tick {
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
+    Guest,
     /// Is the window on the pointer still wanted there?
     Haul,
     /// Icons of what is being started hop again.
@@ -103,7 +104,7 @@ struct TrayMenu {
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
 /// How long a login code is offered.
-const CODE: Duration = Duration::from_secs(45);
+pub const CODE: Duration = Duration::from_secs(45);
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
 const RETRY: u64 = 30 * 60_000;
@@ -182,6 +183,7 @@ pub struct App {
     pub pointer: Option<(isize, f32, f32)>,
     /// Where the last event had it, on the desktop.
     pub last: (i32, i32),
+    pub guest: Option<(i32, i32)>,
     /// Cursor position when the switcher opened; hover selection waits until it moves.
     pub switch_cursor: Option<(i32, i32)>,
     /// Parts of a wheel step not used yet.
@@ -299,6 +301,7 @@ impl App {
             hover: None,
             pointer: None,
             last: (0, 0),
+            guest: None,
             switch_cursor: None,
             turned: 0,
             grab: crate::input::Grab::None,
@@ -518,7 +521,7 @@ impl App {
         self.schedule();
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.code_grows_old(), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -565,6 +568,10 @@ impl App {
             }
             Tick::Pill => {
                 let now = Instant::now();
+                let held = matches!(self.hover, Some((_, Slot::Notice, _)));
+                if let Some(t) = self.st.toast.as_mut().filter(|t| held && t.until <= now) {
+                    t.until = now + crate::clips::LINGER;
+                }
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
                     self.st.toast = None;
                 }
@@ -609,6 +616,14 @@ impl App {
                     self.revealed = Some(s.m.id);
                     self.look_around();
                 }
+            }
+            Tick::Guest => {
+                self.guest = None;
+                win::guest_left();
+                for n in 0..self.screens.len() {
+                    self.point(n, None);
+                }
+                self.look_around();
             }
             Tick::Hop => self.hop(),
             Tick::Switcher => self.open_switcher(),
@@ -1441,7 +1456,11 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         st.badges.retain(|h, _| wins::exists(*h));
+        let gone: Vec<isize> = self.switch_all.iter().filter(|h| !wins::exists(**h)).copied().collect();
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        for h in gone {
+            self.leave_out(h);
+        }
         self.activated();
         if let Some(p) = &self.passing {
             if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
@@ -1504,6 +1523,11 @@ impl App {
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id);
+            let told = self.st.notice().filter(|p| !full || matches!(p, Pill::Ring | Pill::Later));
+            if self.screens[n].told != told {
+                self.screens[n].told = told;
+                self.dirty |= topic::PILL;
+            }
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
@@ -1513,19 +1537,19 @@ impl App {
                 self.after(Tick::Look, 400);
             }
             let s = &self.screens[n];
-            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
+            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what) || self.st.apart() && matches!(p.what, What::Shot | What::Code));
             let window = self.shown.window.as_ref().is_some_and(|p| p.monitor == id);
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // The card of a screenshot is the pill still, and the rest of the bar stays away.
-            let shot = panel.is_some() && self.panel() == Some(&What::Shot);
+            let shot = panel == Some(false) && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && !window && menu,
-                middle: panel == Some(true) || window || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                middle: self.screens[n].told.is_some() || panel == Some(true) || window || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
             if s.side != side {
@@ -1541,18 +1565,16 @@ impl App {
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
-        let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
-        // A code is offered for longer than anyone wants the pill in the way.
-        let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.urgent() || st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        let told = || st.urgent() || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || st.code_is_new());
+        st.volume_until.is_some_and(|t| t > now) || !st.apart() && told()
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
         if self.run.hands_off {
             self.last
         } else {
-            util::cursor()
+            self.guest.unwrap_or_else(util::cursor)
         }
     }
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
@@ -1621,7 +1643,7 @@ impl App {
     }
     /// The screen to open something on when nobody said which.
     pub fn here(&self) -> isize {
-        let (x, y) = util::cursor();
+        let (x, y) = self.guest.unwrap_or_else(util::cursor);
         let m = util::monitor_at(x, y);
         if self.screens.iter().any(|s| s.m.id == m) {
             m
@@ -2258,6 +2280,9 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        if was.alerts.position != now.alerts.position {
+            self.say(tr("Notifications appear here"), "");
         }
         if was.scroll != now.scroll {
             self.glide();

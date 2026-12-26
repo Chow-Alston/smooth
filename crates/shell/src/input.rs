@@ -55,6 +55,7 @@ const WINDOW_DRAG: f32 = 14.0;
 const NOTCH: f32 = 92.0;
 const TURN: f32 = 0.02;
 const HANDLE: f32 = 66.0;
+const GUEST_STAYS: u64 = 20_000;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -64,9 +65,16 @@ impl App {
     pub fn input(&mut self, e: Ev) {
         match e {
             Ev::Move(h, x, y) => self.moved(h, x, y),
+            Ev::Guest(at) => {
+                self.guest = at;
+                match at {
+                    Some(_) => self.later(Tick::Guest, GUEST_STAYS),
+                    None => self.cancel(Tick::Guest),
+                }
+            }
             Ev::Leave(h) => {
                 // Automatic checks only pretend to have a pointer, so Windows says it is not here.
-                if matches!(self.grab, Grab::None) && !self.run.hands_off {
+                if matches!(self.grab, Grab::None) && !self.run.hands_off && self.guest.is_none() {
                     if let Some(n) = self.index(h) {
                         self.point(n, None);
                     }
@@ -284,7 +292,8 @@ impl App {
             _ => None,
         };
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&p.what) == Some(i))));
+            let over_it =
+                matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&self.st, &p.what) == Some(i))));
             match (&windows, self.panel()) {
                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.
@@ -347,6 +356,7 @@ impl App {
             win::capture(None);
             return self.let_go();
         }
+        self.at_the_edge(n);
         let (x, y) = self.screens[n].point(x, y);
         self.point(n, Some((x, y)));
         self.hide_tip();
@@ -894,7 +904,7 @@ impl App {
         let slot = match &p.what {
             What::Menu(_) => Slot::Menu,
             w if movable(w) => Slot::Sheet,
-            w => crate::overlay::grows_from(w).map_or(Slot::Pop, Slot::Bar),
+            w => crate::overlay::grows_from(&self.st, w).map_or(Slot::Pop, Slot::Bar),
         };
         Some((n, slot))
     }
@@ -1128,6 +1138,14 @@ impl App {
             self.close(false);
         }
     }
+    pub fn leave_out(&mut self, h: isize) {
+        self.switch_all.retain(|x| *x != h);
+        if let Some(i) = self.st.switch.iter().position(|x| *x == h) {
+            self.st.switch.remove(i);
+            self.st.selected = kept(self.st.selected, i, self.st.switch.len());
+            self.dirty |= topic::VIEW;
+        }
+    }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
         match k {
@@ -1138,10 +1156,7 @@ impl App {
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
                     wins::close(h);
-                    self.st.switch.retain(|x| *x != h);
-                    self.switch_all.retain(|x| *x != h);
-                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
-                    self.dirty |= topic::VIEW;
+                    self.leave_out(h);
                 }
                 return;
             }
@@ -1268,6 +1283,9 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
+fn kept(chosen: usize, gone: usize, left: usize) -> usize {
+    (chosen - (gone < chosen) as usize).min(left.saturating_sub(1))
+}
 fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     match *origin {
         Some(start) if (at.0 - start.0).abs().max((at.1 - start.1).abs()) <= 4 => false,
@@ -1289,6 +1307,12 @@ mod tests {
         assert_eq!(first_tray(controls.into_iter()), None);
         let icons = [(Place::Chrome(1), &Act::Tray(3)), (Place::Chrome(2), &Act::Tray(6))];
         assert_eq!(first_tray(controls.into_iter().chain(icons)), Some(Place::Chrome(1)));
+    }
+
+    #[test]
+    fn closing_a_window_keeps_the_choice() {
+        assert_eq!((kept(2, 0, 3), kept(2, 3, 3), kept(1, 1, 3)), (1, 2, 1));
+        assert_eq!((kept(3, 3, 3), kept(0, 0, 0)), (2, 0));
     }
 
     #[test]

@@ -37,10 +37,10 @@ impl App {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(p) != Some(i))) {
+                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
-                let from = if m == Menu::Language { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(at.x, at.y, 0.0, 0.0) };
+                let from = if matches!(m, Menu::Language | Menu::Position) { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(at.x, at.y, 0.0, 0.0) };
                 self.open_menu(What::Menu(m), at.monitor, from)
             }
             // It must not take the keyboard from whatever the screenshot is for.
@@ -127,6 +127,7 @@ impl App {
             }
             Act::CloseWindow(h) => {
                 wins::close(h);
+                self.leave_out(h);
                 self.after(Tick::Windows, 200);
             }
 

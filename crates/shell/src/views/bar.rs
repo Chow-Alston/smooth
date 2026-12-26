@@ -57,13 +57,32 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
+    let h = if i == Island::Pill { height(&st.pill()) } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
-fn pill_height(st: &State) -> f32 {
-    match st.pill() {
+pub fn notice_size(st: &State, sh: &Shared) -> (f32, f32) {
+    let Some(p) = st.notice() else { return (0.0, PILL_H) };
+    let h = height(&p);
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
+    pill(&mut f, st, p);
+    (f.x.ceil(), h)
+}
+pub fn notice(ui: &mut Ui) {
+    let (st, c, a) = (ui.st, ui.c, ui.p.area());
+    let sh = ui.p.shared();
+    let Some(p) = st.notice() else { return };
+    if let Some((label, act)) = tells(st, &p) {
+        ui.spot(a, &label, a.h / 2.0, act).take = shot(st, &p);
+    }
+    pill(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: a.h }, st, p);
+}
+fn shot(st: &State, p: &Pill) -> Option<u64> {
+    st.shot.map(|s| s.id).filter(|_| *p == Pill::Shot)
+}
+fn height(p: &Pill) -> f32 {
+    match p {
         Pill::Toast | Pill::Ring | Pill::Later => 62.0,
         _ => PILL_H,
     }
@@ -76,7 +95,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
-        s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
+        s.take = shot(st, &st.pill()).filter(|_| i == Island::Pill);
         // Without words on it, it says them when pointed at.
         s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
     }
@@ -105,30 +124,7 @@ fn detail(st: &State, i: Island) -> String {
 fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
-        Island::Pill => Some(match st.pill() {
-            Pill::Toast => {
-                let t = st.toast.as_ref()?;
-                (
-                    format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
-                    match &t.to {
-                        To::Sender => Act::NoteOpen(t.note.id),
-                        To::Thread(id) => Act::Agent(id.clone()),
-                        To::Update => Act::Open(What::Update),
-                        To::Day(d) => Act::ShowDay(*d),
-                    },
-                )
-            }
-            Pill::Agents => match st.busy_agents()[..] {
-                [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
-                _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
-            },
-            Pill::Ring => (tr("Alarm").into(), Act::Open(What::Widget(Island::Alarms))),
-            Pill::Later => (session_name(st.later_act).into(), Act::Open(What::Widget(Island::Shutdown))),
-            Pill::Shot => (tr("Screenshot copied").into(), Act::Open(What::Shot)),
-            Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
-            _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
-        }),
+        Island::Pill => tells(st, &st.pill()),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
@@ -141,6 +137,33 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Shutdown => w("Shut down timer"),
         Island::Status | Island::Apps => None,
     }
+}
+
+fn tells(st: &State, p: &Pill) -> Option<(String, Act)> {
+    Some(match p {
+        Pill::Toast => {
+            let t = st.toast.as_ref()?;
+            (
+                format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
+                match &t.to {
+                    To::Sender => Act::NoteOpen(t.note.id),
+                    To::Thread(id) => Act::Agent(id.clone()),
+                    To::Update => Act::Open(What::Update),
+                    To::Day(d) => Act::ShowDay(*d),
+                },
+            )
+        }
+        Pill::Agents => match st.busy_agents()[..] {
+            [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
+            _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
+        },
+        Pill::Ring => (tr("Alarm").into(), Act::Open(What::Widget(Island::Alarms))),
+        Pill::Later => (session_name(st.later_act).into(), Act::Open(What::Widget(Island::Shutdown))),
+        Pill::Shot => (tr("Screenshot copied").into(), Act::Open(What::Shot)),
+        Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
+        Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+        _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
+    })
 }
 
 /// The AI accounts on the bar, each with the limit that stands for it.
@@ -270,7 +293,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, st.pill()),
         Island::Apps => return apps(f, st, ctx),
         Island::Status => {
             f.gap(6.0);
@@ -630,9 +653,9 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-fn pill(f: &mut Flow, st: &State) {
+fn pill(f: &mut Flow, st: &State, what: Pill) {
     let c = f.c;
-    match st.pill() {
+    match what {
         Pill::Idle => {
             f.gap(20.0);
             f.text(&greeting(st), 13.5, 600, c.text);

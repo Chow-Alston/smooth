@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- Notifications have a *Position*: in the bar as before, or as a small card at the top or bottom of the screen, on the left, in the middle or on the right. Codes, reminders and screenshots go there too. It is under *Settings*, *Notifications*.
+- Programs that work the screen with a mouse of their own can call the hidden bar and use it.
+- A middle click in the Alt+Tab view closes that window and the view stays open for the next one.
+
 ## 0.5.12
 
 ### New

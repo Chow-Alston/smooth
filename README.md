@@ -201,6 +201,9 @@ Click the month title to pick a month. Click the year to pick a year. The arrows
 
 ### Reminders and alarms
 
+**Position:** notifications, codes, reminders and screenshots can show up in the bar, or on a small card at the top or bottom
+of the screen, on the left, in the middle or on the right. Choose it under *Settings → Notifications*.
+
 **Reminders** come 10 minutes before an event with a time. Change this under *Settings → Notifications*, or switch it off.
 Each entry you add yourself has a bell to give it a reminder of its own.
 
@@ -342,7 +345,7 @@ closer look and draw on it. If you do nothing, it goes away by itself, and is in
 of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it.
 
-**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
+**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete or a middle click to close.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at

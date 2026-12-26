@@ -27,6 +27,7 @@ pub enum Button {
 pub enum Ev {
     Move(isize, i32, i32),
     Leave(isize),
+    Guest(Option<(i32, i32)>),
     Press(isize, Button, i32, i32),
     Release(isize, Button, i32, i32),
     /// The mouse was taken away in the middle of a drag.
@@ -69,6 +70,7 @@ thread_local! {
     static TEXT_CURSOR: Cell<bool> = const { Cell::new(false) };
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
+    static GUEST: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
 }
@@ -114,6 +116,26 @@ pub fn text_cursor(on: bool) {
     }
 }
 
+fn apart(said: (i32, i32), real: (i32, i32)) -> bool {
+    (said.0 - real.0).abs().max((said.1 - real.1).abs()) > 4
+}
+fn from_a_device() -> bool {
+    use windows::Win32::UI::Input::{GetCurrentInputMessageSource, IMO_UNAVAILABLE, INPUT_MESSAGE_SOURCE};
+    let mut s = INPUT_MESSAGE_SOURCE::default();
+    unsafe { GetCurrentInputMessageSource(&mut s) }.is_err() || s.originId != IMO_UNAVAILABLE
+}
+unsafe fn whose(h: HWND, x: i32, y: i32) {
+    let mut p = POINT { x, y };
+    let _ = unsafe { ClientToScreen(h, &mut p) };
+    let guest = !from_a_device() && apart((p.x, p.y), smooth_platform::util::cursor());
+    if GUEST.replace(guest) || guest {
+        push(Ev::Guest(guest.then_some((p.x, p.y))));
+    }
+}
+pub fn guest_left() {
+    GUEST.set(false);
+}
+
 fn call_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
 }
@@ -134,6 +156,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         let me = id(h);
         let (x, y) = ((l.0 & 0xffff) as i16 as i32, (l.0 >> 16 & 0xffff) as i16 as i32);
         let [shell, explorer, call] = IDS.get();
+        if matches!(m, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP) {
+            whose(h, x, y);
+        }
         match m {
             WM_MOUSEMOVE => {
                 if WATCHED.replace(me) != me {
@@ -278,8 +303,8 @@ pub fn host() -> Result<isize> {
 pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
-        let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
-        let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
+        let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+        let show = CreateWindowExW(common | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
         let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
         let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
@@ -334,6 +359,7 @@ pub fn captured() -> bool {
 pub fn capture(h: Option<isize>) {
     unsafe {
         match h {
+            Some(_) if GUEST.get() => {}
             Some(h) => {
                 SetCapture(hwnd(h));
             }
@@ -405,6 +431,11 @@ mod tests {
     fn send(kind: usize, bytes: &[u8], size: usize) -> isize {
         let c = COPYDATASTRUCT { dwData: kind, cbData: size as u32, lpData: bytes.as_ptr() as _ };
         unsafe { proc(HWND::default(), WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize)) }.0
+    }
+    #[test]
+    fn a_guest_is_where_the_pointer_is_not() {
+        assert!(!apart((100, 100), (100, 100)) && !apart((100, 100), (104, 96)));
+        assert!(apart((100, 100), (105, 100)) && apart((-1900, 20), (1900, 20)));
     }
     #[test]
     fn only_a_proper_change_is_taken() {

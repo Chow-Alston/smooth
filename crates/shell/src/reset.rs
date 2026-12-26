@@ -106,7 +106,7 @@ mod tests {
             home: Home { media: false, focus_minutes: 90, agents: true, ..own.home },
             weather: WeatherCfg { units: Units::Fahrenheit, here: true, found: Some(Town::around(1.0, 2.0)), ..own.weather },
             search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false },
-            alerts: Alerts { do_not_disturb: true, in_pill: false, codes: false, seconds: 20, agents: Agents::All, shots: false, remind: -1, muted: vec!["d".into()] },
+            alerts: Alerts { do_not_disturb: true, in_pill: false, position: Position::TopRight, codes: false, seconds: 20, agents: Agents::All, shots: false, remind: -1, muted: vec!["d".into()] },
             games: Games { step_aside: false, ..own.games },
             feeds: Feeds { clipboard: false, ..own.feeds },
             ai: Ai { t3: false, codex: false, number: Number::Week, count: Count::Used, detail: Detail::Names, colours: false, warn: false, ..own.ai },

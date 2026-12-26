@@ -69,6 +69,21 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
     let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+pub fn notice(st: &State, ctx: Ctx, s: (f32, f32), open: Option<Rect>) -> Rect {
+    let (edge, along) = st.cfg.alerts.position.place().unwrap_or((Edge::Top, 0.5));
+    let at = |edge: Edge| {
+        let off = if edge == st.cfg.bar.edge { MARGIN + bar::PILL_H + GAP } else { MARGIN };
+        let y = if edge == Edge::Bottom { ctx.h - off - s.1 } else { off };
+        rect((MARGIN + (ctx.w - s.0 - 2.0 * MARGIN).max(0.0) * along).round(), y, s.0, s.1)
+    };
+    let r = at(edge);
+    let meets = |o: Rect| o.x < r.right() && o.right() > r.x && o.y < r.bottom() && o.bottom() > r.y;
+    if open.is_some_and(meets) {
+        at(if edge == Edge::Top { Edge::Bottom } else { Edge::Top })
+    } else {
+        r
+    }
+}
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
@@ -143,6 +158,25 @@ mod tests {
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
             assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
+        }
+    }
+    #[test]
+    fn news_keeps_clear_of_the_bar_and_of_what_is_open() {
+        use smooth_core::config::Position;
+        for (w, h) in [(1366.0, 768.0), (2560.0, 1440.0), (1080.0, 1920.0)] {
+            let (ctx, mut st) = screen(w, h);
+            for edge in [Edge::Bottom, Edge::Top] {
+                st.cfg.bar.edge = edge;
+                let strip = if edge == Edge::Bottom { rect(0.0, h - MARGIN - bar::PILL_H, w, 99.0) } else { rect(0.0, -45.0, w, 99.0) };
+                for p in Position::ALL.iter().filter(|p| p.place().is_some()) {
+                    st.cfg.alerts.position = *p;
+                    let r = notice(&st, ctx, (400.0, 62.0), None);
+                    assert!(r.x >= MARGIN && r.right() <= w - MARGIN && r.y >= MARGIN && r.bottom() <= h - MARGIN, "{p:?} {r:?}");
+                    assert!(r.y >= strip.bottom() || r.bottom() <= strip.y, "{p:?} {r:?}");
+                    let other = notice(&st, ctx, (400.0, 62.0), Some(r));
+                    assert!((other.y - r.y).abs() > h / 2.0 && other.x == r.x);
+                }
+            }
         }
     }
     #[test]
