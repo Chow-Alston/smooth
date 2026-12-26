@@ -17,19 +17,26 @@ const STANDARD_REST: Duration = Duration::from_secs(60);
 const POWER_DEVICE: u16 = 0x84;
 const ONLY_SLOT: u8 = 0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Need {
     Nothing,
     Warnings,
     OnScreen,
+    Opened,
 }
 impl Need {
     fn every(self) -> Option<Duration> {
         match self {
             Need::Nothing => None,
             Need::Warnings => Some(IN_BACKGROUND),
-            Need::OnScreen => Some(ON_SCREEN),
+            Need::OnScreen | Need::Opened => Some(ON_SCREEN),
         }
+    }
+    fn due(self, before: Need, last: Option<Instant>, now: Instant) -> Option<Instant> {
+        self.every().map(|every| match last {
+            Some(last) if self < before => last + every,
+            _ => now + after_rise(last.map(|l| now.duration_since(l)), every),
+        })
     }
 }
 
@@ -285,11 +292,7 @@ fn run(rx: &Receiver<Cmd>, own: &Sender<Cmd>, post: &Post<Vec<Charge>>) {
         match next(rx, due) {
             Ok(Cmd::Need(new)) if new == need => {}
             Ok(Cmd::Need(new)) => {
-                let now = Instant::now();
-                due = new.every().map(|every| match last {
-                    Some(last) if new == Need::Warnings && need == Need::OnScreen => last + every,
-                    _ => now + after_rise(last.map(|l| now.duration_since(l)), every),
-                });
+                due = new.due(need, last, Instant::now());
                 need = new;
                 if need == Need::Nothing {
                     watch = None;
@@ -325,4 +328,19 @@ pub fn start(post: Post<Vec<Charge>>) -> Sender<Cmd> {
     let own = tx.clone();
     crate::util::thread("charge", move || run(&rx, &own, &post));
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_opened_panel_asks_at_once_and_a_closed_one_waits() {
+        let last = Instant::now();
+        let later = last + Duration::from_secs(120);
+        assert_eq!(Need::Opened.due(Need::OnScreen, Some(last), later), Some(later));
+        assert_eq!(Need::OnScreen.due(Need::Opened, Some(last), later), Some(last + ON_SCREEN));
+        assert_eq!(Need::Warnings.due(Need::OnScreen, Some(last), later), Some(last + IN_BACKGROUND));
+        assert_eq!(Need::Warnings.due(Need::Nothing, None, later), Some(later));
+        assert_eq!(Need::Nothing.due(Need::Opened, Some(last), later), None);
+    }
 }

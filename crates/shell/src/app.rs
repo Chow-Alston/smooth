@@ -2617,7 +2617,9 @@ impl App {
 }
 
 fn charge_need(panel: Option<&What>, island: bool, warn: bool) -> Need {
-    if island || matches!(panel, Some(What::Widget(Island::Charge) | What::Quick(Quick::Main | Quick::Bluetooth))) {
+    if matches!(panel, Some(What::Widget(Island::Charge) | What::Quick(Quick::Main | Quick::Bluetooth))) {
+        Need::Opened
+    } else if island {
         Need::OnScreen
     } else if warn {
         Need::Warnings
@@ -2682,7 +2684,8 @@ mod tests {
     #[test]
     fn charge_is_asked_for_only_as_much_as_needed() {
         for panel in [What::Widget(Island::Charge), What::Quick(Quick::Main), What::Quick(Quick::Bluetooth)] {
-            assert_eq!(charge_need(Some(&panel), false, false), Need::OnScreen);
+            assert_eq!(charge_need(Some(&panel), false, false), Need::Opened);
+            assert_eq!(charge_need(Some(&panel), true, true), Need::Opened);
         }
         assert_eq!(charge_need(None, true, false), Need::OnScreen);
         for panel in [None, Some(&What::Home), Some(&What::Quick(Quick::Wifi))] {
