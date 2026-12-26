@@ -102,7 +102,6 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::Charge => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
         };

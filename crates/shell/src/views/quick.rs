@@ -292,7 +292,6 @@ fn wireless(ui: &mut Ui, foot: Rect) {
         let r = rect(foot.x - pad, foot.y, x - foot.x, foot.h);
         let s = ui.spot(r, tr("Device charge"), 14.0, Act::Open(What::Widget(Island::Charge)));
         s.detail = charges(shown);
-        s.tip = Some(s.detail.clone());
     }
 }
 
