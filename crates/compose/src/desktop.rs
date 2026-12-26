@@ -1,5 +1,6 @@
 use crate::effect::Effect;
 use crate::gfx::Gfx;
+use crate::ink;
 use crate::lens;
 use crate::thumbs::Live;
 use smooth_shapes::color::{Color, Haze};
@@ -24,6 +25,7 @@ const DETAIL: f32 = 0.5;
 const TILE: f32 = 64.0;
 const MARGIN: f32 = 24.0;
 const SWING: f32 = 0.15;
+const EVEN: f32 = 9.0;
 const PATIENCE: Duration = Duration::from_millis(400);
 
 static PICTURES: AtomicU64 = AtomicU64::new(0);
@@ -127,7 +129,19 @@ pub struct Scene {
     sight: Rc<RefCell<Sight>>,
     ground: Option<Ground>,
     size: Vector2,
+    looks: Looks,
+}
+
+#[derive(Clone)]
+struct Looks {
     clear: CompositionEffectFactory,
+    inks: Option<Inks>,
+}
+#[derive(Clone)]
+pub(crate) struct Inks {
+    even: CompositionEffectFactory,
+    pub bright: CompositionEffectFactory,
+    pub dark: CompositionEffectFactory,
 }
 
 pub struct Patch {
@@ -144,7 +158,7 @@ fn mirrored(name: &HSTRING) -> Result<IGraphicsEffectSource> {
     Effect::mirror(CompositionEffectSourceParameter::Create(name)?.cast()?).cast()
 }
 
-fn look(c: &Compositor, plain: Option<Color>, haze: Haze) -> Result<CompositionEffectFactory> {
+fn look(c: &Compositor, plain: Option<Color>, haze: Haze) -> Result<Looks> {
     let windows = mirrored(WINDOWS)?;
     let (tone, boost) = (haze.tone(), haze.boost());
     let windows = if haze.dark { Effect::tone(Effect::saturation(windows, boost).cast()?, tone) } else { Effect::saturation(Effect::tone(windows, tone).cast()?, boost) };
@@ -152,7 +166,12 @@ fn look(c: &Compositor, plain: Option<Color>, haze: Haze) -> Result<CompositionE
         Some(p) => Effect::fill([p.r, p.g, p.b, 1.0]).cast()?,
         None => mirrored(GROUND)?,
     };
-    c.CreateEffectFactory(&Effect::over(ground, windows.cast()?))
+    let clear = Effect::over(ground, windows.cast()?);
+    let inks = |turns| -> Result<Inks> {
+        let [bright, dark] = ink::masks(c, turns)?;
+        Ok(Inks { even: c.CreateEffectFactory(&Effect::blur(clear.cast()?, EVEN))?, bright, dark })
+    };
+    Ok(Looks { inks: haze.turns.map(inks).transpose()?, clear: c.CreateEffectFactory(&clear)? })
 }
 
 fn floor(wall: Option<&CompositionBrush>, small: Vector2) -> Result<Option<Ground>> {
@@ -173,6 +192,15 @@ impl Scene {
         Ok(())
     }
     pub fn patch(&self, c: &Compositor, reach: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
+        self.part(c, &self.looks.clear, reach, shape)
+    }
+    pub(crate) fn inks(&self) -> Option<&Inks> {
+        self.looks.inks.as_ref()
+    }
+    pub(crate) fn even(&self, c: &Compositor, inks: &Inks, more: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
+        self.part(c, &inks.even, EVEN * SHRINK * 3.0 + more, shape)
+    }
+    fn part(&self, c: &Compositor, look: &CompositionEffectFactory, reach: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
         let margin = (reach / SHRINK).ceil() + 1.0;
         let sides = [("px", "w", "ax", self.size.X), ("py", "h", "ay", self.size.Y)];
         let near = |i: usize| format!("(g.{} - g.{} * g.{})", sides[i].0, sides[i].1, sides[i].2);
@@ -185,7 +213,7 @@ impl Scene {
             b.SetVerticalAlignmentRatio(0.0)?;
             b.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector2(-{}, -{})", origin[0], origin[1])))?)
         };
-        let clear = self.clear.CreateBrush()?;
+        let clear = look.CreateBrush()?;
         let windows = c.CreateSurfaceBrush()?;
         aim(&windows)?;
         clear.SetSourceParameter(WINDOWS, &windows)?;
@@ -242,13 +270,13 @@ impl Desktop {
 
         let ground = floor(wall, small)?;
         let bare = ground.is_none().then_some(plain);
-        let clear = look(c, bare, haze)?;
+        let looks = look(c, bare, haze)?;
         Ok(Desktop {
             gfx: gfx.clone(),
             win: HWND(win as _),
             windows,
             flat: Some(flat),
-            scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![], waits: true, veiled: vec![] })), ground, size: small, clear },
+            scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![], waits: true, veiled: vec![] })), ground, size: small, looks },
             worn: (bare, haze),
             device: gfx.generation(),
             since: None,
@@ -267,7 +295,7 @@ impl Desktop {
         let worn = (ground.is_none().then_some(plain), haze);
         if worn != self.worn {
             let c = &self.gfx.compositor;
-            self.scene.clear = look(c, worn.0, haze)?;
+            self.scene.looks = look(c, worn.0, haze)?;
             self.worn = worn;
         }
         self.scene.ground = ground;

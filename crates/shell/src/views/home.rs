@@ -176,8 +176,8 @@ fn alert(ui: &mut Ui, mut r: Rect, x: Call) {
 fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
-    let tint = music_color(st);
-    let wash = music_wash(st);
+    let tint = music_color(st, &c);
+    let wash = music_wash(st, &c);
     let last = (wash.len() - 1).max(1) as f32;
     let stops: Vec<_> = wash.into_iter().enumerate().map(|(i, c)| (i as f32 / last, c)).collect();
     ui.p.fill_gradient(r, 18.0, &stops, true);

@@ -5,6 +5,7 @@
 use crate::desktop::Scene;
 use crate::effect::Effect;
 use crate::gfx::Gfx;
+use crate::ink::Ink;
 use crate::lens::{self, Refraction};
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
@@ -141,6 +142,27 @@ pub struct Shape {
     pub radius: f32,
 }
 
+fn free(v: &ContainerVisual) -> Result<()> {
+    match v.Parent() {
+        Ok(parent) => parent.Children()?.Remove(v),
+        Err(_) => Ok(()),
+    }
+}
+
+#[derive(Clone)]
+pub struct Pane {
+    /// Clipped to the shape; its origin is the overlay's origin.
+    pub content: ContainerVisual,
+    /// Not clipped; its origin is the overlay's origin too.
+    pub above: ContainerVisual,
+}
+
+impl Pane {
+    fn new(c: &Compositor) -> Result<Pane> {
+        Ok(Pane { content: c.CreateContainerVisual()?, above: c.CreateContainerVisual()? })
+    }
+}
+
 pub struct Glass {
     gfx: Rc<Gfx>,
     pub root: ContainerVisual,
@@ -149,10 +171,10 @@ pub struct Glass {
     tint: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
-    /// Clipped to the shape; its origin is the overlay's origin.
-    pub content: ContainerVisual,
-    /// Not clipped; its origin is the overlay's origin too.
-    pub above: ContainerVisual,
+    pub own: Pane,
+    pub other: Pane,
+    inks: RefCell<Vec<Ink>>,
+    tall: Cell<f32>,
     anchor: Cell<(f32, f32)>,
     values: RefCell<[Animated; 5]>,
     visible: Cell<bool>,
@@ -200,9 +222,8 @@ impl Glass {
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
         }
-        let content = c.CreateContainerVisual()?;
-        body.Children()?.InsertAtTop(&content)?;
-        let above = c.CreateContainerVisual()?;
+        let (own, other) = (Pane::new(c)?, Pane::new(c)?);
+        body.Children()?.InsertAtTop(&own.content)?;
 
         let rim = c.CreateShapeVisual()?;
         rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
@@ -218,7 +239,7 @@ impl Glass {
         kids.InsertAtTop(&shadow)?;
         kids.InsertAtTop(&body)?;
         kids.InsertAtTop(&rim)?;
-        kids.InsertAtTop(&above)?;
+        kids.InsertAtTop(&own.above)?;
         root.StartAnimation(
             h!("TransformMatrix"),
             &expr(h!("Matrix4x4.CreateFromTranslation(Vector3(-g.px, -g.py, 0)) * Matrix4x4.CreateFromScale(Vector3(1 + g.f, 1 - g.f, 1)) * Matrix4x4.CreateFromTranslation(Vector3(g.px, g.py, 0))"))?,
@@ -232,8 +253,10 @@ impl Glass {
             tint,
             shadow,
             rim,
-            content,
-            above,
+            own,
+            other,
+            inks: RefCell::new(vec![]),
+            tall: Cell::new(0.0),
             anchor: Cell::new((0.0, 0.0)),
             values: RefCell::new([Animated::new(0.0); 5]),
             visible: Cell::new(false),
@@ -259,6 +282,42 @@ impl Glass {
         v.StartAnimation(h!("Size"), &self.expr(h!("Vector2(g.w, g.h)"))?)?;
         self.backdrop.Parent()?.Children()?.InsertAbove(&v, &self.backdrop)?;
         self.frost.replace(Some(v));
+        Ok(())
+    }
+    pub fn reach(&self, above: f32) {
+        self.tall.set(above);
+    }
+    fn part(&self, scene: Option<&Scene>, dark: bool) -> Result<()> {
+        let (below, above) = (self.backdrop.Parent()?.Children()?, self.root.Children()?);
+        let inks = scene.and_then(|s| Some((s, s.inks()?)));
+        let old = self.inks.take();
+        if old.is_empty() && inks.is_none() {
+            return Ok(());
+        }
+        for pane in [&self.own, &self.other] {
+            free(&pane.content)?;
+            free(&pane.above)?;
+        }
+        for ink in &old {
+            free(&ink.bright.cast()?)?;
+            free(&ink.dark.cast()?)?;
+        }
+        let Some(inks) = inks else {
+            below.InsertAtTop(&self.own.content)?;
+            return above.InsertAtTop(&self.own.above);
+        };
+        let tall = self.tall.get();
+        let sheets = [(&below, 0.0, &self.own.content, &self.other.content), (&above, tall, &self.own.above, &self.other.above)];
+        for (kids, more, own, other) in sheets {
+            if tall == 0.0 && own == &self.own.above {
+                return kids.InsertAtTop(own);
+            }
+            let ink = Ink::new(&self.gfx.compositor, inks, more, if dark { [other, own] } else { [own, other] }, |e| self.expr(e))?;
+            let (own, other) = if dark { (&ink.dark, &ink.bright) } else { (&ink.bright, &ink.dark) };
+            kids.InsertAtTop(other)?;
+            kids.InsertAtTop(own)?;
+            self.inks.borrow_mut().push(ink);
+        }
         Ok(())
     }
     /// A formula in which `g` is the shape.
@@ -302,6 +361,7 @@ impl Glass {
             }
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
+        self.part(if let Backdrop::Desktop(d) = &s.backdrop { Some(d) } else { None }, p.dark)?;
         if let Some(old) = old {
             if s.fade.is_zero() {
                 self.backdrop.Parent()?.Children()?.Remove(&old.visual)?;
@@ -373,7 +433,7 @@ impl Glass {
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
         let s = Vector2 { X: w, Y: h };
         self.rim.SetSize(s)?;
-        self.content.Parent()?.cast::<Visual>()?.SetSize(s)
+        self.backdrop.Parent()?.SetSize(s)
     }
 
     /// Tie content of size `w`×`h` to the resting point: while the glass grows from its bottom
@@ -545,7 +605,7 @@ impl Glass {
             self.move_to(self.drop_at(from), None)?;
             self.move_to(full, on)?;
             fade(&self.root, Some(0.0), 1.0, time.mul_f32(0.6), Duration::ZERO)?;
-            return [&self.content, &self.above].into_iter().try_for_each(|v| fade(v, Some(0.0), 1.0, time * 2, time.mul_f32(0.4)));
+            return [&self.own, &self.other].into_iter().flat_map(|p| [&p.content, &p.above]).try_for_each(|v| fade(v, Some(0.0), 1.0, time * 2, time.mul_f32(0.4)));
         }
         self.root.SetCenterPoint(Vector3 { X: from.0, Y: from.1, Z: 0.0 })?;
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;

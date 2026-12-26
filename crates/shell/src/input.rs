@@ -243,7 +243,7 @@ impl App {
         // Another surface than before: that one loses its highlight.
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
             if let Some(k) = self.index(w) {
-                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
+                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, _| p.hover(cx, None)));
                 if let Slot::Bar(i) = slot {
                     self.screens[k].lift(&self.st, i, false, self.motion);
                 }
@@ -253,7 +253,7 @@ impl App {
             }
         }
         if let Some((_, slot, place)) = hit {
-            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, _| p.hover(cx, place)));
             if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
                 self.screens[n].lift(&self.st, i, true, self.motion);
             }
@@ -415,11 +415,14 @@ impl App {
     /// What was pressed gives way and lights up at that point; `None` when it is let go.
     fn feel(&mut self, n: usize, slot: Slot, place: Place, at: Option<(f32, f32)>) {
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
-            s.page.press(cx, place, at.map(|(x, y)| (x - s.rect.x, y - s.rect.y)))?;
-            match s.page.spot(place).and_then(|p| p.pic.as_ref()) {
-                Some(key) => s.page.poke(cx, key, if at.is_some() { Poke::Down } else { Poke::Up }),
-                None => Ok(()),
-            }
+            let at = at.map(|(x, y)| (x - s.rect.x, y - s.rect.y));
+            s.each(cx, |cx, page, _| {
+                page.press(cx, place, at)?;
+                match page.spot(place).and_then(|p| p.pic.as_ref()) {
+                    Some(key) => page.poke(cx, key, if at.is_some() { Poke::Down } else { Poke::Up }),
+                    None => Ok(()),
+                }
+            })
         });
     }
     /// A panel that has grown out of an island takes its place, but is not the bar.
@@ -582,9 +585,12 @@ impl App {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
         let scale = self.screens[n].scale;
-        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
-            s.page.held = Some(id.clone());
-            s.page.carry(&id, x - s.rect.x, scale)
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| {
+            let x = x - s.rect.x;
+            s.each(cx, |_, p, _| {
+                p.held = Some(id.clone());
+                p.carry(&id, x, scale)
+            })
         });
         // The others make room.
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
@@ -600,7 +606,12 @@ impl App {
         }
     }
     fn drop_app(&mut self, n: usize, _id: &str) {
-        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| {
+            s.each(cx, |_, p, _| {
+                p.held = None;
+                Ok(())
+            })
+        });
         self.dirty |= topic::APPS;
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
         if pins != self.st.pins() {
@@ -647,10 +658,7 @@ impl App {
             return;
         }
         let gliding = self.trying.is_some();
-        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
-            let what = s.what.clone();
-            s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH, gliding)
-        });
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, w| p.scroll(cx, w, -delta as f32 / 120.0 * NOTCH, gliding)));
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
@@ -935,13 +943,13 @@ impl App {
         }
         if let Some((w, slot, _)) = self.focus.filter(|o| f.is_none_or(|n| (n.0, n.1) != (o.0, o.1))) {
             if let Some(n) = self.index(w) {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), None));
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, page, w| page.focus(cx, w, None)));
             }
         }
         self.focus = f;
         if let Some((w, slot, p)) = f {
             if let Some(n) = self.index(w) {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), Some(p)));
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, page, w| page.focus(cx, w, Some(p))));
                 self.focus_name = self.screens[n].spot(slot, p).map(|s| s.0.label.clone()).unwrap_or_default();
             }
         }
@@ -996,7 +1004,7 @@ impl App {
                 let hit = self.screens[n].hit(&self.st, x, y).map(|(s, p)| (w, s, p));
                 if hit == over {
                     if let Some((_, slot, place)) = over {
-                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, _| p.hover(cx, place)));
                     }
                 } else {
                     self.point(n, Some((x, y)));

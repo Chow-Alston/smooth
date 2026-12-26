@@ -417,6 +417,7 @@ pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
     pub pal: Palette,
+    pub other: Option<Palette>,
     /// Taken from the wallpaper.
     pub accent: Color,
     /// Local time in seconds.
@@ -538,6 +539,7 @@ impl State {
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
+            other: None,
             cfg,
             look,
             accent,

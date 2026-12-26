@@ -4,6 +4,7 @@ pub mod desktop;
 pub mod effect;
 pub mod gfx;
 pub mod glass;
+mod ink;
 mod lens;
 pub mod orb;
 pub mod painter;
@@ -13,7 +14,7 @@ pub mod thumbs;
 
 pub use desktop::{Desktop, Scene};
 pub use gfx::{Gfx, Layer};
-pub use glass::{Amount, Backdrop, Glass, GlassStyle, Shape};
+pub use glass::{Amount, Backdrop, Glass, GlassStyle, Pane, Shape};
 pub use orb::{Orb, Sky};
 pub use painter::{Align, Bitmap, Painter, Step, TextStyle};
 pub use thumbs::Preview;

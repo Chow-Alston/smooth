@@ -536,16 +536,16 @@ pub fn greeting(st: &State) -> String {
     format!("{hello}, {name}")
 }
 /// The colour of the album cover, if that is wanted and there is one.
-pub fn music_color(st: &State) -> Color {
+pub fn music_color(st: &State, pal: &Palette) -> Color {
     match &st.cover {
-        Some(c) if st.cfg.look.album_colour => c.2.first().map_or(st.pal.text.mix(st.pal.dim, 0.35), |t| vivid(*t)),
-        _ => st.pal.accent,
+        Some(c) if st.cfg.look.album_colour => c.2.first().map_or(pal.text.mix(pal.dim, 0.35), |t| vivid(*t)),
+        _ => pal.accent,
     }
 }
-pub fn music_wash(st: &State) -> Vec<Color> {
+pub fn music_wash(st: &State, pal: &Palette) -> Vec<Color> {
     match &st.cover {
-        Some(c) if st.cfg.look.album_colour => washed(&c.2, st.pal.dark),
-        _ => vec![st.pal.accent.alpha(0.26), st.pal.accent.alpha(0.07)],
+        Some(c) if st.cfg.look.album_colour => washed(&c.2, pal.dark),
+        _ => vec![pal.accent.alpha(0.26), pal.accent.alpha(0.07)],
     }
 }
 
@@ -691,7 +691,7 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st, &ui.c))));
             f.gap(16.0);
         }
         Pill::Timer => {

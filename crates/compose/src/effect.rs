@@ -4,12 +4,15 @@ use windows::core::*;
 use windows::Foundation::{IPropertyValue, PropertyValue};
 use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectSource_Impl, IGraphicsEffect_Impl};
 use windows::Win32::Foundation::E_INVALIDARG;
-use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED, D2D1_COMPOSITE_MODE_DESTINATION_OUT, D2D1_COMPOSITE_MODE_PLUS, D2D1_COMPOSITE_MODE_SOURCE_OVER};
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED, D2D1_COMPOSITE_MODE_DESTINATION_IN, D2D1_COMPOSITE_MODE_DESTINATION_OUT, D2D1_COMPOSITE_MODE_PLUS, D2D1_COMPOSITE_MODE_SOURCE_OVER,
+};
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::System::WinRT::Graphics::Direct2D::*;
 
 const NAME: &str = "fx";
 const WEIGHT: &str = "Weight";
+const SHARED: f32 = 0.75;
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 pub const MIXED: &HSTRING = h!("fx.Weight");
 
@@ -73,6 +76,15 @@ impl Effect {
     }
     pub fn without(from: IGraphicsEffectSource, what: IGraphicsEffectSource) -> IGraphicsEffect {
         Effect { id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_DESTINATION_OUT.0 as u32)], sources: vec![from, what] }.into()
+    }
+    pub fn within(what: IGraphicsEffectSource, mask: IGraphicsEffectSource) -> IGraphicsEffect {
+        Effect { id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_DESTINATION_IN.0 as u32)], sources: vec![what, mask] }.into()
+    }
+    pub fn brighter(source: IGraphicsEffectSource, than: f32, steep: f32) -> IGraphicsEffect {
+        let mut m = vec![0.0; 20];
+        LUMA.iter().enumerate().for_each(|(i, weight)| m[i * 4 + 3] = weight * steep);
+        m[19] = SHARED - steep * than;
+        Effect::matrix(source, m, true)
     }
     pub fn mix(from: IGraphicsEffectSource, to: IGraphicsEffectSource) -> IGraphicsEffect {
         Effect { id: CLSID_D2D1CrossFade, values: vec![Value::F32(0.0)], sources: vec![from, to] }.into()

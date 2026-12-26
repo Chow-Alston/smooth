@@ -462,10 +462,7 @@ impl App {
         self.take_off();
         if std::mem::take(&mut self.reveal) {
             if let Some((n, slot)) = self.front() {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
-                    let what = s.what.clone();
-                    s.page.reveal(cx, &what)
-                });
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, w| p.reveal(cx, w)));
             }
         }
         if !wanted.is_empty() {
@@ -877,7 +874,7 @@ impl App {
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
-            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
+            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.pages().try_for_each(|page| page.poke(cx, id, p)));
         }
     }
     /// The icon hops until the app has a new window, or it takes too long.
@@ -1215,7 +1212,10 @@ impl App {
             _ if self.st.solid() => Palette::plain,
             _ => Palette::new,
         };
-        self.st.pal = palette(dark, accent, cfg.look.tint);
+        let liquid = cfg.look.glass == Glass::Liquid;
+        let tint = if liquid { cfg.look.tint } else { cfg.look.tint.max(smooth_core::color::FULL) };
+        self.st.pal = palette(dark, accent, tint);
+        self.st.other = (liquid && self.st.pal.haze.turns.is_some()).then(|| Palette::liquid(!dark, accent, tint));
     }
     fn pictured(&self) -> bool {
         match self.st.cfg.look.glass {

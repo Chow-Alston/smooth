@@ -170,7 +170,7 @@ const CLEAR: (f32, f32) = (0.55, 0.40);
 const CLEAR_CARD: f32 = 0.32;
 const CLEAREST_CARD: f32 = 0.08;
 const VIVID: (f32, f32) = (1.7, 2.0);
-const FULL: f32 = 0.3;
+pub const FULL: f32 = 0.3;
 const SOLID: f32 = 0.95;
 
 fn part(from: f32, to: f32, t: f32) -> f32 {
@@ -181,14 +181,15 @@ fn part(from: f32, to: f32, t: f32) -> f32 {
 pub struct Haze {
     pub dark: bool,
     pub thick: f32,
+    pub turns: Option<f32>,
 }
 
 impl Haze {
     pub fn new(dark: bool, strength: f32) -> Haze {
-        Haze { dark, thick: (strength / FULL).clamp(0.0, 1.0) }
+        Haze { dark, thick: (strength / FULL).clamp(0.0, 1.0), turns: None }
     }
     pub const fn full(dark: bool) -> Haze {
-        Haze { dark, thick: 1.0 }
+        Haze { dark, thick: 1.0, turns: None }
     }
     pub fn boost(self) -> f32 {
         part(1.0, if self.dark { VIVID.0 } else { VIVID.1 }, self.thick)
@@ -196,6 +197,13 @@ impl Haze {
     pub fn tone(self) -> (f32, f32, f32) {
         let (amplitude, exponent, offset) = if self.dark { (BEHIND.0, 0.8, 0.0) } else { (BRIGHTEST - BEHIND.1, 1.0, BEHIND.1) };
         (part(1.0, amplitude, self.thick), part(1.0, exponent, self.thick), part(0.0, offset, self.thick))
+    }
+    fn turning(self, tint: (Color, Color)) -> Option<f32> {
+        let glass = tint.0.mix(tint.1, 0.5);
+        let turns = (HALFWAY - grey([glass.r, glass.g, glass.b]) * glass.a) / (1.0 - glass.a);
+        let (amplitude, _, offset) = self.tone();
+        let reached = if self.dark { amplitude + offset > turns } else { offset < turns };
+        reached.then_some(turns)
     }
     pub fn settle(self, bgra: &mut [u8]) {
         if self.thick <= 0.0 {
@@ -231,6 +239,7 @@ fn settled(c: [f32; 3], dark: bool) -> [f32; 3] {
     }
 }
 
+const HALFWAY: f32 = 0.5;
 const INK: Color = rgb(0x1c1c1e);
 const PAPER: Color = rgb(0xf2f2f7);
 const CARD: (Color, Color) = (Color::WHITE.alpha(0.07), Color::WHITE);
@@ -279,7 +288,7 @@ impl Palette {
         let on_accent = if accent.contrast(Color::WHITE) >= 3.0 { Color::WHITE } else { INK };
         let strength = strength.clamp(0.0, SOLID) * if dark { CLEAR.0 } else { CLEAR.1 };
         let deep = strength + 0.06 * p.haze.thick;
-        if dark {
+        let mut own = if dark {
             Self {
                 text: Color::WHITE,
                 dim: Color::WHITE.alpha(0.78),
@@ -310,7 +319,9 @@ impl Palette {
                 bad: rgb(0xe9152d),
                 ..p
             }
-        }
+        };
+        own.haze.turns = own.haze.turning(own.tint);
+        own
     }
     pub fn plain(dark: bool, accent: Color, strength: f32) -> Self {
         let (own, usual) = (Self::liquid(dark, accent, strength), Self::new(dark, accent, strength));
@@ -477,9 +488,29 @@ mod tests {
             assert_eq!(px, [10, 90, 200, 255]);
             for make in [Palette::new, Palette::liquid] {
                 let p = make(dark, rgb(0x0091ff), 0.0);
-                assert_eq!((p.tint.0.a, p.tint.1.a, p.haze), (0.0, 0.0, bare));
+                assert_eq!((p.tint.0.a, p.tint.1.a, p.haze.tone()), (0.0, 0.0, bare.tone()));
                 assert!(p.card.a <= CLEAREST_CARD);
             }
+        }
+    }
+    #[test]
+    fn text_that_turns_is_readable_over_every_grey_at_every_tint() {
+        for dark in [true, false] {
+            for strength in (0..=60).map(|i| i as f32 / 100.0) {
+                let (own, other) = (Palette::liquid(dark, rgb(0x0091ff), strength), Palette::liquid(!dark, rgb(0x0091ff), strength));
+                assert!(strength < FULL || own.haze.turns.is_none());
+                let (amplitude, exponent, offset) = own.haze.tone();
+                for v in 0..=255 {
+                    let v = amplitude * (v as f32 / 255.0).powf(exponent) + offset;
+                    let turned = own.haze.turns.is_some_and(|t| if dark { v > t } else { v < t });
+                    let ink = if turned { other.text } else { own.text };
+                    for t in [own.tint.0, own.tint.1] {
+                        let seen = Color { r: v, g: v, b: v, a: 1.0 }.mix(t.alpha(1.0), t.a);
+                        assert!(ink.contrast(seen) > 3.7, "dark {dark} strength {strength} over {v}: {}", ink.contrast(seen));
+                    }
+                }
+            }
+            assert!(Palette::liquid(dark, rgb(0x0091ff), 0.0).haze.turns == Some(HALFWAY) && Palette::liquid(dark, rgb(0x0091ff), FULL).haze.turns.is_none());
         }
     }
     #[test]
