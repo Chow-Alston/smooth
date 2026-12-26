@@ -8,6 +8,9 @@ original text follows [further down](#the-original-smooth).
 
 | Addition | Where to find it |
 |---|---|
+| [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files* |
+| [Storage map](#storage-map) | type `storage` in Start, or *Free up space* in the disk widget |
+| [Mute for one app](#mute-for-one-app) | quick settings, *Sound* |
 | [Liquid Glass look](#liquid-glass-look) | *Settings → Appearance → Background → Liquid*. Off by default |
 | [Tabs that blend](#tabs-that-blend) | home panel |
 | [Lists that close up](#lists-that-close-up) | home panel |
@@ -29,6 +32,47 @@ It also has the fixes that the original received after version 0.4.1.
 **[Download smooth.exe](https://github.com/basarersek/smooth/releases/latest)**, or see [how to build it](#building-this-fork).
 
 The pictures below are drawn by the program itself with made up data.
+
+### Instant file search
+
+Start finds files and folders while you type, on every built in drive. Smooth keeps its own list of names for this. It needs no
+other program and no administrator rights.
+
+- **What you can type:** several words in any order, `"exact words"`, and `*.png`. A word may also be the name of a folder above.
+- **Order:** your own files come before what programs brought along.
+- **First time:** Smooth reads each drive once. After that it follows what changes.
+
+![Start with made up results for garden *.png](docs/images/fork-search.webp)
+
+Measured on one computer with 3 million files and folders on two drives:
+
+| | |
+|---|---|
+| First reading, SSD with 2.5 million | 10 to 20 seconds |
+| First reading, hard disk with 0.5 million | 2.5 to 9 minutes, in the background |
+| First answer, 13 test searches | 2 to 50 ms, one of them 130 ms |
+| The list on the disk | 150 MB |
+
+The list holds names, sizes and dates, never what is inside a file. It stays on your computer in `%LOCALAPPDATA%\Smooth\index`.
+Switch *Find files* off and it is deleted. USB sticks and network drives are not searched.
+
+### Storage map
+
+The map shows what fills a drive: the bigger the block, the bigger the file or folder. Every main folder has its own colour.
+
+- Click a folder to go in. The path at the top leads back.
+- Click a file, or right click anything, to open it, show it in its folder or move it to the recycle bin.
+- Smooth always asks before it moves something there. Windows and other folders that must stay are locked.
+- Arrow keys, <kbd>Enter</kbd>, <kbd>Backspace</kbd> and <kbd>Delete</kbd> work too.
+
+![The storage map with a made up drive](docs/images/fork-storage.webp)
+
+### Mute for one app
+
+Every app in *Sound* has its own mute button beside its slider. The slider stays where it was, so the app comes back as loud as
+before.
+
+![The apps in the Sound panel, one of them is muted, in dark and in light](docs/images/fork-sound.webp)
 
 ### Liquid Glass look
 
@@ -209,6 +253,14 @@ calendars and accounts stay, and *Undo* brings the old settings back until you c
 ### Smaller changes
 
 - A new logo.
+- A new bar starts simple: apps, the song, and the clock with network and sound at the right end. More can be added under
+  *Settings → Bar*.
+- Start searches only your PC. *Settings → Start and search → Search the web* adds a search engine.
+- Maximised windows fill the whole screen. *Settings → Bar → Keep space for the bar* makes them end above it.
+- Solid, Live and Wallpaper are neutral grey, and the accent starts as blue.
+- AI usage has colours: green, orange above 60 percent used, red above 85. *Settings → AI limits → Colours* turns them off.
+- *Settings → Appearance* has the switch for the Transparency effects of Windows, which the glass needs.
+- White icons can be seen on a light bar, and black ones on a dark one.
 - The power panel shows the modes only for a plan that uses them. Windows ignores them in plans such as High performance.
 - The live pictures of an app's windows move, fade and close together with their card.
 - The tile for night light switches it directly.
