@@ -178,6 +178,7 @@ pub struct Out {
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
     pub skies: Vec<(Rect, Color, Sky)>,
+    pub glows: Vec<(Rect, Color)>,
     pub chosen: Option<(Rect, f32, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
@@ -301,6 +302,12 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.fill(r, q, self.c.track);
         if value > 0.0 {
             self.p.fill(rect(r.x, r.y, (r.w * value.min(1.0)).max(r.h), r.h), q, color);
+        }
+    }
+    pub fn charging_meter(&mut self, r: Rect, value: f32, color: Color) {
+        self.meter(r, value, color);
+        if value > 0.0 && self.st.look.animations {
+            self.out.glows.push((rect(r.x, r.y, (r.w * value.min(1.0)).max(r.h), r.h), color));
         }
     }
     /// A thick slider with an icon inside.

@@ -5,7 +5,7 @@ use crate::ui::{draw_sprite, Ctx, Drawn, Out, Rows, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::orb::Turn;
-use smooth_compose::parts::{glide, soft_edges, Blob, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Blob, Caret, Frame, Glow, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Orb, Pane, Preview, Shape};
 use smooth_core::color::{Color, Palette};
@@ -320,6 +320,7 @@ pub struct Page {
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
     skies: Vec<(Rect, Color, Orb)>,
+    glows: Vec<(Rect, Color, Glow)>,
     turns: Vec<Turn>,
     chosen: Option<(Color, Blob)>,
     sprites: HashMap<String, Live>,
@@ -353,6 +354,7 @@ impl Page {
             caret: None,
             wave: None,
             marquee: None,
+            glows: vec![],
             skies: vec![],
             turns: vec![],
             chosen: None,
@@ -544,6 +546,7 @@ impl Page {
                 }
             }
         }
+        self.glows(cx)?;
         self.skies(cx)?;
         match self.out.chosen {
             Some((r, q, col)) => {
@@ -587,6 +590,25 @@ impl Page {
         Ok(())
     }
 
+    fn glows(&mut self, cx: &Cx) -> Result<()> {
+        let mut old = std::mem::take(&mut self.glows);
+        for (r, col) in self.out.glows.clone() {
+            let r = px(r, cx.scale);
+            let glow = match old.iter().position(|g| (g.0, g.1) == (r, col)) {
+                Some(i) => old.swap_remove(i),
+                None => {
+                    let g = Glow::new(cx.gfx, r, cx.scale, col)?;
+                    self.root.Children()?.InsertAtTop(&g.visual)?;
+                    (r, col, g)
+                }
+            };
+            self.glows.push(glow);
+        }
+        for (_, _, g) in old {
+            self.drop_part(&g.visual);
+        }
+        Ok(())
+    }
     fn skies(&mut self, cx: &Cx) -> Result<()> {
         let (k, kids) = (cx.scale, self.root.Children()?);
         let mut old = std::mem::take(&mut self.skies).into_iter();

@@ -189,7 +189,12 @@ fn devices(ui: &mut Ui, mut a: Rect) {
         };
         if let Some(percent) = d.percent {
             let bar = q.cut_bottom(8.0);
-            ui.meter(rect(bar.x, bar.y, bar.w, 6.0), f32::from(percent) / 100.0, charge_color(&c, d, percent));
+            let (bar, value, color) = (rect(bar.x, bar.y, bar.w, 6.0), f32::from(percent) / 100.0, charge_color(&c, d, percent));
+            if d.charging {
+                ui.charging_meter(bar, value, color);
+            } else {
+                ui.meter(bar, value, color);
+            }
         } else {
             q = q.inset(0.0, 5.0);
         }
