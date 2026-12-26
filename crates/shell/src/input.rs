@@ -100,7 +100,7 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let pos = (self.screens[n].m.x + x, self.screens[n].m.y + y);
         self.last = pos;
-        if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
+        if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Pop, _))) {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
             self.hover = None;
         }
@@ -360,6 +360,10 @@ impl App {
             return;
         }
         let Some((slot, place)) = hit else { return };
+        if slot == Slot::Sheet {
+            self.close(false);
+            self.take_keyboard(h);
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -768,7 +772,7 @@ impl App {
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
-        if self.shown.panel.is_none() && self.shown.menu.is_none() {
+        if self.panel().is_none() && self.shown.menu.is_none() {
             return;
         }
         let menu = self.shown.menu.is_some();
@@ -787,7 +791,7 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
-                    _ => self.close(true),
+                    _ => self.shut(true),
                 }
                 return;
             }
@@ -847,16 +851,20 @@ impl App {
     }
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
-        let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
+        let monitor = self.front_panel().map_or(self.st.monitor, |p| p.monitor);
         let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill)).unwrap_or_default();
         At { monitor, slot: Slot::Pop, from: r, x: r.cx(), y: r.y }
     }
     /// The surface that has the keyboard.
     pub fn front(&self) -> Option<(usize, Slot)> {
-        let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
+        let p = self.shown.menu.as_ref().or(self.front_panel())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
-        let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
-        Some((n, slot.or_else(|| crate::overlay::grows_from(&p.what).map(Slot::Bar))?))
+        let slot = match &p.what {
+            What::Menu(_) => Slot::Menu,
+            w if movable(w) => Slot::Sheet,
+            w => crate::overlay::grows_from(w).map_or(Slot::Pop, Slot::Bar),
+        };
+        Some((n, slot))
     }
     /// Move the focus along the reading order.
     fn step(&mut self, by: isize) {

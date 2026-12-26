@@ -10,6 +10,7 @@ those who use Smooth: what they will notice, in plain words.
 - The sliders under *Scrolling* can be felt now. A hidden limit ate most of a higher speed, a shorter glide or a stronger boost, so pages went no further than before.
 - The page *Scrolling* itself scrolls with the settings you are changing, so you can try them right there.
 - *Reset* beside *How it feels* brings the usual feel back.
+- Settings and *Storage* stay open while you click elsewhere, use the bar or start something from them. Only the X or Esc closes them.
 
 ## 0.5.8
 

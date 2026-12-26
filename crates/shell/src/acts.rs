@@ -57,7 +57,7 @@ impl App {
                     self.open(w, Some(at.monitor), from)
                 }
             }
-            Act::Close => self.close(true),
+            Act::Close => self.shut(true),
 
             Act::App(id) => self.app(&id),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),

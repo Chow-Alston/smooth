@@ -22,7 +22,7 @@ impl App {
         self.show_storage(letter, path);
     }
     pub fn show_storage(&mut self, letter: char, path: String) {
-        let Some(ctx) = self.shown.panel.as_ref().and_then(|p| self.screens.iter().find(|s| s.m.id == p.monitor)).map(|s| s.ctx) else { return };
+        let Some(ctx) = self.shown.window.as_ref().and_then(|p| self.screens.iter().find(|s| s.m.id == p.monitor)).map(|s| s.ctx) else { return };
         let s = &mut self.st.storage;
         if s.letter != letter {
             (s.map, s.read) = (None, 0);
