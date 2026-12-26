@@ -3,7 +3,7 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## Next
+## 0.6.1
 
 - Notifications stay as long as you like: under *Settings, Notifications, For how long* there is now *Custom…* for your own number of seconds, up to an hour, and *Always*, which keeps them until you close them.
 
