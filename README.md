@@ -252,7 +252,8 @@ new version runs with your settings and a running timer.
 ### More to adjust
 
 With the *Liquid* background, *Settings → Appearance* has sliders for the blur, the bend of the edge, its colour fringe and how
-far the glass stretches when it moves. The middle of each slider is the usual look.
+far the glass stretches when it moves. The middle of each slider is the usual look. *Tint* goes down to nothing: the glass is
+clear then, and text and icons turn white over dark windows and dark over bright ones.
 
 A settings page you have changed ends with *Reset this page*. *Settings → About* can reset all of them. Your name, pins,
 calendars and accounts stay, and *Undo* brings the old settings back until you change something else or leave the page.

@@ -49,6 +49,11 @@ cheapest that still looks like glass) and *solid* (also used when Windows is tol
 The live backdrop shows what is behind the *window*, never the glass below in the same window. So a menu, which opens over panels, has a second
 blur between backdrop and tint that takes care of those (`Glass::over`).
 
+With little tint no single text colour can be read over every window. So a page is painted twice then, once in the light and once in the
+dark palette, and a mask made from the blurred picture behind the glass shows each of them where it can be read (`compose/ink.rs`). The
+compositor does this without the program. `Haze::turns` says at which brightness the ink turns, and is empty from a third of the tint
+upwards, where one ink is enough and the second page does not exist.
+
 ## Movement
 
 `motion` describes springs by angular frequency and damping, and keeps an exact model of each one that runs. When a movement is
@@ -169,7 +174,7 @@ reaches it), whether the pointer called it back, whether something of it is open
 - The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
   if the rest of the bar follows.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
-- The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
+- The input window keeps a thread of two pixels along the edge. 30 ms after the pointer touches it the bar comes out
   from there. It leaves once the pointer is 80 units away.
 - What is full screen has the edge to itself, without the thread. A video has buttons down there, and in many games the pointer wanders about
   unseen while the mouse turns the view.
