@@ -43,6 +43,8 @@ impl Found {
 }
 
 pub fn once(mut all: Vec<Found>) -> Vec<Charge> {
+    let moved: Vec<Kind> = all.iter().filter(|f| f.bluetooth && f.charge.percent.is_some()).map(|f| f.charge.kind).collect();
+    all.retain(|f| !(f.asleep && f.charge.only_bluetooth && f.charge.percent.is_none() && moved.contains(&f.charge.kind)));
     all.sort_by_key(|f| (f.charge.percent.is_none(), f.asleep, f.source, f.bluetooth, !f.family.is_some_and(|f| f.cable)));
     let mut kept: Vec<Found> = vec![];
     for f in all {
@@ -160,6 +162,17 @@ mod tests {
         let cable = Found { family: family(0x3554, 0xf58f), ..found("b", (0x3554, 0xf58f), Source::Family, false, "cable") };
         assert_eq!(ids(vec![air.clone(), cable]), ["cable"]);
         assert_eq!(ids(vec![air.clone(), Found { charge: Charge { id: "second".into(), ..air.charge.clone() }, ..air }]).len(), 2);
+    }
+    #[test]
+    fn a_keyboard_that_moved_to_bluetooth_is_shown_once() {
+        let mut receiver = Found { asleep: true, ..found("AJAZZ AK820 Pro", (0x0c45, 0xfdfd), Source::Family, false, "receiver") };
+        (receiver.charge.kind, receiver.charge.only_bluetooth) = (Kind::Keyboard, true);
+        let mut air = found("AK820 Pro 5.0", (0, 0), Source::Windows, true, "air");
+        (air.charge.kind, air.charge.percent) = (Kind::Keyboard, Some(52));
+        assert_eq!(ids(vec![receiver.clone(), air.clone()]), ["air"]);
+        assert_eq!(ids(vec![receiver.clone()]), ["receiver"]);
+        receiver.asleep = false;
+        assert_eq!(ids(vec![receiver, air]).len(), 2);
     }
     #[test]
     fn names_lose_their_receiver() {

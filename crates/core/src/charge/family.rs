@@ -193,6 +193,7 @@ pub struct Family {
     pub products: &'static [u16],
     pub place: Place,
     pub cable: bool,
+    pub only_bluetooth: bool,
     pub rest: Duration,
     pub way: Way,
 }

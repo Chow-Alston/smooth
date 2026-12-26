@@ -183,6 +183,7 @@ fn devices(ui: &mut Ui, mut a: Rect) {
         q.cut_left(12.0);
         let note = match d.percent {
             _ if d.charging => Some(tr("Charging")),
+            None if d.only_bluetooth => Some(tr("Level only over Bluetooth")),
             None => Some(tr("Level not reported")),
             Some(_) => None,
         };

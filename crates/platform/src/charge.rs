@@ -196,7 +196,14 @@ impl Controllers {
         let (left, full) = (report.RemainingCapacityInMilliwattHours()?.Value()?, report.FullChargeCapacityInMilliwattHours()?.Value()?);
         let reading = pads::reported(vendor, product, left, full, status == BatteryStatus::Charging);
         let Some((percent, charging)) = reading.and_then(|r| Some((r.percent?, r.charging))) else { return Ok(None) };
-        let charge = Charge { id: format!("{vendor:04x}:{product:04x}:{}", c.NonRoamableId()?), name: name(&c.DisplayName()?.to_string(), ""), kind: Kind::Gamepad, percent: Some(percent), charging };
+        let charge = Charge {
+            id: format!("{vendor:04x}:{product:04x}:{}", c.NonRoamableId()?),
+            name: name(&c.DisplayName()?.to_string(), ""),
+            kind: Kind::Gamepad,
+            percent: Some(percent),
+            charging,
+            ..Charge::default()
+        };
         Ok(Some(Found { charge, vendor, product, source: Source::Controller, bluetooth: false, asleep: false, family: None }))
     }
 }
@@ -254,6 +261,7 @@ impl Devices {
                 kind: if h.kind == Kind::Other { self.kind(s) } else { h.kind },
                 percent: h.level.percent,
                 charging: h.level.charging,
+                only_bluetooth: s.family().is_some_and(|f| f.only_bluetooth),
             };
             let source = if s.family().is_some() { Source::Family } else { Source::Standard };
             Found { charge, vendor, product, source, bluetooth, asleep: h.asleep, family: s.family() }
@@ -264,7 +272,7 @@ impl Devices {
         self.refresh(now);
         let mut all: Vec<Found> = self.seen.iter().flat_map(|s| self.found(s)).collect();
         all.extend(bluetooth::paired().into_iter().filter(|d| d.connected).filter_map(|d| {
-            let charge = Charge { id: d.id, name: name(&d.name, &d.name), kind: d.kind, percent: Some(d.battery?), charging: false };
+            let charge = Charge { id: d.id, name: name(&d.name, &d.name), kind: d.kind, percent: Some(d.battery?), ..Charge::default() };
             Some(Found { charge, vendor: d.vendor, product: d.product, source: Source::Windows, bluetooth: true, asleep: false, family: None })
         }));
         if self.seen.iter().any(|s| s.is_pad() && !table::known(s.at.vendor, s.at.product)) {

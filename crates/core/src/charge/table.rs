@@ -36,10 +36,20 @@ const fn ask(ask: &'static [u8], reply: Pattern, fields: &'static [Field]) -> Qu
     Question { ask, reply, fields, ..PLAIN }
 }
 const fn headset(name: &'static str, vendor: u16, products: &'static [u16], page: u16, usages: &'static [u16], interface: Option<u8>, questions: &'static [Question]) -> Family {
-    Family { name, kind: Headphones, vendor, products, place: Place::Usage { page, usages, interface }, cable: false, rest: SOON, way: Way::Ask(questions) }
+    Family { name, kind: Headphones, vendor, products, place: Place::Usage { page, usages, interface }, cable: false, only_bluetooth: false, rest: SOON, way: Way::Ask(questions) }
 }
 const fn pad(name: &'static str, vendor: u16, products: &'static [u16], listen: fn(&[u8]) -> Option<Reading>) -> Family {
-    Family { name, kind: Gamepad, vendor, products, place: Place::Usage { page: DESKTOP, usages: STICK_OR_PAD, interface: None }, cable: false, rest: Duration::ZERO, way: Way::Listen(listen) }
+    Family {
+        name,
+        kind: Gamepad,
+        vendor,
+        products,
+        place: Place::Usage { page: DESKTOP, usages: STICK_OR_PAD, interface: None },
+        cable: false,
+        only_bluetooth: false,
+        rest: Duration::ZERO,
+        way: Way::Listen(listen),
+    }
 }
 
 macro_rules! logitech {
@@ -247,7 +257,7 @@ const COMPX_PLACE: Place = Place::Usage { page: 0xff02, usages: &[0x02], interfa
 const SONIX_PLACE: Place = Place::Usage { page: 0xff60, usages: &[0x61], interface: Some(3) };
 const RAZER_PLACE: Place = Place::Feature { len: RAZER_REPORT, interface: None };
 const fn mouse(name: &'static str, vendor: u16, products: &'static [u16], place: Place, questions: &'static [Question]) -> Family {
-    Family { name, kind: Mouse, vendor, products, place, cable: false, rest: SOON, way: Way::Ask(questions) }
+    Family { name, kind: Mouse, vendor, products, place, cable: false, only_bluetooth: false, rest: SOON, way: Way::Ask(questions) }
 }
 const fn on_cable(f: Family) -> Family {
     Family { cable: true, ..f }
@@ -256,7 +266,7 @@ const fn keyboard(name: &'static str, vendor: u16, products: &'static [u16], pla
     Family { kind: Keyboard, ..mouse(name, vendor, products, place, questions) }
 }
 const fn hidpp(page: u16, usages: &'static [u16]) -> Family {
-    Family { name: "Logitech", kind: Other, vendor: LOGITECH, products: &[], place: Place::Usage { page, usages, interface: None }, cable: false, rest: SOON, way: Way::Hidpp }
+    Family { name: "Logitech", kind: Other, vendor: LOGITECH, products: &[], place: Place::Usage { page, usages, interface: None }, cable: false, only_bluetooth: false, rest: SOON, way: Way::Hidpp }
 }
 
 pub const FAMILIES: &[Family] = &[
@@ -315,7 +325,7 @@ pub const FAMILIES: &[Family] = &[
     mouse("Pulsar Mouse", COMPX_VENDOR, &[0xf507, 0xf508, 0xf509], COMPX_PLACE, COMPX),
     mouse("Pulsar Mouse", 0x3710, &[0x5406], COMPX_PLACE, COMPX),
     mouse("Lamzu Mouse", COMPX_VENDOR, &[0xf50d, 0xf50f, 0xf510], COMPX_PLACE, COMPX),
-    keyboard("AJAZZ AK820 Pro", SONIX_VENDOR, &[0xfdfd], SONIX_PLACE, SONIX),
+    Family { only_bluetooth: true, ..keyboard("AJAZZ AK820 Pro", SONIX_VENDOR, &[0xfdfd], SONIX_PLACE, SONIX) },
     keyboard("AJAZZ Keyboard", SONIX_VENDOR, &[0xfefe, 0xfefd], SONIX_PLACE, SONIX_WITH_INFO),
     mouse("Razer Mouse", RAZER, &[0x0062, 0x0094, 0x0095], RAZER_PLACE, razer!(0x1f, RAZER_LONG_WAIT)),
     mouse(

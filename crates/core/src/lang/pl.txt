@@ -666,5 +666,6 @@ Search with = Szukaj w
 Device charge = Poziom baterii urządzeń
 No wireless devices = Brak urządzeń bezprzewodowych
 Level not reported = Urządzenie nie podaje poziomu
+Level only over Bluetooth = Poziom tylko przez Bluetooth
 Low charge = Niski poziom baterii
 At 20 and 10 percent = Przy 20 i 10 procentach

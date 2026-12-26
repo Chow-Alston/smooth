@@ -21,6 +21,7 @@ pub struct Charge {
     pub kind: Kind,
     pub percent: Option<u8>,
     pub charging: bool,
+    pub only_bluetooth: bool,
 }
 impl Charge {
     pub fn level(&self) -> Option<(&Self, u8)> {

@@ -757,7 +757,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     };
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
-    let device = |name: &str, kind, percent, charging| Charge { id: name.into(), name: name.into(), kind, percent, charging };
+    let device = |name: &str, kind, percent, charging| Charge { id: name.into(), name: name.into(), kind, percent, charging, ..Charge::default() };
     st.charges = vec![
         device("Headphones", charge::Kind::Headphones, Some(82), false),
         device("Gamepad", charge::Kind::Gamepad, Some(25), false),
