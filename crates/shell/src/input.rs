@@ -729,7 +729,11 @@ impl App {
         self.commit_field();
         self.st.field = f;
         if let Some(f) = f {
-            self.st.drafts.entry(f).or_default();
+            let draft = self.st.drafts.entry(f).or_default();
+            if f == Field::Seconds {
+                *draft = TextBox::new(&self.st.cfg.alerts.brief().as_secs().to_string());
+                draft.select_all();
+            }
         }
         self.dirty |= topic::EDIT;
     }

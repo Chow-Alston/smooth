@@ -164,7 +164,7 @@ impl App {
         if let Some(t) = &mut self.st.toast {
             t.note.app = tr("Reminder").into();
             t.to = To::Day(day);
-            t.until += REMINDER;
+            t.until = self.st.cfg.alerts.time().and(t.until).map(|u| u + REMINDER);
         }
         if !self.silent() {
             sound::remind();

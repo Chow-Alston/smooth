@@ -77,6 +77,7 @@ pub enum Menu {
     /// The languages to choose from.
     Language,
     Position,
+    Seconds,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -127,6 +128,7 @@ pub enum Field {
     Program,
     Name,
     Font,
+    Seconds,
     Filter,
     /// The search in what was copied.
     Clips,
@@ -233,6 +235,7 @@ pub enum Act {
     EventBell(usize),
     EventRemind(usize, Remind),
     Field(Field),
+    OwnSeconds,
     Submit(Field),
     Slide(Slide),
     Result(usize),
@@ -344,9 +347,14 @@ pub const CODE: Duration = Duration::from_secs(45);
 #[derive(Clone, Debug)]
 pub struct Toast {
     pub note: os::notify::Note,
-    pub until: Instant,
+    pub until: Option<Instant>,
     /// Where a click leads.
     pub to: To,
+}
+impl Toast {
+    pub fn over(&self, now: Instant) -> bool {
+        self.until.is_some_and(|t| t <= now)
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum To {
@@ -751,7 +759,11 @@ impl State {
         self.code.as_ref().is_some_and(|c| c.until > now && c.copied) || self.code_grows_old().is_some_and(|t| t > now)
     }
     pub fn code_grows_old(&self) -> Option<Instant> {
-        self.code.as_ref().filter(|c| !c.copied)?.until.checked_sub(CODE)?.checked_add(Duration::from_secs(self.cfg.alerts.seconds as u64))
+        let until = self.code.as_ref().filter(|c| !c.copied)?.until;
+        match self.cfg.alerts.time() {
+            Some(t) => until.checked_sub(CODE)?.checked_add(t),
+            None => Some(until),
+        }
     }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
@@ -777,16 +789,17 @@ impl State {
     }
     fn news(&self) -> Option<Pill> {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
+        let toast = self.toast.as_ref().filter(|t| !t.over(now)).map(|t| t.until);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+        let endless = toast == Some(None);
         if self.ring.is_some() {
             Some(Pill::Ring)
         } else if self.later.as_ref().is_some_and(|l| l.warned) {
             Some(Pill::Later)
-        } else if shot.is_some() && shot > toast {
+        } else if shot.is_some() && (endless || shot > toast.flatten()) {
             // Of these two whichever came last.
             Some(Pill::Shot)
-        } else if toast.is_some() {
+        } else if toast.is_some() && !(endless && self.code_is_new()) {
             Some(Pill::Toast)
         } else {
             self.code.as_ref().is_some_and(|c| c.until > now).then_some(Pill::Code)
@@ -872,6 +885,23 @@ mod tests {
         assert!(st.badge(&chat).is_some() && st.badge(&mail).is_none());
         st.badges.remove(&8);
         assert!(st.badge(&chat).is_none());
+    }
+    #[test]
+    fn a_notice_without_an_end_lets_newer_news_through() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.cfg.alerts.seconds = smooth_core::config::Alerts::ENDLESS;
+        let now = Instant::now();
+        let note = os::notify::Note { id: 1, app: "Mail".into(), aumid: String::new(), title: "Hello".into(), body: String::new(), at: 0, face: None, link: None };
+        st.toast = Some(Toast { note, until: None, to: To::Sender });
+        assert!(!st.toast.as_ref().unwrap().over(now + Duration::from_secs(1_000_000)));
+        assert_eq!(st.pill(), Pill::Toast);
+        st.shot = Some(Shot { id: 1, until: now + Duration::from_secs(6), away: false });
+        assert_eq!(st.pill(), Pill::Shot);
+        st.shot = None;
+        st.code = Some(Code { digits: "123456".into(), from: String::new(), copied: false, until: now + CODE });
+        assert_eq!(st.pill(), Pill::Code);
+        st.code = None;
+        assert_eq!(st.pill(), Pill::Toast);
     }
     #[test]
     fn news_is_told_in_one_place() {

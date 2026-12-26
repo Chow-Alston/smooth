@@ -556,7 +556,7 @@ impl App {
         self.schedule();
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.code_grows_old(), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.toast.as_ref().and_then(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.code_grows_old(), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -617,10 +617,10 @@ impl App {
             Tick::Pill => {
                 let now = Instant::now();
                 let held = matches!(self.hover, Some((_, Slot::Notice, _)));
-                if let Some(t) = self.st.toast.as_mut().filter(|t| held && t.until <= now) {
-                    t.until = now + crate::clips::LINGER;
+                if let Some(t) = self.st.toast.as_mut().filter(|t| held && t.over(now)) {
+                    t.until = Some(now + crate::clips::LINGER);
                 }
-                if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
+                if self.st.toast.as_ref().is_some_and(|t| t.over(now)) {
                     self.st.toast = None;
                 }
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
@@ -1634,7 +1634,7 @@ impl App {
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
         let shot = st.shot.is_some_and(|s| s.until > now);
-        let told = || st.urgent() || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || st.code_is_new());
+        let told = || st.urgent() || !full && (shot || st.toast.as_ref().is_some_and(|t| !t.over(now)) || st.code_is_new());
         st.volume_until.is_some_and(|t| t > now) || !st.apart() && told()
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
@@ -1871,7 +1871,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Seconds, &c.alerts.brief().as_secs().to_string())] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -2010,7 +2010,6 @@ impl App {
         if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
-        let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
@@ -2021,14 +2020,14 @@ impl App {
             }
         }
         if self.st.cfg.alerts.in_pill && !self.quiet() {
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
+            self.st.toast = Some(Toast { note: n, until: self.st.cfg.alerts.time().map(|t| Instant::now() + t), to: To::Sender });
             self.dirty |= topic::NOTES;
         }
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
         let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+        self.st.toast = Some(Toast { note: n, until: Some(Instant::now() + self.st.cfg.alerts.brief()), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -2171,6 +2170,7 @@ impl App {
         self.say(&a.title, &body);
         if let Some(t) = &mut self.st.toast {
             (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
+            t.until = self.st.cfg.alerts.time().and(t.until);
         }
     }
     // New versions.
@@ -2212,7 +2212,7 @@ impl App {
         self.say(title, body);
         if let Some(t) = &mut self.st.toast {
             t.to = To::Update;
-            t.until += Duration::from_secs(6);
+            t.until = t.until.map(|u| u + Duration::from_secs(6));
         }
     }
     pub fn look_for_update(&mut self) {

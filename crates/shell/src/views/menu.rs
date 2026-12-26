@@ -3,7 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Island, Position};
+use smooth_core::config::{Alerts, Island, Position};
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
@@ -32,6 +32,10 @@ pub fn position(p: Position) -> &'static str {
         Position::Bottom => tr("Bottom center"),
         Position::BottomRight => tr("Bottom right"),
     }
+}
+
+pub fn seconds(a: &Alerts) -> String {
+    a.time().map_or(tr("Always").into(), |t| tr("{} s").replace("{}", &t.as_secs().to_string()))
 }
 
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
@@ -151,6 +155,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::CLOCK, tr("Shut down later…"), Act::Open(What::Widget(Island::Shutdown))),
         ],
         Menu::Position => Position::ALL.iter().map(|&p| i(if p == st.cfg.alerts.position { g::CHECK } else { NONE }, position(p), Act::Set(Rc::new(move |c| c.alerts.position = p)))).collect(),
+        Menu::Seconds => {
+            let now = &st.cfg.alerts;
+            let row = |n: u32| i(if n == now.seconds { g::CHECK } else { NONE }, &seconds(&Alerts { seconds: n, ..Alerts::default() }), Act::Set(Rc::new(move |c| c.alerts.seconds = n)));
+            let own = i(if now.own_time() { g::CHECK } else { NONE }, tr("Custom…"), Act::OwnSeconds);
+            Alerts::TIMES.into_iter().map(row).chain([own, row(Alerts::ENDLESS)]).collect()
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];

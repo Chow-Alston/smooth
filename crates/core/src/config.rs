@@ -4,6 +4,7 @@ use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 macro_rules! choice {
     ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
@@ -310,6 +311,21 @@ pub struct Alerts {
     pub muted: Vec<String>,
 }
 
+impl Alerts {
+    pub const ENDLESS: u32 = 0;
+    pub const LONGEST: u32 = 3600;
+    pub const TIMES: [u32; 4] = [4, 6, 10, 20];
+    pub fn time(&self) -> Option<Duration> {
+        (self.seconds != Self::ENDLESS).then(|| Duration::from_secs(self.seconds as u64))
+    }
+    pub fn brief(&self) -> Duration {
+        self.time().unwrap_or(Duration::from_secs(Self::default().seconds as u64))
+    }
+    pub fn own_time(&self) -> bool {
+        self.time().is_some() && !Self::TIMES.contains(&self.seconds)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Games {
@@ -572,7 +588,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
-        self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        self.alerts.seconds = self.alerts.seconds.min(Alerts::LONGEST);
         self.alerts.remind = self.alerts.remind.clamp(-1, 1440);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.scroll.repair();
@@ -706,8 +722,9 @@ mod tests {
     }
     #[test]
     fn values_are_clamped() {
-        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
-        assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 90000\n");
+        assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", Alerts::LONGEST));
+        assert!(Config::parse("[alerts]\nseconds = 0\n").alerts.time().is_none());
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
 }

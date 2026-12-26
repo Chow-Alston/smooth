@@ -6,6 +6,7 @@ use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use smooth_core::alarm::Remind;
+use smooth_core::config::Alerts;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
@@ -46,7 +47,7 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
-                let from = if matches!(m, Menu::Language | Menu::Position) { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(at.x, at.y, 0.0, 0.0) };
+                let from = if matches!(m, Menu::Language | Menu::Position | Menu::Seconds) { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(at.x, at.y, 0.0, 0.0) };
                 self.open_menu(What::Menu(m), at.monitor, from)
             }
             // It must not take the keyboard from whatever the screenshot is for.
@@ -285,6 +286,7 @@ impl App {
                 self.dirty |= topic::TURN;
             }
             Act::Field(f) => self.set_field(Some(f)),
+            Act::OwnSeconds => self.set_field(Some(Field::Seconds)),
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
@@ -690,7 +692,7 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.scroll.list(&text));
             }
-            Field::Name | Field::Font | Field::Github | Field::Rename(_) => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Seconds | Field::Rename(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -700,6 +702,13 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Seconds => {
+                if let Some(n) = t.parse().ok().filter(|n| (1..=Alerts::LONGEST).contains(n)) {
+                    self.set(|c| c.alerts.seconds = n);
+                }
+                self.st.drafts.insert(f, TextBox::new(&self.st.cfg.alerts.brief().as_secs().to_string()));
+                self.dirty |= topic::VIEW;
+            }
             Field::Rename(id) => {
                 self.st.drafts.remove(&f);
                 if self.st.todos.iter_mut().find(|x| x.id == id).is_some_and(|x| x.rename(&t)) {
