@@ -1,11 +1,19 @@
 //! Alt+Tab: live pictures of every window, numbered, filtered by typing.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::fan;
 use smooth_core::i18n::tr;
-use smooth_core::rect;
+use smooth_core::{rect, Rect};
 
 const PAD: f32 = 16.0;
 const HEAD: f32 = 32.0;
+const FILTER: f32 = 40.0;
+const FOOT: f32 = 66.0;
+const WIDEST: f32 = 600.0;
+const NARROWEST: f32 = 380.0;
+const DOTS: usize = 24;
+const DOT: f32 = 6.0;
+const DOT_STEP: f32 = 14.0;
 
 /// Columns and tile size for `n` windows on this screen.
 fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
@@ -30,11 +38,22 @@ fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
     ((i % cols) as f32 + free as f32 / 2.0, row as f32)
 }
 
+fn fanned(n: usize, ctx: Ctx) -> ((f32, f32), usize) {
+    let sides = fan::SIDE.min(n.saturating_sub(1));
+    let (wide, tall) = (ctx.w * 0.86 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD - FOOT - FILTER);
+    let w = (wide / (2.0 * fan::edge(sides).0)).min(tall * 1.6).min(WIDEST).floor();
+    ((w, (w / 1.6).floor()), sides)
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let n = st.switch.len();
-    let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
+    let n = st.switch.room();
+    let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { FILTER };
     if n == 0 {
         return (380.0, 130.0 + filter);
+    }
+    if st.in_cards() {
+        let ((w, h), sides) = fanned(n, ctx);
+        return ((w * 2.0 * fan::edge(sides).0 + 2.0 * PAD).max(NARROWEST), h + FOOT + 2.0 * PAD + filter);
     }
     let (cols, w, h) = grid(n, ctx);
     ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
@@ -52,12 +71,15 @@ pub fn draw(ui: &mut Ui) {
     if st.switch.is_empty() {
         return ui.empty(a, g::WINDOW, if st.draft(Field::Filter).is_empty() { tr("No windows") } else { tr("Nothing found") });
     }
-    let (cols, w, h) = grid(st.switch.len(), ui.ctx);
+    if st.in_cards() {
+        return cards(ui, a);
+    }
+    let (cols, w, h) = grid(st.switch.room(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;
     for (i, hwnd) in st.switch.iter().enumerate() {
         let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { continue };
         let id = st.owner.get(hwnd).cloned().unwrap_or_default();
-        let (x, y) = cell(i, st.switch.len(), cols);
+        let (x, y) = cell(i, st.switch.room(), cols);
         let r = rect(left + x * w, a.y + y * h, w, h).inset(4.0, 4.0);
         let on = i == st.selected;
         if on {
@@ -83,9 +105,50 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
+fn cards(ui: &mut Ui, a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let ((w, h), _) = fanned(st.switch.room(), ui.ctx);
+    let centre = (a.cx(), a.y + h / 2.0);
+    let (mut cards, aimed) = (vec![], st.aimed());
+    for (i, hwnd) in st.switch.iter().enumerate() {
+        let away = i as isize - st.selected as isize;
+        let n = away.unsigned_abs();
+        let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd).filter(|_| n <= fan::SIDE + st.swing.held as usize) else { continue };
+        let id = st.owner.get(hwnd).cloned().unwrap_or_default();
+        cards.push((*hwnd, away, st.icon(&id).map_or_else(|| Drawn::Letter(st.app_name(&id)), |b| Drawn::Icon(b, 1.0))));
+        if n > fan::SIDE {
+            continue;
+        }
+        let (outer, near) = fan::edge(n);
+        let inner = if n == 0 { -outer } else { fan::edge(n - 1).0 };
+        let (from, to) = if away < 0 { (-outer, -inner) } else { (inner, outer) };
+        let s = ui.spot(rect(centre.0 + from * w, centre.1 - h * near / 2.0, (to - from) * w, h * near), &win.title, 14.0, Act::Window(*hwnd));
+        s.role = Role::Radio(n == 0);
+        s.glow = None;
+        if aimed == Some(*hwnd) {
+            let text = ui.p.measure(&win.title, 14.0, 600).min(a.w - 40.0);
+            let mut t = rect(a.x, a.y + h + 12.0, a.w, 24.0).center(text + 28.0, 24.0);
+            ui.picture(&IconRef::App(id), t.cut_left(20.0).center(20.0, 20.0));
+            t.cut_left(8.0);
+            ui.text(&win.title, t, 14.0, 600, c.text);
+        }
+    }
+    ui.out.fan = Some(Fan { card: (w, h), centre, cards, up: st.pointed, swing: st.swing });
+    let foot = rect(a.x, a.y + h + 44.0, a.w, 18.0);
+    let (n, room) = (st.switch.len(), st.switch.room());
+    if room > DOTS {
+        return ui.center(&format!("{} / {n}", st.selected + 1), foot, 12.0, 400, c.dim);
+    }
+    let left = foot.cx() - (room - 1) as f32 * DOT_STEP / 2.0;
+    for i in 0..n {
+        ui.p.circle(left + i as f32 * DOT_STEP, foot.cy(), DOT / 2.0, if i == st.selected { c.accent } else { c.track });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_core::places::Places;
     #[test]
     fn minimized_windows_have_a_picture_too() {
         use windows::Win32::System::WinRT::*;
@@ -96,8 +159,8 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for (hwnd, minimized) in [(1, false), (2, true)] {
             st.wins.push(smooth_platform::wins::Win { hwnd, title: "Files".into(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor: 0 });
-            st.switch.push(hwnd);
         }
+        st.switch = Places::of(vec![1, 2]);
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0, flat: true };
         let (w, h) = size(&st, ctx);
         let mut shown = vec![];

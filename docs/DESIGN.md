@@ -234,6 +234,52 @@ is shown instead.
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+## The phone
+
+Smooth speaks version 8 of the KDE Connect protocol itself (`core/phone.rs` for packets, limits and pairing, `platform/phone.rs` for sockets).
+While it is off there is no socket and no thread. While it is on, threads sleep on the sockets, and one of them owns all links and decides. A lost phone is
+called four more times, further and further apart, and then only after a sleep or a change of network; a phone that comes back calls by itself.
+
+Whoever connects is the server of the TLS handshake, which is the wrong way round and part of the protocol. Schannel does both sides. It checks
+no certificate for us: a known phone must show exactly the one it was paired with. A stranger is only let in while the settings page is open, and may
+only talk about pairing. Our key was made by Windows and cannot be read out, by us either.
+
+Two things the phone does not offer: answering a call, and stopping its ringing once *Find the phone* has started it.
+
+## Mail
+
+`core/mail` reads IMAP, MIME and old character sets and takes any bytes, `platform/mail.rs` keeps one connection per mailbox, and `platform/tls.rs` is shared
+with the phone. Here the certificate is checked, by the chain and the name, with the roots of Windows. A server that fails that never sees the password.
+
+A mailbox has a thread that decides and one that reads. The server tells about new mail with `IDLE`; one that cannot is asked every five minutes.
+After an error the next try comes later and later, up to half an hour. A refused password is not tried again until there is a new one, because
+providers lock accounts for that. Mails are fetched with `BODY.PEEK`, so that looking marks nothing as read; only opening one does.
+
+Passwords are with the Credential Manager of Windows (`platform/vault.rs`). `config.toml` has the address and the server, and no mail is written to the disk.
+
+## Places for windows
+
+A place is a part of the work area of a screen, not pixels, so it survives another resolution (`core/spaces.rs`). Spaces, opening apps again and
+tiling share the same code to move a window (`app/spaces.rs`). Which window belongs to which place is decided by the app alone, since titles change.
+Windows that are open are used first, and what is missing is started. For 30 seconds each new window of such an app gets the next free place. Some programs
+move themselves once more after they open, so every place is checked again a moment later.
+
+What was open is noted 15 seconds after the last change, with the time of the sign in (`core/session.rs`). Another time means that Windows has started anew.
+Until the question is answered nothing is noted, or the empty desktop would replace what should come back.
+
+## Cards
+
+`core/fan.rs` says where each card stands, how far it is turned and how dark it is. `compose/deck.rs` gives that to the compositor, with live pictures as in the
+flat view. While the mouse holds the cards they follow it without a spring, and the view is only painted when another card comes to the front. Letting go starts one spring from there.
+
+## Calls and lyrics
+
+No program tells that it is in a call. One on the list that uses the microphone counts as one. The microphones we mute are written down first,
+so that the next start can switch them on again after a crash.
+
+Lyrics are asked for once a song has stayed for a moment, and only while the home panel shows it. An answer is kept, also the one that there are none, which
+counts for two weeks. The next line is a timer to its time, not a look every so often.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -280,9 +326,15 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 |---|---|
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
+| `notes.json`, `habits.json`, `subscriptions.json`, `stopwatch.json` | what the tools keep |
+| `session.json` | only while apps are opened again after a restart: which were open, and where |
+| `lyrics` | the lyrics of the last 300 songs |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
+| `cursors.txt` | there only while a mouse pointer of ours is shown |
+| `microphone.txt` | there only while we have muted a microphone: which ones |
 | `timer.json` | there only during an update: the timer that was running |
+| `phone.json`, `phone\` | the paired phones with their certificates and our own; the key is with Windows. Icons of notifications |
 | `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
@@ -303,5 +355,4 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Left out on purpose
 
 - An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
-- Updates that install themselves: a shell should not restart in the middle of something.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them.

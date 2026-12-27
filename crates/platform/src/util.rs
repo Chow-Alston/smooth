@@ -44,6 +44,10 @@ pub fn data_dir() -> PathBuf {
     base.join(smooth_core::APP)
 }
 
+pub fn downloads() -> PathBuf {
+    unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) }.map_or_else(|_| data_dir(), |p| take(p).into())
+}
+
 pub fn windows_dir() -> String {
     std::env::var("SystemRoot").unwrap_or("C:\\Windows".into())
 }
@@ -148,6 +152,10 @@ pub fn decimal_comma() -> bool {
     reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sDecimal").is_some_and(|d| d == ",")
 }
 
+pub fn currency_sign() -> String {
+    reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sCurrency").unwrap_or_default()
+}
+
 /// Choices the user made in Windows that the shell follows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemLook {
@@ -213,6 +221,7 @@ pub struct Monitor {
     pub h: i32,
     pub scale: f32,
     pub primary: bool,
+    pub work: smooth_core::Rect,
 }
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {
@@ -223,7 +232,7 @@ pub fn monitors() -> Vec<Monitor> {
             if GetMonitorInfoW(m, &mut i as *mut _ as _).as_bool() {
                 let (mut dx, mut dy) = (96, 96);
                 let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-                let r = i.monitorInfo.rcMonitor;
+                let (r, k) = (i.monitorInfo.rcMonitor, i.monitorInfo.rcWork);
                 out.push(Monitor {
                     id: m.0 as isize,
                     name: text(&i.szDevice),
@@ -233,6 +242,7 @@ pub fn monitors() -> Vec<Monitor> {
                     h: r.bottom - r.top,
                     scale: dx as f32 / 96.0,
                     primary: i.monitorInfo.dwFlags & 1 != 0,
+                    work: smooth_core::rect(k.left as f32, k.top as f32, (k.right - k.left) as f32, (k.bottom - k.top) as f32),
                 });
             }
             true.into()
@@ -351,9 +361,25 @@ pub mod session {
     use windows::Win32::Foundation::*;
     use windows::Win32::Security::*;
     use windows::Win32::System::Power::*;
+    use windows::Win32::System::RemoteDesktop::*;
     use windows::Win32::System::Shutdown::*;
     use windows::Win32::System::Threading::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 
+    pub fn signed_in() -> i64 {
+        unsafe {
+            let (mut p, mut n) = (PWSTR::null(), 0);
+            if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfo, &mut p, &mut n).is_err() {
+                return 0;
+            }
+            let at = if n as usize >= size_of::<WTSINFOW>() { (p.0 as *const WTSINFOW).read_unaligned().LogonTime } else { 0 };
+            WTSFreeMemory(p.0 as _);
+            at
+        }
+    }
+    pub fn ending() -> bool {
+        unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+    }
     pub fn lock() {
         unsafe {
             let _ = LockWorkStation();

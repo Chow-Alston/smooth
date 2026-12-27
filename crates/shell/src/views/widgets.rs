@@ -23,7 +23,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Weather => (400.0, 376.0),
         What::Windows(id) => {
-            let n = st.windows_on(id, ctx.monitor).len().max(1);
+            let n = st.previews.room().max(1);
             let cols = n.min(4) as f32;
             let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
@@ -39,10 +39,12 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Alarms => super::alarms::size(st, max),
             Island::Shutdown => super::alarms::plan_size(),
+            Island::Spaces => super::spaces::size(st, max),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
             }
+            i if Island::TOOLS.contains(i) => super::tools::size(st, max, *i),
             _ => (300.0, 200.0),
         },
         _ => (300.0, 200.0),
@@ -140,6 +142,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::ScreenTime => screen(ui, a),
         Island::Alarms => super::alarms::draw(ui, a),
         Island::Shutdown => super::alarms::plan(ui, a),
+        Island::Spaces => super::spaces::draw(ui, a),
+        i if Island::TOOLS.contains(&i) => super::tools::draw(ui, a, i),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);
@@ -477,18 +481,18 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
 /// All windows of one app, as live pictures.
 fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
-    let list = st.windows_on(id, ui.ctx.monitor);
     let mut area = ui.p.area();
     let player = preview_player(st, id);
     if let Some(p) = player {
         let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
         let cmd = |b| Cmd::Preview(p.key, b);
         let toggle = if p.playing { Button::Pause } else { Button::Play };
-        super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
+        super::player::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
     }
-    let rows = list.len().div_ceil(4).max(1);
+    let rows = st.previews.room().div_ceil(4).max(1);
     let step = ((area.h - 20.0) / rows as f32).min(176.0);
-    for (n, w) in list.iter().enumerate() {
+    for (n, h) in st.previews.iter().enumerate() {
+        let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) else { continue };
         let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
         let on = w.hwnd == st.active;
         if on {
@@ -540,6 +544,14 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
     if *w == What::Widget(Island::Alarms) {
         return super::alarms::rows(ui, a);
+    }
+    if *w == What::Widget(Island::Spaces) {
+        return super::spaces::rows(ui, a);
+    }
+    if let What::Widget(i) = w {
+        if Island::TOOLS.contains(i) {
+            return super::tools::body(ui, *i);
+        }
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;

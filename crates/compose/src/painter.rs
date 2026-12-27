@@ -156,24 +156,47 @@ impl Shared {
         }
         out
     }
-    /// Which character is at `x`.
-    pub fn char_at(&self, text: &str, size: f32, weight: u16, x: f32) -> usize {
+    /// Which place between the characters is nearest, and which character is right there.
+    pub fn char_at(&self, text: &str, size: f32, wrap: Option<f32>, (x, y): (f32, f32)) -> (usize, Option<usize>) {
         unsafe {
             let (mut trail, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
-            let Ok(l) = self.layout(text, size, weight, None) else { return 0 };
-            if l.HitTestPoint(x, 1.0, &mut trail, &mut inside, &mut m).is_err() {
-                return 0;
+            let Ok(l) = self.layout(text, size, 400, wrap) else { return (0, None) };
+            if l.HitTestPoint(x, y, &mut trail, &mut inside, &mut m).is_err() {
+                return (0, None);
             }
-            let u16s = m.textPosition as usize + if trail.as_bool() { m.length as usize } else { 0 };
-            let mut n = 0;
-            text.chars()
-                .take_while(|c| {
-                    n += c.len_utf16();
-                    n <= u16s
-                })
-                .count()
+            let at = chars(text, m.textPosition as usize);
+            let after = chars(text, (m.textPosition + m.length) as usize);
+            let same = wrap.is_none() || (self.place_of(text, size, wrap, after).y - m.top).abs() < 1.0;
+            (if trail.as_bool() && same { after } else { at }, inside.as_bool().then_some(at))
         }
     }
+    pub fn place_of(&self, text: &str, size: f32, wrap: Option<f32>, at: usize) -> Rect {
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        let _ = self.layout(text, size, 400, wrap).and_then(|l| unsafe { l.HitTestTextPosition(units(text, at), false, &mut x, &mut y, &mut m) });
+        rect(x, y, m.width, m.height)
+    }
+    pub fn places(&self, text: &str, size: f32, wrap: Option<f32>, from: usize, to: usize) -> Vec<Rect> {
+        let Ok(l) = self.layout(text, size, 400, wrap) else { return vec![] };
+        let (from, to, mut n) = (units(text, from), units(text, to), 0);
+        unsafe {
+            let _ = l.HitTestTextRange(from, to - from, 0.0, 0.0, None, &mut n);
+            let mut all = vec![DWRITE_HIT_TEST_METRICS::default(); n as usize];
+            let _ = l.HitTestTextRange(from, to - from, 0.0, 0.0, Some(&mut all), &mut n);
+            all.iter().map(|m| rect(m.left, m.top, m.width, m.height)).collect()
+        }
+    }
+}
+fn units(text: &str, chars: usize) -> u32 {
+    text.chars().take(chars).map(char::len_utf16).sum::<usize>() as u32
+}
+fn chars(text: &str, units: usize) -> usize {
+    let mut n = 0;
+    text.chars()
+        .take_while(|c| {
+            n += c.len_utf16();
+            n <= units
+        })
+        .count()
 }
 
 /// An image in main memory; uploaded once per device.
@@ -343,6 +366,22 @@ impl<'a> Painter<'a> {
         });
         if let (Some(g), Some(b)) = (g, self.brush(col)) {
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
+    pub fn trace(&self, points: &[(f32, f32)], closed: bool, width: f32, col: Color) {
+        let Some((first, rest)) = points.split_first() else { return };
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(first.0, first.1), if closed { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW });
+            rest.iter().for_each(|p| s.AddLine(v2(p.0, p.1)));
+            s.EndFigure(if closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe {
+                self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round);
+                if closed {
+                    self.dc.FillGeometry(&g, &b, None);
+                }
+            }
         }
     }
     pub fn shape(&self, from: (f32, f32), steps: &[Step], col: Color) {

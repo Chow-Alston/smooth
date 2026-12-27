@@ -128,17 +128,19 @@ impl App {
         let now = self.st.now;
         let (passed, due) = self.st.alarms.pass(now);
         let usual = self.st.cfg.alerts.remind;
-        let own = self.st.own.iter().map(|e| (e.start, &e.title, e.remind));
-        let feeds = self.st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, &e.title, Remind::Usual));
-        let mut soon: Vec<(i64, String)> = own.chain(feeds).filter(|(start, _, r)| r.at(*start, usual).is_some_and(|t| falls(t, &passed))).map(|(start, title, _)| (start, title.clone())).collect();
-        soon.sort();
+        let own = self.st.own.iter().map(|e| (e.start, e.title.as_str(), e.remind, None));
+        let tools = self.st.tool_reminders();
+        let feeds = self.st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str(), Remind::Usual, None));
+        let falls = |x: &(i64, &str, Remind, Option<To>)| x.2.at(x.0, usual).is_some_and(|t| falls(t, &passed));
+        let mut soon: Vec<(i64, String, Option<To>)> = own.chain(feeds).chain(tools).filter(falls).map(|(start, title, _, to)| (start, title.into(), to)).collect();
+        soon.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
         if due.is_empty() && soon.is_empty() {
             return;
         }
         self.alarms_changed();
-        if let Some((start, _)) = soon.first().cloned() {
+        if let Some((start, _, to)) = soon.first().cloned() {
             let titles: Vec<String> = soon.into_iter().map(|s| s.1).collect();
-            self.remind(start, &titles.join(", "));
+            self.remind(start, &titles.join(", "), to.unwrap_or(To::Day(Date::of(start))));
         }
         let (late, fresh): (Vec<_>, Vec<_>) = due.into_iter().partition(|d| d.late);
         if let Some(d) = late.first() {
@@ -149,7 +151,7 @@ impl App {
             self.ring(labels.join(", "), d.at);
         }
     }
-    fn remind(&mut self, start: i64, title: &str) {
+    fn remind(&mut self, start: i64, title: &str, to: To) {
         let (now, day) = (self.st.now, Date::of(start));
         let all_day = minutes(start) == 0;
         let lead = match day.days() - Date::of(now).days() {
@@ -163,7 +165,7 @@ impl App {
         self.say(title, &format!("{}{at}", capital(&lead)));
         if let Some(t) = &mut self.st.toast {
             t.note.app = tr("Reminder").into();
-            t.to = To::Day(day);
+            t.to = to;
             t.until = self.st.cfg.alerts.time().and(t.until).map(|u| u + REMINDER);
         }
         if !self.silent() {

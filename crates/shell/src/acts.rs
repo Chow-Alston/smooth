@@ -134,9 +134,7 @@ impl App {
             }
             Act::ShowDesktop => self.show_desktop(),
             Act::CloseWindow(h) => {
-                wins::close(h);
-                self.leave_out(h);
-                self.after(Tick::Windows, 200);
+                self.close_window(h);
             }
 
             Act::Media(c) => {
@@ -207,6 +205,7 @@ impl App {
             Act::TodoRename(i) => self.rename(i),
             a @ (Act::AlarmAdd(_) | Act::AlarmOpen(_) | Act::AlarmToggle(_) | Act::AlarmDay(..) | Act::AlarmDelete(_)) => self.alarm_act(a, at.monitor),
             a @ (Act::RingStop | Act::RingSnooze | Act::Later(_) | Act::LaterKind(_) | Act::LaterMore | Act::LaterStop) => self.alarm_act(a, at.monitor),
+            Act::Tool(a) => self.tool(a, at.monitor),
             Act::TodoClear => {
                 self.st.todos.retain(|t| !t.done);
                 self.todos_changed();
@@ -220,6 +219,7 @@ impl App {
                     self.act(Act::Url(link), at);
                 }
             }
+            Act::NoteOpen(id) if crate::phone::is_ours(id) => self.phone_open(id, at.monitor),
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
                 self.dismiss(id);
@@ -230,7 +230,11 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::Microphone(muted) => self.call_mute(muted),
+            Act::Phone(what) => self.phone_do(what),
+            Act::Mail(what) => self.mail_do(what, at.monitor),
             Act::NotesClear => {
+                self.phone_clear();
                 self.to.notes(notify::Cmd::Clear);
                 self.away.extend(self.st.notes.drain(..).map(|n| n.id));
                 self.st.toast = None;
@@ -295,6 +299,12 @@ impl App {
             }
 
             Act::Session(s) => self.session(s),
+            Act::Space(i) => self.open_space(i),
+            Act::SpaceEdit(i) => self.edit_space(i),
+            Act::SpaceSave(i) => self.save_space(i),
+            Act::SpaceDelete(i) => self.delete_space(i),
+            Act::SpaceAdd(id) => self.add_to_space(id),
+            Act::Again(yes) => self.answer(yes),
 
             Act::Wifi(on) => {
                 self.st.net.wifi = Some(on);
@@ -302,6 +312,12 @@ impl App {
                 if on {
                     self.after(Tick::Rescan, 0);
                 }
+                self.dirty |= topic::NET;
+            }
+            Act::Desktop(d) => self.on_desktop(d),
+            Act::Hotspot(on) => {
+                self.st.hotspot = None;
+                jobs::hotspot(&self.link, Some(on));
                 self.dirty |= topic::NET;
             }
             Act::RefreshWifi => self.after(Tick::Rescan, 0),
@@ -531,6 +547,9 @@ impl App {
     }
     pub fn session(&mut self, s: Session) {
         self.close(false);
+        if matches!(s, Session::SignOut | Session::Restart | Session::ShutDown) {
+            self.remember_now();
+        }
         self.save();
         match s {
             Session::Lock => util::session::lock(),
@@ -548,8 +567,10 @@ impl App {
             self.close(true);
         }
     }
-    fn dismiss(&mut self, id: u32) {
-        if id != 0 {
+    pub fn dismiss(&mut self, id: u32) {
+        if crate::phone::is_ours(id) {
+            self.phone_dismiss(id);
+        } else if id != 0 {
             self.to.notes(notify::Cmd::Remove(id));
             self.st.notes.retain(|n| n.id != id);
             self.away.insert(id);
@@ -622,6 +643,13 @@ impl App {
                 }
                 clear(self);
             }
+            Field::Reply(id) => {
+                if !text.is_empty() {
+                    self.phone_reply(id, &text);
+                    clear(self);
+                    self.set_field(None);
+                }
+            }
             Field::Timer => {
                 if let Some(s) = quickadd::duration(&text) {
                     clear(self);
@@ -692,7 +720,40 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.scroll.list(&text));
             }
-            Field::Name | Field::Font | Field::Github | Field::Seconds | Field::Rename(_) => self.set_field(None),
+            Field::CallApp => {
+                clear(self);
+                self.set_field(None);
+                let app = text.trim_matches('"').to_string();
+                self.set(|c| {
+                    let apps = &mut c.alerts.call_apps;
+                    if !app.is_empty() && !apps.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
+                        apps.push(app);
+                    }
+                });
+            }
+            Field::App(list) => {
+                let named = self.st.apps.iter().filter_map(|a| Some((smooth_core::search::score(&text, &a.name)?, &a.id))).max_by_key(|a| a.0);
+                let Some(id) = named.map(|a| a.1.clone()) else {
+                    if !text.is_empty() {
+                        self.say(tr("Nothing found"), &text);
+                    }
+                    return;
+                };
+                clear(self);
+                self.set_field(None);
+                match list {
+                    AppList::Space => self.add_to_space(id),
+                    list => self.set(|c| {
+                        let left_out = list.left_out(c);
+                        if !left_out.contains(&id) {
+                            left_out.push(id);
+                        }
+                    }),
+                }
+            }
+            Field::Tool(f) => self.submit_tool(f, &text),
+            Field::Mail(f) => self.mail_submit(f),
+            Field::SpaceName | Field::Name | Field::Font | Field::Github | Field::Seconds | Field::Rename(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -702,6 +763,14 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::SpaceName => {
+                let i = self.st.space;
+                self.set(|c| {
+                    if let Some(s) = i.and_then(|i| c.spaces.list.get_mut(i)).filter(|_| !t.is_empty()) {
+                        s.name = t;
+                    }
+                });
+            }
             Field::Seconds => {
                 if let Some(n) = t.parse().ok().filter(|n| (1..=Alerts::LONGEST).contains(n)) {
                     self.set(|c| c.alerts.seconds = n);

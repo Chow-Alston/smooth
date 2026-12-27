@@ -8,6 +8,7 @@ use smooth_core::config::*;
 use smooth_core::date::{minutes, Date};
 use smooth_core::i18n::{plural, tr};
 use smooth_core::knob::Knob;
+use smooth_core::pace::{self, Pace};
 use smooth_core::release::Version;
 use smooth_core::scroll::{file_name, is, Dial};
 use smooth_core::usage::seats;
@@ -18,6 +19,7 @@ use std::rc::Rc;
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
 const NAV: f32 = 216.0;
+const NAV_ROW: f32 = 40.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
 
@@ -31,8 +33,10 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
+        Page::Spaces => (g::WINDOW, tr("Spaces")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
+        Page::Phone => (g::PHONE, tr("Phone")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
     }
@@ -48,8 +52,9 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
+    let row = (nav.h / Page::ALL.len() as f32).min(NAV_ROW);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 1.5);
+        let r = nav.cut_top(row).inset(0.0, 1.5);
         let on = x == p;
         let (gl, name) = page(x);
         if on {
@@ -177,6 +182,14 @@ impl List<'_, '_, '_> {
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }
+    fn pair(&mut self, title: &str, sub: &str, first: (&str, Act), second: (&str, Act)) {
+        let width = |l: &str| self.ui.p.measure(l, 13.0, 600) + 32.0;
+        let (a, b) = (width(first.0), width(second.0));
+        let Some(q) = self.row(title, sub, a + b + 8.0) else { return };
+        for (x, w, (label, act)) in [(q.right() - a - b - 8.0, a, first), (q.right() - b, b, second)] {
+            self.ui.button(rect(x, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, act).detail = title.into();
+        }
+    }
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
@@ -188,6 +201,16 @@ impl List<'_, '_, '_> {
     }
     fn knob(&mut self, title: &str, sub: &str, k: Knob) {
         self.slider(title, sub, k.place(&self.ui.st.cfg.look), Slide::Knob(k));
+    }
+    fn pace(&mut self, title: &str, p: Pace) {
+        let look = &self.ui.st.cfg.look;
+        let place = p.place(look);
+        let sub = match p {
+            Pace::Wait(a) => tr("{} ms").replace("{}", &look.wait_of(a).to_string()),
+            Pace::Speed(a) if !look.speeds.contains_key(&a) => tr("Like the general speed").into(),
+            _ => tr(pace::name(place)).into(),
+        };
+        self.slider(title, &sub, place, Slide::Pace(p));
     }
     fn slider(&mut self, title: &str, sub: &str, place: f32, to: Slide) {
         if let Some(q) = self.row(title, sub, 230.0) {
@@ -226,8 +249,15 @@ macro_rules! picks {
     };
 }
 
+mod calls;
+mod desktop;
+mod mail;
+mod phone;
 mod scroll;
+mod spaces;
 use scroll::scrolling;
+
+const MAIL_PRIVACY: &str = "Mail comes straight from the server of each mailbox. Windows keeps the passwords, and Smooth gives them only to that server.";
 
 fn backgrounds(glass: Glass, transparency: bool) -> Vec<Pick<'static>> {
     let needs = |g: Glass| matches!(g, Glass::Live | Glass::Wallpaper);
@@ -257,6 +287,13 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Shutdown => tr("Shut down timer"),
         Island::Charge => tr("Device charge"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Spaces => tr("Spaces"),
+        Island::Stopwatch => tr("Stopwatch"),
+        Island::Calculator => tr("Calculator"),
+        Island::Notes => tr("Notes"),
+        Island::Habits => tr("Habits"),
+        Island::Subscriptions => tr("Subscriptions"),
+        Island::Mail => tr("Mail"),
     }
 }
 
@@ -296,12 +333,30 @@ fn rows(l: &mut List, p: Page) {
             }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+            l.pick(tr("Look of Alt+Tab"), "", picks!(cfg.look.switcher, look.switcher; tr("Grid") => Switching::Grid, tr("3D cards") => Switching::Cards));
+            if cfg.look.switcher == Switching::Cards {
+                l.knob(tr("Pull"), tr("How far the cards turn when pulled with the mouse. All the way left is off"), Knob::Pull);
+            }
+            desktop::rows(l);
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
-            l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+            l.pace(tr("Speed"), Pace::All);
             if liquid {
                 l.knob(tr("Stretch"), tr("How far the glass stretches when it moves"), Knob::Flex);
             }
+            for (title, a) in [
+                ("Alt+Tab", Area::AltTab),
+                (tr("Start and panels"), Area::Panels),
+                (tr("Menus"), Area::Menus),
+                (tr("The bar coming and going"), Area::Bar),
+                (tr("Notifications and the pill"), Area::Notices),
+                (tr("Window previews"), Area::Previews),
+            ] {
+                l.pace(title, Pace::Speed(a));
+            }
+            l.pace(tr("Wait before Alt+Tab opens"), Pace::Wait(Area::AltTab));
+            l.pace(tr("Wait before the bar hides"), Pace::Wait(Area::Bar));
+            l.pace(tr("Wait before previews open"), Pace::Wait(Area::Previews));
             l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             if !st.look.animations {
@@ -340,6 +395,8 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
+            l.section(tr("Quick settings"));
+            l.button(tr("Tiles"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tiles)));
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
@@ -358,14 +415,27 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Scroll => scrolling(l),
+        Page::Spaces => spaces::page(l),
         Page::Home => {
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
+            if cfg.home.media {
+                l.pick(
+                    tr("Player"),
+                    "",
+                    picks!(cfg.home.player, home.player; tr("Classic") => Player::Classic, tr("Waves") => Player::Waves, tr("Picture") => Player::Picture, tr("Compact") => Player::Compact),
+                );
+                l.toggle(tr("Lyrics"), tr("Sends title, artist, album and length of the song to lrclib.net"), cfg.home.lyrics, |c| c.home.lyrics ^= true);
+            }
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
+            l.section(tr("Tools"));
+            for i in Island::TOOLS {
+                l.switch(island_name(i), "", cfg.home.tools.contains(&i), Act::Set(Rc::new(move |c| c.home.toggle(i))));
+            }
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
@@ -398,6 +468,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             l.toggle(tr("Low charge"), tr("At 20 and 10 percent"), cfg.alerts.low_charge, |c| c.alerts.low_charge ^= true);
+            calls::page(l);
             l.section(tr("Reminders"));
             l.pick(
                 tr("Before events"),
@@ -442,6 +513,8 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + V", tr("What you copied")),
                 ("Win + Ctrl + V", tr("Sound")),
                 ("Alt + Tab", tr("Switch windows")),
+                ("Alt + 1…9", tr("Open a space")),
+                ("Alt + 0", tr("Arrange the windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
             ] {
@@ -568,10 +641,12 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            mail::mailboxes(l);
         }
+        Page::Phone => phone::phones(l),
         Page::Privacy => {
             l.section(tr("What stays here"));
-            l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
+            l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC. Copied text only leaves it when you send it to your phone."));
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.toggle(tr("Let agents use my to-dos"), tr("They can read, add and tick off, but not delete"), cfg.home.agents, |c| c.home.agents ^= true);
@@ -580,6 +655,8 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo, and Photon to find a town), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr(MAIL_PRIVACY));
+            l.note(tr("Lyrics come from lrclib.net, which gets the title, artist, album and length of the song. Your phone is only reached in your own network. Both only if you switch them on."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
@@ -605,6 +682,9 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
+    }
+    if st.space.is_some() && p == Page::Spaces {
+        return;
     }
     l.a.cut_top(8.0);
     l.reset(tr("Reset this page"), "", Some(p));

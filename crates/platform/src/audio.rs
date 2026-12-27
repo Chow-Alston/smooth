@@ -2,8 +2,10 @@
 #![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
 use crate::util::{process_path, take};
 use crate::Post;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use windows::core::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
@@ -45,8 +47,16 @@ pub enum Cmd {
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
+    App(Turn),
     /// Keep the per-app list fresh; only while someone is looking at it.
     Watch(bool),
+}
+
+#[derive(Clone, Debug)]
+pub struct Turn {
+    pub app: String,
+    pub programs: Vec<String>,
+    pub by: i32,
 }
 
 #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
@@ -179,49 +189,152 @@ fn sessions(d: &IMMDevice) -> Vec<Session> {
     out
 }
 
+fn stepped(level: f32, by: i32) -> f32 {
+    (((level * 100.0).round() + by as f32) / 100.0).clamp(0.0, 1.0)
+}
+fn turn(d: &IMMDevice, t: &Turn) -> Option<f32> {
+    let all = controls(d).ok()?;
+    let exes: Vec<&str> = all.iter().map(|c| c.2.as_str()).collect();
+    let programs: Vec<&str> = t.programs.iter().map(String::as_str).collect();
+    let exe = exes[smooth_core::tasks::player(&t.app, &programs, &exes)?];
+    let its = || all.iter().filter(|c| c.2 == exe).map(|c| &c.1);
+    unsafe {
+        let level = stepped(its().next()?.GetMasterVolume().ok()?, t.by);
+        for s in its() {
+            let _ = s.SetMasterVolume(level, std::ptr::null());
+            let _ = s.SetMute(level <= SILENT, std::ptr::null());
+        }
+        Some(level)
+    }
+}
+const SILENT: f32 = 0.001;
+
+#[implement(IAudioEndpointVolumeCallback)]
+struct Muted {
+    last: AtomicBool,
+    changed: Arc<dyn Fn()>,
+}
+impl IAudioEndpointVolumeCallback_Impl for Muted_Impl {
+    fn OnNotify(&self, d: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
+        if let Some(d) = unsafe { d.as_ref() } {
+            let now = d.bMuted.as_bool();
+            if self.last.swap(now, Relaxed) != now {
+                (self.changed)();
+            }
+        }
+        Ok(())
+    }
+}
+
+fn in_use(d: &IMMDevice) -> bool {
+    sessions(d).iter().any(|s| s.playing && !s.exe.is_empty())
+}
+fn endpoint(d: &IMMDevice) -> Result<IAudioEndpointVolume> {
+    unsafe { d.Activate(CLSCTX_ALL, None) }
+}
+fn microphones(e: &IMMDeviceEnumerator) -> Vec<IMMDevice> {
+    unsafe {
+        let Ok(all) = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return vec![] };
+        (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()).collect()
+    }
+}
+pub fn mute_microphones(on: bool, kept: &Path) -> Result<()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock();
+    if !on {
+        give_back(kept, true)?;
+    }
+    let e = enumerator()?;
+    for d in microphones(&e).iter().filter(|d| in_use(d)) {
+        let v = endpoint(d)?;
+        unsafe {
+            if v.GetMute()?.as_bool() == on {
+                continue;
+            }
+            if on {
+                let id = take(d.GetId()?);
+                let mut ids = smooth_core::store::peek(kept).unwrap_or_default();
+                ids.push_str(&id);
+                ids.push('\n');
+                smooth_core::store::write_atomic(kept, ids.as_bytes())?;
+            }
+            v.SetMute(on, std::ptr::null())?;
+        }
+    }
+    Ok(())
+}
+pub fn give_back(kept: &Path, always: bool) -> Result<()> {
+    if !kept.exists() {
+        return Ok(());
+    }
+    let e = enumerator()?;
+    if !always && microphones(&e).iter().any(in_use) {
+        return Ok(());
+    }
+    for id in smooth_core::store::peek(kept)?.lines() {
+        unsafe {
+            let _ = e.GetDevice(&HSTRING::from(id)).and_then(|d| endpoint(&d)).and_then(|v| v.SetMute(false, std::ptr::null()));
+        }
+    }
+    Ok(std::fs::remove_file(kept)?)
+}
+
 /// Tracks which programs use a microphone.
 pub struct Ears {
     e: IMMDeviceEnumerator,
     listener: ComObject<Listener>,
+    changed: Arc<dyn Fn()>,
+    volumes: Vec<(IAudioEndpointVolume, IAudioEndpointVolumeCallback)>,
     /// Our event subscriptions. Must be kept alive, and renewed on each call to `recording`.
     held: Vec<(IAudioSessionManager2, Vec<Control>)>,
 }
 impl Ears {
     /// `changed` is called on other threads and must return at once. After it, ask `recording` again.
     pub fn new(changed: impl Fn() + 'static) -> Result<Ears> {
-        let ears = Ears { e: enumerator()?, listener: ComObject::new(Listener(Box::new(changed))), held: vec![] };
+        let changed: Arc<dyn Fn()> = Arc::new(changed);
+        let on_change = changed.clone();
+        let ears = Ears { e: enumerator()?, listener: ComObject::new(Listener(Box::new(move || on_change()))), changed, volumes: vec![], held: vec![] };
         unsafe { ears.e.RegisterEndpointNotificationCallback(&ears.listener.to_interface::<IMMNotificationClient>())? };
         Ok(ears)
     }
-    /// Register before reading so we don't miss any events.
-    pub fn recording(&mut self) -> Vec<String> {
+    /// The programs, and whether every microphone they use is muted. Register before reading so we don't miss any events.
+    pub fn recording(&mut self) -> (Vec<String>, bool) {
         let (on_new, on_state): (IAudioSessionNotification, IAudioSessionEvents) = (self.listener.to_interface(), self.listener.to_interface());
-        let mut out = vec![];
+        let (mut out, mut muted) = (vec![], vec![]);
         unsafe {
+            for (v, on) in self.volumes.drain(..) {
+                let _ = v.UnregisterControlChangeNotify(&on);
+            }
             for (m, list) in self.held.drain(..) {
                 let _ = m.UnregisterSessionNotification(&on_new);
                 list.iter().for_each(|c| drop(c.0.UnregisterAudioSessionNotification(&on_state)));
             }
-            let Ok(all) = self.e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return out };
-            for d in (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()) {
+            for d in microphones(&self.e) {
                 let Ok(m) = d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
                 let _ = m.RegisterSessionNotification(&on_new);
                 // Looks unused, but Windows only reports new sessions after we've counted the existing ones...
                 let _ = m.GetSessionEnumerator().and_then(|l| l.GetCount());
                 let list = controls(&d).unwrap_or_default();
                 list.iter().for_each(|c| drop(c.0.RegisterAudioSessionNotification(&on_state)));
+                let used = out.len();
                 out.extend(sessions(&d).into_iter().filter(|s| s.playing && !s.exe.is_empty()).map(|s| s.exe));
+                if let Some(v) = endpoint(&d).ok().filter(|_| out.len() > used) {
+                    let on: IAudioEndpointVolumeCallback = Muted { last: AtomicBool::new(v.GetMute().is_ok_and(|m| m.as_bool())), changed: self.changed.clone() }.into();
+                    let _ = v.RegisterControlChangeNotify(&on);
+                    muted.push(v.GetMute().is_ok_and(|m| m.as_bool()));
+                    self.volumes.push((v, on));
+                }
                 self.held.push((m, list));
             }
         }
         out.sort();
         out.dedup();
-        out
+        (out, !muted.is_empty() && muted.iter().all(|m| *m))
     }
 }
 
 /// Runs until the sender is dropped.
-pub fn start(post: Post<Sound>) -> Sender<Cmd> {
+pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("sound", move || unsafe {
@@ -257,13 +370,13 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 match &next {
                     Cmd::Volume(x) => {
                         let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
-                        let _ = v.SetMute(*x <= 0.001, std::ptr::null());
+                        let _ = v.SetMute(*x <= SILENT, std::ptr::null());
                     }
                     Cmd::Step(n) => {
                         let now = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
-                        let x = ((now * 100.0).round() + *n as f32) / 100.0;
-                        let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
-                        let _ = v.SetMute(x <= 0.001, std::ptr::null());
+                        let x = stepped(now, *n);
+                        let _ = v.SetMasterVolumeLevelScalar(x, std::ptr::null());
+                        let _ = v.SetMute(x <= SILENT, std::ptr::null());
                     }
                     Cmd::ToggleMute => {
                         let m = v.GetMute().is_ok_and(|m| m.as_bool());
@@ -278,6 +391,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     Cmd::SessionMute(exe, m) => {
                         for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
                             let _ = s.SetMute(*m, std::ptr::null());
+                        }
+                    }
+                    Cmd::App(t) => {
+                        if let Some(level) = turn(d, t) {
+                            turned((t.app.clone(), level));
                         }
                     }
                     _ => {}
@@ -322,6 +440,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     (Cmd::Refresh, _) | (Cmd::Volume(_), Cmd::Volume(_)) => next = c,
                     (Cmd::Session(a, _), Cmd::Session(b, _)) if a == b => next = c,
                     (Cmd::Step(a), Cmd::Step(b)) => next = Cmd::Step(a + b),
+                    (Cmd::App(a), Cmd::App(b)) if a.app == b.app => next = Cmd::App(Turn { by: a.by + b.by, ..b.clone() }),
                     _ => {
                         kept = Some(c);
                         break;

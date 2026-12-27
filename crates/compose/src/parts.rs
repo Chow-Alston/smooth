@@ -179,22 +179,45 @@ pub struct Wave {
 }
 const BAR: [&HSTRING; 5] = [h!("a"), h!("b"), h!("c"), h!("d"), h!("e")];
 
+pub fn bars(w: f32, n: usize) -> (f32, f32) {
+    let step = w / n as f32;
+    (step, step * 0.62)
+}
+fn mix(i: usize, n: usize) -> (usize, usize, f32, f32) {
+    if n <= BAR.len() {
+        return (i, i, 0.0, 1.0);
+    }
+    let last = BAR.len() - 1;
+    let at = i as f32 / (n - 1) as f32 * last as f32;
+    let low = (at as usize).min(last - 1);
+    (low, low + 1, at - low as f32, UNEVEN[i % UNEVEN.len()])
+}
+pub fn height(levels: &[f32; 5], i: usize, n: usize) -> f32 {
+    let (a, b, t, share) = mix(i, n);
+    (levels[a] * (1.0 - t) + levels[b] * t) * share
+}
+const UNEVEN: [f32; 7] = [0.62, 1.0, 0.74, 0.5, 0.92, 0.68, 0.84];
+
 impl Wave {
-    pub fn new(gfx: &Gfx, r: Rect, col: Color) -> Result<Wave> {
+    pub fn new(gfx: &Gfx, r: Rect, col: Color, count: usize) -> Result<Wave> {
         let c = &gfx.compositor;
         let visual = c.CreateShapeVisual()?;
         visual.SetSize(v2(r.w, r.h))?;
         visual.SetOffset(v3(r.x, r.y))?;
         let props = c.CreatePropertySet()?;
-        let step = r.w / BAR.len() as f32;
-        let w = (step * 0.62).round().max(2.0);
+        let (step, w) = bars(r.w, count);
+        let w = w.round().max(2.0);
         let mut shapes = vec![];
-        for (i, n) in BAR.iter().enumerate() {
+        for n in BAR {
             props.InsertScalar(n, 0.0)?;
+        }
+        for i in 0..count {
+            let (a, b, t, share) = mix(i, count);
+            let level = if a == b { format!("p.{}", BAR[a]) } else { format!("Lerp(p.{}, p.{}, {t}) * {share}", BAR[a], BAR[b]) };
             let geo = c.CreateRoundedRectangleGeometry()?;
             geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
             let x = (i as f32 * step + (step - w) / 2.0).round();
-            let tall = format!("({w} + ({} - {w}) * p.{n})", r.h);
+            let tall = format!("({w} + ({} - {w}) * {level})", r.h);
             for (name, e) in [(h!("Size"), format!("Vector2({w}, {tall})")), (h!("Offset"), format!("Vector2({x}, ({} - {tall}) / 2)", r.h))] {
                 let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
                 e.SetReferenceParameter(h!("p"), &props)?;

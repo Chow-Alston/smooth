@@ -1,15 +1,19 @@
 //! Everything the interface can show, and everything it can ask for.
+pub use crate::tools::{ToolAct, ToolField, Tools};
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::alarm::{Alarms, Remind};
 use smooth_core::charge::Charge;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, DateStyle, Glass, Island};
+use smooth_core::config::{Agents, AppsOn, Config, DateStyle, Glass, Island, Switching};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
+use smooth_core::fan::Swing;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::knob::Knob;
+use smooth_core::pace::Pace;
+use smooth_core::places::Places;
 use smooth_core::release::{Release, Version};
 use smooth_core::scroll::Dial;
 use smooth_core::stash::{Sort, Stash};
@@ -57,6 +61,7 @@ pub enum What {
 pub enum Quick {
     Main,
     Tray,
+    Tiles,
     Wifi,
     Bluetooth,
     Sound,
@@ -78,6 +83,9 @@ pub enum Menu {
     Language,
     Position,
     Seconds,
+    Desktop(i32, i32, bool),
+    DesktopIcons,
+    DesktopSort,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -93,13 +101,16 @@ pub enum Page {
     Search,
     Alerts,
     Keys,
+    Spaces,
     Ai,
     Feeds,
+    Phone,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Scroll, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 14] =
+        [Page::General, Page::Look, Page::Bar, Page::Scroll, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Spaces, Page::Ai, Page::Feeds, Page::Phone, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,12 +137,39 @@ pub enum Field {
     /// A file or address with limits.
     Limits,
     Program,
+    CallApp,
+    App(AppList),
+    SpaceName,
     Name,
     Font,
     Seconds,
     Filter,
     /// The search in what was copied.
     Clips,
+    Reply(u32),
+    Tool(ToolField),
+    Mail(crate::mail::MailField),
+}
+impl Field {
+    pub fn secret(self) -> bool {
+        self == Field::WifiPassword || matches!(self, Field::Mail(f) if f.secret())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum AppList {
+    Space,
+    Reopen,
+    Tiling,
+}
+impl AppList {
+    pub fn left_out(self, c: &mut Config) -> &mut Vec<String> {
+        if self == AppList::Reopen {
+            &mut c.reopen.except
+        } else {
+            &mut c.tiling.except
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -141,7 +179,9 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Pointer,
     Knob(Knob),
+    Pace(Pace),
     Wheel(Dial),
     IconSize,
 }
@@ -214,6 +254,8 @@ pub enum Act {
     Agent(String),
     NoteDismiss(u32),
     NotesClear,
+    Phone(crate::phone::Do),
+    Mail(crate::mail::Do),
     TodoClear,
     AlarmAdd(String),
     AlarmOpen(usize),
@@ -226,6 +268,7 @@ pub enum Act {
     LaterKind(Session),
     LaterMore,
     LaterStop,
+    Tool(ToolAct),
     CopyCode,
     Day(Date),
     ShowDay(Date),
@@ -240,8 +283,16 @@ pub enum Act {
     Slide(Slide),
     Result(usize),
     Session(Session),
+    Space(usize),
+    SpaceEdit(Option<usize>),
+    SpaceSave(Option<usize>),
+    SpaceDelete(usize),
+    SpaceAdd(String),
+    Again(bool),
     Wifi(bool),
     RefreshWifi,
+    Hotspot(bool),
+    Desktop(smooth_platform::desktop::Do),
     Bluetooth(bool),
     NightLight(bool),
     Transparency(bool),
@@ -251,6 +302,7 @@ pub enum Act {
     Mixer,
     Mute,
     MuteApp(String, bool),
+    Microphone(bool),
     Mode(os::power::Mode),
     Plan(u128),
     Tray(usize),
@@ -364,6 +416,9 @@ pub enum To {
     Thread(String),
     Update,
     Day(Date),
+    Note(u64),
+    Widget(Island),
+    Mail(crate::mail::Key),
 }
 
 /// What is known about new versions.
@@ -419,7 +474,10 @@ pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Ring,
+    Call,
+    Talk,
     Later,
+    Back,
     Volume,
     Toast,
     Shot,
@@ -474,6 +532,8 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    pub lyrics: crate::lyrics::Lyrics,
+    pub talk: Option<crate::calls::Talk>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Vec<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -495,12 +555,16 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
+    pub phone: crate::phone::Phones,
+    pub mail: crate::mail::Mails,
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
+    pub hotspot: Option<bool>,
     pub volume_until: Option<Instant>,
+    pub volume_of: Option<(String, f32)>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -523,6 +587,7 @@ pub struct State {
     pub timer: Option<Timer>,
     pub alarms: Alarms,
     pub alarm_open: Option<usize>,
+    pub tools: Tools,
     pub ring: Option<Ring>,
     pub snoozed: Option<Ring>,
     pub later: Option<Later>,
@@ -546,9 +611,12 @@ pub struct State {
     pub sort: Sort,
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
+    pub pointed: Option<isize>,
+    pub swing: Swing,
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
-    pub switch: Vec<isize>,
+    pub switch: Places,
+    pub previews: Places,
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
@@ -557,6 +625,9 @@ pub struct State {
     pub undo: Option<(Option<Page>, Config)>,
     pub wheel_taken: bool,
     pub autostart: bool,
+    pub space: Option<usize>,
+    pub desks: Vec<String>,
+    pub back: Option<String>,
 }
 
 impl State {
@@ -611,16 +682,22 @@ impl State {
             plans: vec![],
             night: None,
             in_use: Default::default(),
+            lyrics: Default::default(),
+            talk: None,
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],
             notes_denied: false,
+            phone: Default::default(),
+            mail: Default::default(),
             toast: None,
             code: None,
             shot: None,
             volume_until: None,
+            hotspot: None,
+            volume_of: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -642,6 +719,7 @@ impl State {
             timer: None,
             alarms: Alarms::default(),
             alarm_open: None,
+            tools: Tools::default(),
             ring: None,
             snoozed: None,
             later: None,
@@ -661,9 +739,12 @@ impl State {
             clips: vec![],
             sort: Sort::All,
             selected: 0,
+            pointed: None,
+            swing: Swing::default(),
             screen_day: 0,
             wifi_ask: None,
-            switch: vec![],
+            switch: Places::default(),
+            previews: Places::default(),
             monitor: 0,
             main: 0,
             claude_ready: false,
@@ -671,6 +752,9 @@ impl State {
             undo: None,
             wheel_taken: false,
             autostart: false,
+            space: None,
+            desks: vec![],
+            back: None,
         }
     }
     pub fn today(&self) -> Date {
@@ -682,6 +766,9 @@ impl State {
             DateStyle::DayMonth => day.day_first(),
             DateStyle::MonthDay => day.month_first(),
         }
+    }
+    pub fn tool_on(&self, i: Island) -> bool {
+        self.cfg.home.tools.contains(&i) || self.cfg.bar.order.contains(&i) || i == Island::Mail && !self.cfg.mail.accounts.is_empty()
     }
     pub fn h24(&self) -> bool {
         use smooth_core::config::Clock;
@@ -731,11 +818,15 @@ impl State {
         }
         self.names.get(id).cloned().unwrap_or_else(|| os::util::file_stem(id))
     }
+    pub fn programs(&self, app: &str) -> Vec<String> {
+        let installed = self.app(app).map(|a| &a.target);
+        let open = self.wins.iter().filter(|w| w.aumid.eq_ignore_ascii_case(app) || self.owner.get(&w.hwnd).is_some_and(|o| o == app)).map(|w| &w.exe);
+        installed.into_iter().chain(open).cloned().collect()
+    }
     pub fn player(&self) -> Option<&os::audio::Session> {
         let app = self.track.as_ref()?.app.as_str();
-        let installed = self.app(app).map(|a| a.target.as_str());
-        let open = self.wins.iter().filter(|w| w.aumid.eq_ignore_ascii_case(app)).map(|w| w.exe.as_str());
-        let programs: Vec<&str> = installed.into_iter().chain(open).collect();
+        let programs = self.programs(app);
+        let programs: Vec<&str> = programs.iter().map(String::as_str).collect();
         let exes: Vec<&str> = self.sound.sessions.iter().map(|s| s.exe.as_str()).collect();
         smooth_core::tasks::player(app, &programs, &exes).map(|i| &self.sound.sessions[i])
     }
@@ -746,7 +837,7 @@ impl State {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
     pub fn urgent(&self) -> bool {
-        self.ring.is_some() || self.later.as_ref().is_some_and(|l| l.warned)
+        self.ring.is_some() || self.phone.call.is_some() || self.later.as_ref().is_some_and(|l| l.warned)
     }
     pub fn apart(&self) -> bool {
         self.cfg.alerts.position.place().is_some()
@@ -778,6 +869,15 @@ impl State {
         smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
+    pub fn in_cards(&self) -> bool {
+        self.cfg.look.switcher == Switching::Cards
+    }
+    pub fn aimed(&self) -> Option<isize> {
+        self.pointed.filter(|h| self.switch.contains(h)).or_else(|| self.switch.get(self.selected).copied())
+    }
+    pub fn look_at(&mut self, id: &str, monitor: isize) {
+        self.previews = Places::of(self.windows_on(id, monitor).iter().map(|w| w.hwnd).collect());
+    }
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
         let all: Vec<_> = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).collect();
         let own: Vec<_> = all.iter().copied().filter(|w| w.monitor == monitor).collect();
@@ -794,6 +894,8 @@ impl State {
         let endless = toast == Some(None);
         if self.ring.is_some() {
             Some(Pill::Ring)
+        } else if self.phone.call.is_some() {
+            Some(Pill::Call)
         } else if self.later.as_ref().is_some_and(|l| l.warned) {
             Some(Pill::Later)
         } else if shot.is_some() && (endless || shot > toast.flatten()) {
@@ -801,18 +903,22 @@ impl State {
             Some(Pill::Shot)
         } else if toast.is_some() && !(endless && self.code_is_new()) {
             Some(Pill::Toast)
+        } else if self.code.as_ref().is_some_and(|c| c.until > now) {
+            Some(Pill::Code)
         } else {
-            self.code.as_ref().is_some_and(|c| c.until > now).then_some(Pill::Code)
+            self.back.as_ref().map(|_| Pill::Back)
         }
     }
     pub fn pill(&self) -> Pill {
         let news = self.news().filter(|p| !self.apart() || *p == Pill::Code && !self.code_is_new());
-        if let Some(p @ (Pill::Ring | Pill::Later)) = news {
+        if let Some(p @ (Pill::Ring | Pill::Call | Pill::Later)) = news {
             p
         } else if self.volume_until.is_some_and(|t| t > Instant::now()) {
             Pill::Volume
         } else if let Some(p) = news {
             p
+        } else if self.talk.is_some() {
+            Pill::Talk
         } else if self.timer.is_some() {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {

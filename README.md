@@ -34,15 +34,16 @@ Your settings and lists are in `%LOCALAPPDATA%\Smooth`. They are only deleted if
 - When Smooth quits, crashes or is ended, a second small process puts the Windows taskbar back. After a crash it also starts Smooth
   again, unless Smooth had been running for less than a minute.
 - Smooth changes no system files, puts nothing into other programs and needs no administrator rights.
-- If the taskbar is ever missing, run `smooth.exe --restore`.
+- A mouse pointer you chose in Smooth goes the same way: the one of Windows comes back with the taskbar.
+- If the taskbar or the usual pointer is ever missing, run `smooth.exe --restore`.
 
 ## The basics
 
-- **The bar** holds your apps and islands such as the clock, weather, network and AI usage. Drag them to reorder them.
+- **The bar** holds your apps and islands such as the clock, weather, network and AI usage. Drag them to reorder them, the pill too.
 - **The pill** shows what matters now: a song, a timer, the next event, a notification or a login code. Click it for the home panel
   with the player, your copied things, to-dos, notifications and the calendar.
 - **Start** finds apps, files and settings, and works out sums.
-- **Quick settings** hold Wi-Fi, Bluetooth, sound, brightness and power mode.
+- **Quick settings** hold Wi-Fi, Bluetooth, sound, brightness, power mode and the tiles you choose.
 
 ![Quick settings open and switch to the volume of each app, then the weather opens, in the light theme](docs/images/light.avif)
 
@@ -56,11 +57,14 @@ Your settings and lists are in `%LOCALAPPDATA%\Smooth`. They are only deleted if
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
+| <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | open the [space](#spaces-and-tiling) with that number, once you have saved one |
+| <kbd>Alt</kbd>+<kbd>0</kbd> | arrange the windows of this screen, once you switch it on |
+| wheel over an app on the bar | volume of that app; over the pill or the clock, the volume of the computer |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
-Each of these can be handed back to Windows under *Settings → Shortcuts*.
+The keys Smooth takes over from Windows can be handed back under *Settings → Shortcuts*.
 
 ![The list of what you copied, then only the pictures, then a new screenshot that grows out of the pill](docs/images/clipboard.avif)
 
@@ -68,6 +72,14 @@ Each of these can be handed back to Windows under *Settings → Shortcuts*.
 
 | Addition | Where to find it |
 |---|---|
+| [Spaces and tiling](#spaces-and-tiling) | *Settings → Spaces*. Tiling is off by default |
+| [Mail](#mail) | *Settings → Weather and accounts → Mail*. Off by default |
+| [Phone](#phone) | *Settings → Phone*. Off by default |
+| [Tools](#tools) | *Settings → Home panel → Tools*, or *Settings → Bar → Islands*. Off by default |
+| [Calls on this computer](#calls-on-this-computer) | *Settings → Notifications → Show calls*. Off by default |
+| [3D cards for Alt+Tab](#3d-cards-for-alttab) | *Settings → Appearance → Look of Alt+Tab*. Off by default |
+| Own menu on the desktop | *Settings → Appearance → Desktop*. Off by default |
+| Mouse pointers | *Settings → Appearance → Mouse pointer*: three sets in the colours of your theme. Off by default |
 | [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Bar* |
 | [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files* |
 | [Storage map](#storage-map) | type `storage` in Start, or *Free up space* in the disk widget |
@@ -79,7 +91,7 @@ Each of these can be handed back to Windows under *Settings → Shortcuts*.
 | [Badges on app icons](#badges-on-app-icons) | apps on the bar |
 | [Date styles](#date-styles) | *Settings → General → Date* |
 | [Smooth scrolling](#smooth-scrolling) | *Settings → Scrolling*. Off by default |
-| [Player with volume](#player-with-volume) | home panel |
+| [Player with volume, looks and lyrics](#player-with-volume) | home panel, *Settings → Home panel*. Lyrics are off by default |
 | [Clear button](#clear-button) | home panel, beside the tabs |
 | [Calendar travel](#calendar-travel) | home panel, a click on the month |
 | [Reminders and alarms](#reminders-and-alarms) | bell in the calendar, *Settings → Notifications* |
@@ -90,6 +102,64 @@ Each of these can be handed back to Windows under *Settings → Shortcuts*.
 | [Smaller changes](#smaller-changes) | always on |
 
 The pictures below are drawn by the program itself with made up data.
+
+### Spaces and tiling
+
+A space is a set of windows and their places. Open what you need, put it where you want it, and press *Save* under
+*Settings → Spaces*. Later the space brings those windows back, also on other screens, and starts the apps that are not open.
+
+- **Open it** with <kbd>Alt</kbd> and its number, by typing its name in Start, or from the bar with the island *Spaces*. While a space
+  has a number, other programs no longer get that key.
+- **Layout:** as you saved it, or in halves, thirds, quarters or one large and two small.
+- **After a restart** Smooth can open your apps again in their old places, by itself or after a question. This is off by default.
+- **Tiling** puts windows side by side, once with <kbd>Alt</kbd>+<kbd>0</kbd> or by itself when one opens or closes. A window you
+  drag away stays where you put it. Both ways are off by default.
+
+Spaces open apps, not the files or pages that were in them, and unsaved work does not come back. Windows that run as administrator
+stay where they are.
+
+### Mail
+
+The 30 newest mails from the inbox of each mailbox, in one list. New ones arrive by themselves, and *Tell about new mail* shows them
+like a notification.
+
+- **Mailboxes:** Gmail, iCloud, Yahoo, AOL, GMX, WEB.DE, Fastmail, Zoho, Yandex and Mail.ru need only your address and an app password.
+  Any other needs the name of its IMAP server too.
+- **You can** read the text and mark a mail as read or unread. Opening one marks it as read, also at your provider.
+- **You cannot** write, answer or delete. Pictures and attachments are not shown. A button opens the web page of the providers above.
+- **Not possible:** Outlook.com and Microsoft 365. Microsoft only lets in programs that are registered with it.
+
+### Phone
+
+An Android phone with the free app [KDE Connect](https://kdeconnect.kde.org) in the same network can work with Smooth. Switch on
+*Connect a phone*, open the app on the phone, and compare the key that both show.
+
+- Its notifications come to the home panel, with replies and buttons.
+- Files go both ways. Those from the phone arrive in *Downloads*.
+- Its charge shows with your other devices.
+- The pill says who is calling and can silence the ringing. It cannot answer or decline.
+- You can send the text you copied, and let the phone ring to find it. It rings until you stop it on the phone.
+
+### Tools
+
+Small tools for the home panel or the bar. Start finds the ones you have switched on.
+
+- **Stopwatch** with laps. It goes on when Smooth starts again.
+- **Calculator** that keeps your last 20 results until Smooth ends.
+- **Notes** with checklists, notebooks, a search and reminders. Deleted ones can be restored for 30 days.
+- **Habits** to tick off, on the weekdays you choose, with the days in a row.
+- **Subscriptions:** type `Music 9.99 EUR`. You see the cost per month and when each one renews, and can be reminded before.
+- **Mail**, as [above](#mail).
+
+### Calls on this computer
+
+When an app on the list, such as Teams, Discord or Zoom, uses the microphone, the pill shows the app and the time. Its button mutes
+the microphone in Windows, for all programs, and Smooth switches it on again after the call. Calls are answered in the app itself.
+
+### 3D cards for Alt+Tab
+
+The windows stand behind each other like cards. Point at one and it lifts, click it to switch, middle click to close it. Turn the
+wheel or pull the cards with the mouse to go through them. *Pull* sets how far they go, down to not at all.
 
 ### Charge of wireless devices
 
@@ -251,6 +321,9 @@ the album cover*.
 
 ![The player with two made up album covers, each gives the card other colours](docs/images/fork-player.webp)
 
+*Settings → Home panel* has three more looks, *Waves*, *Picture* and *Compact*, and *Lyrics*, which move along with the song. Lyrics are
+off by default, because they are looked up [online](#privacy). Not every song has them.
+
 ### Clear button
 
 The button to clear a list is always in view, beside the tabs.
@@ -326,8 +399,14 @@ With the *Liquid* background, *Settings → Appearance* has sliders for the blur
 far the glass stretches when it moves. The middle of each slider is the usual look. *Tint* goes down to nothing: the glass is
 clear then, and text and icons turn white over dark windows and dark over bright ones.
 
+*Motion* on the same page sets the speed of everything, or of Alt+Tab, panels, menus, the bar, notifications and previews alone, and how
+long Alt+Tab, the bar and the previews wait.
+
+*Settings → Bar → Quick settings → Tiles* chooses the tiles. The hotspot, VPN, airplane mode and recording the screen can be added. Only
+the hotspot is switched directly, the other three open what Windows has for them.
+
 A settings page you have changed ends with *Reset this page*. *Settings → About* can reset all of them. Your name, pins,
-calendars and accounts stay, and *Undo* brings the old settings back until you change something else or leave the page.
+spaces, calendars and accounts stay, and *Undo* brings the old settings back until you change something else or leave the page.
 
 ![The page Appearance with the sliders for tint, blur, edge and colour fringe, in dark and in light](docs/images/fork-adjust.webp)
 
@@ -396,14 +475,37 @@ under *Settings → About*. Everything else in this table goes to the network on
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
+| Lyrics | title, artist, album and length of the song, to [lrclib.net](https://lrclib.net), when the home panel is open and shows a new song. What was found is kept on your computer, for the last 300 songs |
+| Mail | your address and password, to the mail server of that mailbox and nobody else, over an encrypted connection. It stays open while Smooth runs, to hear of new mail. Marking a mail as read or unread goes there too |
+| Phone | see below. Only in your own network, never over a server |
 
-What you copy, your notifications and login codes stay on your computer. What password managers mark as private is left out of the
-list. AI limits are read from files that other programs keep on your computer. Smooth never signs in anywhere for them.
-[A file or address of your own](docs/limits.md) works too.
+**Mail.** Windows keeps the password in its Credential Manager, not in a file of Smooth. The server must prove with its
+certificate that it is the right one before the password is sent. Mails are only held in memory, and pictures in them are never
+fetched. *Remove* beside a mailbox deletes its password. So does removing Smooth, when you let it delete your settings too.
+
+**Phone.** While *Connect a phone* is on, Smooth listens in your network for phones. With a paired phone, or while the page
+*Phone* is open, it also calls out to the network when it starts, when a phone is lost, after sleep and when the network changes.
+That call and the greeting to the phone that answers are not encrypted. They hold the name of your computer, a random number that
+stands for it, and what Smooth can do, and everybody in the same network can read them, also in a café. Everything after that is
+encrypted, and only a phone you have paired is listened to. Smooth asks it for its notifications. Your replies, files and copied
+text go to it only when you send them. The key of the connection is kept by Windows, and goes together with your settings when you
+remove Smooth.
+
+What you copy, your notes, your notifications and login codes stay on your computer, unless you send something to your phone
+yourself. What password managers mark as private is left out of the list. For opening apps again after a restart, Smooth writes
+down which apps are open and where their windows are, not their titles. Switch it off and that file is deleted. AI limits are read
+from files that other programs keep on your computer. Smooth never signs in anywhere for them. [A file or address of your
+own](docs/limits.md) works too.
 
 ## Known limits
 
-- Virtual desktops and Win+Tab stay with Windows.
+- Virtual desktops and Win+Tab stay with Windows. Spaces are sets of windows, not desktops.
+- Spaces and opening apps again after a restart start the apps, not their files, tabs or unsaved work.
+- Mail is for reading. It shows only the inbox, and Outlook.com and Microsoft 365 do not work.
+- The phone must be in the same network, and Smooth can neither answer nor decline its calls. Sound stays on the phone. Windows may ask whether
+  Smooth is allowed in private networks, and without that it does not find the phone.
+- The button in a call mutes the microphone in Windows. The app itself does not show it as muted.
+- Tiling leaves out games, windows in full screen and windows that run as administrator.
 - Casting has no public interface, so its tile opens the page Windows has for it. Night light has none either; its tile changes what the
   settings of Windows keep, and opens their page if that looks different from what it knows.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
@@ -429,6 +531,6 @@ same licence. The [list of changes](CHANGELOG.md) says what is different. Please
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
 MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
-Places by [Photon](https://photon.komoot.io) with data of [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL.
+Lyrics by [LRCLIB](https://lrclib.net). Places by [Photon](https://photon.komoot.io) with data of [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

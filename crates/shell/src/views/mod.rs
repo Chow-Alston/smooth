@@ -1,15 +1,25 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod alarms;
 pub mod bar;
+pub mod calculator;
 pub mod charge;
 pub mod clips;
+pub mod habits;
 pub mod home;
+pub mod mail;
 pub mod menu;
+pub mod notes;
+pub mod phone;
+pub mod player;
 pub mod quick;
 pub mod settings;
+pub mod spaces;
 pub mod start;
+pub mod stopwatch;
 pub mod storage;
+pub mod subscriptions;
 pub mod switcher;
+pub mod tools;
 pub mod update;
 pub mod welcome;
 pub mod widgets;
@@ -48,6 +58,7 @@ pub mod topic {
     pub const STORAGE: u32 = 1 << 25;
     pub const PLAYERS: u32 = 1 << 26;
     pub const CHARGE: u32 = 1 << 27;
+    pub const TOOLS: u32 = 1 << 28;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -86,7 +97,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Charge) | What::Widget(I::Charge) => CHARGE,
-        What::Island(I::ShowDesktop) => 0,
+        What::Island(I::ShowDesktop | I::Spaces) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -99,6 +110,8 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(I::Alarms) => LISTS | CLOCK | TIMER | EDIT | VIEW | TURN,
         What::Island(I::Shutdown) => TIMER,
         What::Widget(I::Shutdown) => TIMER | EDIT | VIEW | TURN,
+        What::Island(I::Stopwatch | I::Calculator | I::Notes | I::Habits | I::Subscriptions | I::Mail) => TOOLS | CLOCK,
+        What::Widget(I::Stopwatch | I::Calculator | I::Notes | I::Habits | I::Subscriptions | I::Mail) => TOOLS | CLOCK | EDIT | VIEW | TURN,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE | SOUND | TURN,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
@@ -106,11 +119,11 @@ pub fn topics(w: &What) -> u32 {
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
-        What::Switcher => VIEW | ICONS | EDIT,
+        What::Switcher => VIEW | ICONS | EDIT | TURN,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER | CHARGE,
         What::Weather => WEATHER,
         What::Storage => STORAGE | VIEW,
-        What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
+        What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA | TURN,
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
@@ -165,8 +178,10 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
-        What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Settings(p) => ("settings".into(), format!("{p:?}{:?}", st.space)),
         What::Storage => ("storage".into(), st.storage.map.as_ref().map_or(String::new(), |m| m.path.clone())),
+        What::Widget(I::Notes) => (format!("notes{:?}", st.tools.note), format!("{:?}", st.tools.shelf)),
+        What::Widget(I::Mail) => (format!("mail{:?}", st.mail.open.as_ref().map(|o| &o.key)), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }

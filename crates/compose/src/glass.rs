@@ -169,6 +169,7 @@ pub struct Glass {
     tinted: Cell<Option<(Color, Color)>>,
 }
 
+const RISE: f32 = 0.94;
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 
 impl Glass {
@@ -522,6 +523,17 @@ impl Glass {
         self.root.SetCenterPoint(Vector3 { X: from.0, Y: from.1, Z: 0.0 })?;
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
         zoom(&self.root, Some(0.93), 1.0, time)
+    }
+    pub fn rise(&self, from: (f32, f32), time: Duration, on: Option<Spring>) -> Result<()> {
+        if self.unit.get() <= 0.0 || on.is_none() || time.is_zero() {
+            return self.pop_in(from, time, on);
+        }
+        self.show()?;
+        let full = self.target();
+        let r = full.rect;
+        self.move_to(Shape { rect: r.center(r.w * RISE, r.h * RISE), ..full }, None)?;
+        self.move_to(full, on)?;
+        fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)
     }
     pub fn pop_out(&self, time: Duration, on: Option<Spring>) -> Result<()> {
         if time.is_zero() || !self.visible() {

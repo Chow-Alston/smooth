@@ -18,6 +18,7 @@ pub fn charge_glyph(k: charge::Kind) -> char {
         charge::Kind::Gamepad => g::GAMEPAD,
         charge::Kind::Mouse => g::MOUSE,
         charge::Kind::Keyboard => g::KEYBOARD,
+        charge::Kind::Phone => g::PHONE,
         charge::Kind::Other => g::DEVICE,
     }
 }

@@ -71,6 +71,61 @@ fn network_answers() {
 }
 
 #[test]
+fn a_phone() {
+    feed(
+        &[
+            r#"{"id":1,"type":"kdeconnect.identity","body":{"deviceId":"0123456789abcdef0123456789abcdef","deviceName":"Pixel","deviceType":"phone","protocolVersion":8,"tcpPort":1716}}"#,
+            r#"{"id":1,"type":"kdeconnect.pair","body":{"pair":true,"timestamp":1782290000}}"#,
+            r#"{"id":1,"type":"kdeconnect.notification","body":{"id":"0|a","time":"1782290000000","title":"a","actions":["b"],"payloadHash":"0123456789abcdef0123456789abcdef"},"payloadSize":5,"payloadTransferInfo":{"port":1739}}"#,
+            r#"{"id":1,"type":"kdeconnect.share.request","body":{"filename":"a/b:c.tar.gz"},"payloadSize":-1,"payloadTransferInfo":{"port":1739}}"#,
+        ],
+        |t| {
+            drop(phone::Identity::parse(t.as_bytes()));
+            if let Some(p) = phone::Packet::parse(t.as_bytes()) {
+                phone::Pair::default().hear(&p, 1_782_290_000);
+                drop(phone::Heard::of(&p));
+            }
+            let name = phone::file_name(t);
+            assert!(!name.is_empty() && !name.contains(['/', '\\', ':']) && !name.ends_with(['.', ' ']), "{name}");
+        },
+    );
+}
+
+#[test]
+fn mail_from_a_strange_server() {
+    fn none(_: u32, _: &[u8]) -> Option<String> {
+        None
+    }
+    feed(
+        &[
+            "* 12 FETCH (UID 7 FLAGS (\\Seen) INTERNALDATE \" 3-May-2026 02:04:05 +0200\" BODY[HEADER.FIELDS (FROM SUBJECT)] {45}\r\nFrom: a <a@example.com>\r\nSubject: =?utf-8?Q?a?= BODY[TEXT]<0> \"b\")\r\nA1 OK [ALERT] x\r\n",
+            "* CAPABILITY IMAP4rev1 IDLE\r\n* 3 EXISTS\r\n+ go\r\n* SEARCH 1 2\r\n* BYE x\r\n",
+        ],
+        |t| {
+            let mut from = t.as_bytes();
+            while let Ok(r) = mail::imap::read(&mut from) {
+                let mail::imap::Reply::Data(d) = r else { continue };
+                let _ = mail::imap::count(&d);
+                if let Some(f) = mail::imap::fetched(d) {
+                    let m = mail::Mail::of(&f, none);
+                    assert!(m.subject.chars().count() <= 200 && !m.subject.contains('\n'));
+                }
+            }
+        },
+    );
+    feed(
+        &[
+            "Subject: a\nContent-Type: multipart/alternative; boundary=\"x\"\n\n--x\nContent-Type: text/html; charset=koi8-r\nContent-Transfer-Encoding: quoted-printable\n\n<p>=F0 &uuml;&#8364; <!-- a --><style>b</style><br/>c\n--x\nContent-Type: text/plain\nContent-Transfer-Encoding: base64\n\nYWJj\n--x--\n",
+            "From: \"A, \\\"b\\\"\" <a@example.com>, =?utf-8?B?4oKs?= =?big5?Q?=A4?= <b@example.com>\n\n<html>",
+        ],
+        |t| {
+            drop(mail::Mail::whole(t.as_bytes(), none));
+            drop((mail::mime::words(t.as_bytes(), none), mail::mime::sender(t.as_bytes(), none), mail::mime::from_html(t)));
+        },
+    );
+}
+
+#[test]
 fn releases() {
     feed(
         &[

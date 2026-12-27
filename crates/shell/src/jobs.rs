@@ -25,14 +25,22 @@ pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
+    Lyrics(smooth_core::lyrics::Song, Option<Vec<smooth_core::lyrics::Line>>),
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
+    AppVolume((String, f32)),
     Net(os::net::Net),
+    Hotspot(Option<bool>),
+    Desktop(os::desktop::Click),
+    DesktopDone(bool),
     Screens(Vec<os::power::Screen>),
     Charges(Vec<smooth_core::charge::Charge>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
+    Phone(os::phone::Event),
+    Mail(u64, String, os::mail::Event),
+    ForPhone(String, String),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
@@ -106,6 +114,17 @@ impl Link {
         Arc::new(move |v| me.lock().unwrap().send(wrap(v)))
     }
 }
+
+pub fn hotspot(link: &Link, to: Option<bool>) {
+    let link = link.clone();
+    thread("hotspot", move || {
+        if to.is_some_and(|on| !os::hotspot::switch(on)) {
+            os::util::open(HOTSPOT);
+        }
+        link.send(Msg::Hotspot(os::hotspot::on()));
+    });
+}
+pub const HOTSPOT: &str = "ms-settings:network-mobilehotspot";
 
 /// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads.
 pub struct Loader(Sender<(String, Option<isize>)>);

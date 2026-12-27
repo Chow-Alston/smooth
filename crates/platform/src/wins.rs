@@ -278,6 +278,94 @@ pub struct Landing {
 fn from(r: RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
 }
+fn info(m: HMONITOR) -> Option<MONITORINFO> {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(m, &mut i).as_bool().then_some(i) }
+}
+fn dpi(m: HMONITOR) -> f32 {
+    let (mut x, mut y) = (96, 96);
+    unsafe {
+        let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+    }
+    x as f32
+}
+fn invisible(w: HWND, r: RECT) -> Option<[f32; 4]> {
+    let mut q = RECT::default();
+    unsafe { DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()? };
+    Some([q.left - r.left, q.top - r.top, r.right - q.right, r.bottom - q.bottom].map(|e| e.max(0) as f32))
+}
+fn usual_edges(w: HWND, dpi: u32) -> [f32; 4] {
+    if !resizable(w) {
+        return [0.0; 4];
+    }
+    let side = unsafe { GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) - 1 };
+    [side as f32, 0.0, side as f32, side as f32]
+}
+fn resizable(w: HWND) -> bool {
+    unsafe { GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 }
+}
+pub fn maximized(h: isize) -> bool {
+    unsafe { IsZoomed(hwnd(h)).as_bool() }
+}
+pub fn at(h: isize) -> Option<(Rect, bool)> {
+    unsafe {
+        let w = hwnd(h);
+        if !IsIconic(w).as_bool() && !IsZoomed(w).as_bool() {
+            let mut r = RECT::default();
+            GetWindowRect(w, &mut r).ok()?;
+            return Some((within(from(r), invisible(w, r).unwrap_or_default()), false));
+        }
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        GetWindowPlacement(w, &mut p).ok()?;
+        let maximized = IsZoomed(w).as_bool() || p.flags.contains(WPF_RESTORETOMAXIMIZED);
+        let screen = MonitorFromRect(&p.rcNormalPosition, MONITOR_DEFAULTTONEAREST);
+        Some((within(from(p.rcNormalPosition), usual_edges(w, dpi(screen) as u32)), maximized))
+    }
+}
+fn within(r: Rect, [left, top, right, bottom]: [f32; 4]) -> Rect {
+    rect(r.x + left, r.y + top, r.w - left - right, r.h - top - bottom)
+}
+fn around(r: Rect, [left, top, right, bottom]: [f32; 4]) -> Rect {
+    rect(r.x - left, r.y - top, r.w + left + right, r.h + top + bottom)
+}
+pub fn place(h: isize, seen: Rect, maximized: bool) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        let to = MonitorFromPoint(POINT { x: seen.cx() as i32, y: seen.cy() as i32 }, MONITOR_DEFAULTTONEAREST);
+        let mut r = RECT::default();
+        let shown = !IsIconic(w).as_bool() && !IsZoomed(w).as_bool() && GetWindowRect(w, &mut r).is_ok();
+        let k = dpi(to) / dpi(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
+        let edges = invisible(w, r).filter(|_| shown).map_or_else(|| usual_edges(w, dpi(to) as u32), |e| e.map(|e| (e * k).round()));
+        let place = if resizable(w) {
+            around(seen, edges)
+        } else {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            let _ = GetWindowPlacement(w, &mut p);
+            let own = from(if shown { r } else { p.rcNormalPosition });
+            let put = seen.center(own.w * k, own.h * k);
+            rect(put.x.max(seen.x).round(), put.y.max(seen.y).round(), put.w.round(), put.h.round())
+        };
+        move_to(h, &Landing { monitor: id_of(to), seen, place, maximized })
+    }
+}
+pub fn raise(h: isize) {
+    unsafe {
+        if WINDOW_EX_STYLE(GetWindowLongW(hwnd(h), GWL_EXSTYLE) as u32).contains(WS_EX_TOPMOST) {
+            return;
+        }
+        for order in [HWND_TOPMOST, HWND_NOTOPMOST] {
+            let _ = SetWindowPos(hwnd(h), Some(order), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        }
+    }
+}
+pub fn tileable(w: &Win) -> bool {
+    let h = hwnd(w.hwnd);
+    unsafe {
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
+        let alone = GetWindow(h, GW_OWNER).map_or(true, |o| o.is_invalid());
+        !w.minimized && resizable(h) && alone && !ex.contains(WS_EX_TOPMOST) && class(h) != "#32770" && fullscreen(w.hwnd).is_none() && !elevated(w.pid)
+    }
+}
 /// Where window `h` goes when it is dropped at that point of the desktop. A maximised one stays
 /// maximised and a full-screen one full-screen, so on the screen they are on they go nowhere.
 /// Others keep their size.
@@ -286,15 +374,6 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         let w = hwnd(h);
         let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         GetWindowPlacement(w, &mut p).ok()?;
-        let info = |m: HMONITOR| {
-            let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            GetMonitorInfoW(m, &mut i).as_bool().then_some(i)
-        };
-        let dpi = |m: HMONITOR| {
-            let (mut x, mut y) = (96, 96);
-            let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-            x as f32
-        };
         let (was, to) = (MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST));
         let (old, new) = (info(was)?, info(to)?);
         let hidden = IsIconic(w).as_bool();
@@ -312,10 +391,7 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
                 let all = from(new.rcMonitor);
                 return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized });
             }
-            let mut q = RECT::default();
-            if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
-                edges = [q.left - r.left, q.top - r.top, r.right - q.right, r.bottom - q.bottom].map(|e| e.max(0) as f32);
-            }
+            edges = invisible(w, r).unwrap_or(edges);
         }
         let k = dpi(to) / dpi(was);
         let [l, t, r, b] = edges;
@@ -564,8 +640,9 @@ pub fn hide_bubble(h: isize) {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
-    /// Something appeared, disappeared, moved between desktops, was dropped somewhere or minimised.
+    /// Something appeared, disappeared, moved between desktops or minimised.
     List,
+    Dropped(isize),
     /// Another process took the foreground.
     Foreground,
     /// The window in front moved or changed size; only with `FOLLOW`.
@@ -599,8 +676,7 @@ pub fn watch(post: Post<Change>) {
                 follow(h);
                 Change::Foreground
             }
-            // It may be on another screen now, which changes the list.
-            EVENT_SYSTEM_MOVESIZEEND => Change::List,
+            EVENT_SYSTEM_MOVESIZEEND => Change::Dropped(id(h)),
             EVENT_OBJECT_LOCATIONCHANGE => {
                 let now = Instant::now();
                 if unsafe { GetAncestor(h, GA_ROOT) } != h || MOVED.get().is_some_and(|t| now - t < MOVES) {

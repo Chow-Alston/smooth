@@ -1,5 +1,7 @@
 //! Live pictures of other windows. They hang in our own tree, so they move, fade and are cut together with what holds them.
 use crate::gfx::Gfx;
+use crate::parts::glide;
+use smooth_motion::Spring;
 use smooth_shapes::{rect, Rect};
 use std::ffi::c_void;
 use windows::core::*;
@@ -75,7 +77,7 @@ pub struct Preview {
     pub visual: ContainerVisual,
     source: isize,
     at: Rect,
-    fills: Rect,
+    pub fills: Rect,
     _live: Live,
 }
 
@@ -97,21 +99,21 @@ impl Preview {
         visual.SetClip(&c.CreateRectangleClipWithSidesAndRadius(0.0, 0.0, q.w, q.h, round, round, round, round)?)?;
         visual.Children()?.InsertAtTop(&live.visual)?;
         let p = Preview { visual, source, at, fills, _live: live };
-        p.put()?;
+        p.put(None)?;
         Ok(p)
     }
     pub fn suits(&self, source: isize, at: Rect) -> bool {
         self.source == source && (self.at.w - at.w).abs() < 1.5 && (self.at.h - at.h).abs() < 1.5
     }
-    pub fn go(&mut self, at: Rect) -> Result<()> {
+    pub fn go(&mut self, at: Rect, on: Option<Spring>) -> Result<()> {
         if self.at == at {
             return Ok(());
         }
         self.fills = self.fills.offset(at.x - self.at.x, at.y - self.at.y);
         self.at = at;
-        self.put()
+        self.put(on)
     }
-    fn put(&self) -> Result<()> {
-        self.visual.SetOffset(Vector3 { X: self.fills.x, Y: self.fills.y, Z: 0.0 })
+    fn put(&self, on: Option<Spring>) -> Result<()> {
+        glide(&self.visual, self.fills.x, self.fills.y, on)
     }
 }

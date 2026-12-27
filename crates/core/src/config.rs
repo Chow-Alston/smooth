@@ -1,6 +1,8 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
+use crate::mail::Account;
+use crate::spaces::Stand;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,7 +11,7 @@ use std::time::Duration;
 macro_rules! choice {
     ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
         $(#[$m])*
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
         pub enum $n { #[default] $($v),+ }
         impl $n { pub const ALL: &'static [$n] = &[$($n::$v),+]; }
@@ -51,15 +53,22 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(Player { Classic, Waves, Picture, Compact });
 choice!(Glass { Live, Wallpaper, Solid, Liquid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
-choice!(MotionSpeed { Normal, Relaxed, Snappy });
+choice!(Switching { Grid, Cards });
+choice!(Area { AltTab, Panels, Menus, Bar, Notices, Previews });
+choice!(Pointer { Windows, Round, Blade, Ring });
 choice!(Clock { Auto, H24, H12 });
 choice!(DateStyle { Weekday, DayMonth, MonthDay });
 choice!(Reach { Listed, Others });
 choice!(Units { Celsius, Fahrenheit });
+choice!(Tile { Quiet, Focus, Theme, Screenshot, Picker, NightLight, Cast, Accessibility, Hotspot, Vpn, Airplane, Recording });
 choice!(Size { Normal, Small, Large, Larger });
+choice!(Layout { Saved, Halves, Thirds, MainAndTwo, Quarters });
+choice!(Again { Off, Ask, Always });
+choice!(Badge { Apps, Work, Code, Web, Write, Music, Play, Home });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Position {
@@ -126,6 +135,13 @@ pub enum Island {
     Tray,
     Charge,
     ShowDesktop,
+    Spaces,
+    Stopwatch,
+    Calculator,
+    Notes,
+    Habits,
+    Subscriptions,
+    Mail,
 }
 
 impl Island {
@@ -146,7 +162,15 @@ impl Island {
         Island::Tray,
         Island::Charge,
         Island::ShowDesktop,
+        Island::Spaces,
+        Island::Stopwatch,
+        Island::Calculator,
+        Island::Notes,
+        Island::Habits,
+        Island::Subscriptions,
+        Island::Mail,
     ];
+    pub const TOOLS: [Island; 6] = [Island::Stopwatch, Island::Calculator, Island::Notes, Island::Habits, Island::Subscriptions, Island::Mail];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -167,6 +191,82 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub scroll: Scroll,
+    pub phone: Phone,
+    pub mail: Mail,
+    pub quick: QuickCfg,
+    pub spaces: Spaces,
+    pub reopen: Reopen,
+    pub tiling: Tiling,
+}
+
+fn each<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+    Ok(Vec::<toml::Value>::deserialize(d)?.into_iter().filter_map(|v| v.try_into().ok()).collect())
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Spaces {
+    #[serde(deserialize_with = "each")]
+    pub list: Vec<Space>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Space {
+    pub name: String,
+    pub icon: Badge,
+    pub layout: Layout,
+    pub key: u8,
+    pub apps: Vec<Stand>,
+}
+impl Spaces {
+    pub const KEYS: u8 = 9;
+    pub fn give_key(&mut self, space: usize, key: u8) {
+        for (i, s) in self.list.iter_mut().enumerate() {
+            if i == space {
+                s.key = key;
+            } else if s.key == key {
+                s.key = 0;
+            }
+        }
+    }
+    pub fn free_key(&self) -> u8 {
+        (1..=Self::KEYS).find(|k| self.list.iter().all(|s| s.key != *k)).unwrap_or(0)
+    }
+    pub fn keys(&self) -> u32 {
+        self.list.iter().filter(|s| s.key > 0).fold(0, |all, s| all | 1 << (s.key - 1))
+    }
+    fn repair(&mut self) {
+        let mut used = std::collections::HashSet::new();
+        for s in &mut self.list {
+            if s.key > Self::KEYS || !used.insert(s.key) {
+                s.key = 0;
+            }
+            s.apps.iter_mut().for_each(Stand::repair);
+        }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Reopen {
+    pub mode: Again,
+    pub except: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tiling {
+    pub key: bool,
+    pub auto: bool,
+    pub layout: Layout,
+    pub gap: u32,
+    pub not_on: Vec<String>,
+    pub except: Vec<String>,
+}
+impl Tiling {
+    pub const GAPS: [u32; 4] = [0, 8, 16, 24];
+}
+impl Default for Tiling {
+    fn default() -> Self {
+        Self { key: false, auto: false, layout: Layout::MainAndTwo, gap: Self::GAPS[1], not_on: vec![], except: vec![] }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -204,10 +304,18 @@ pub struct Look {
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
+    pub switcher: Switching,
+    pub pull: f32,
     pub style: MotionStyle,
-    pub speed: MotionSpeed,
+    #[serde(deserialize_with = "crate::pace::read")]
+    pub speed: f32,
+    pub speeds: BTreeMap<Area, f32>,
+    pub waits: BTreeMap<Area, u32>,
     pub marquee: bool,
     pub album_colour: bool,
+    pub desktop_menu: bool,
+    pub pointer: Pointer,
+    pub pointer_size: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -268,6 +376,41 @@ pub struct Home {
     pub calendar: bool,
     pub focus_minutes: i64,
     pub agents: bool,
+    pub tools: Vec<Island>,
+    pub player: Player,
+    pub lyrics: bool,
+}
+impl Home {
+    pub fn toggle(&mut self, t: Island) {
+        if self.tools.contains(&t) {
+            self.tools.retain(|x| *x != t);
+        } else {
+            self.tools.push(t);
+            self.tools.sort();
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuickCfg {
+    pub tiles: Vec<Tile>,
+}
+impl QuickCfg {
+    pub fn toggle(&mut self, t: Tile) {
+        if self.tiles.contains(&t) {
+            self.tiles.retain(|x| *x != t);
+        } else {
+            self.tiles.push(t);
+            self.tiles.sort();
+        }
+    }
+}
+impl Default for QuickCfg {
+    fn default() -> Self {
+        use Tile::*;
+        Self { tiles: vec![Quiet, Focus, Theme, Screenshot, Picker, NightLight, Cast, Accessibility] }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -309,6 +452,8 @@ pub struct Alerts {
     pub remind: i64,
     pub low_charge: bool,
     pub muted: Vec<String>,
+    pub calls: bool,
+    pub call_apps: Vec<String>,
 }
 
 impl Alerts {
@@ -358,6 +503,20 @@ pub struct Ai {
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Phone {
+    pub on: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mail {
+    pub tell: bool,
+    #[serde(deserialize_with = "each")]
+    pub accounts: Vec<Account>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -410,6 +569,7 @@ impl Default for General {
 }
 impl Look {
     pub const THICKEST: f32 = 0.95;
+    pub const POINTER_MOST: f32 = 3.0;
 }
 impl Default for Look {
     fn default() -> Self {
@@ -423,10 +583,17 @@ impl Default for Look {
             flex: 1.0,
             accent: "#0091ff".into(),
             font: String::new(),
+            switcher: Switching::Grid,
+            pull: 1.0,
             style: MotionStyle::Springy,
-            speed: MotionSpeed::Normal,
+            speed: crate::pace::NORMAL,
+            speeds: BTreeMap::new(),
+            waits: BTreeMap::new(),
             marquee: true,
             album_colour: true,
+            desktop_menu: false,
+            pointer: Pointer::Windows,
+            pointer_size: 1.0,
         }
     }
 }
@@ -465,7 +632,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, agents: false }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, agents: false, tools: vec![], player: Player::Classic, lyrics: false }
     }
 }
 impl Default for WeatherCfg {
@@ -480,7 +647,20 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, position: Position::Bar, codes: true, seconds: 6, agents: Agents::Off, shots: true, remind: 10, low_charge: true, muted: vec![] }
+        Self {
+            do_not_disturb: false,
+            in_pill: true,
+            position: Position::Bar,
+            codes: true,
+            seconds: 6,
+            agents: Agents::Off,
+            shots: true,
+            remind: 10,
+            low_charge: true,
+            muted: vec![],
+            calls: false,
+            call_apps: crate::calls::APPS.map(String::from).into(),
+        }
     }
 }
 impl Default for Games {
@@ -562,6 +742,12 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             scroll: section(&t, "scroll"),
+            spaces: section(&t, "spaces"),
+            reopen: section(&t, "reopen"),
+            tiling: section(&t, "tiling"),
+            quick: section(&t, "quick"),
+            phone: section(&t, "phone"),
+            mail: section(&t, "mail"),
         };
         c.repair();
         c
@@ -583,7 +769,9 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.0, Look::THICKEST) } else { 0.62 };
+        self.look.pointer_size = if self.look.pointer_size.is_finite() { self.look.pointer_size.clamp(1.0, Look::POINTER_MOST) } else { 1.0 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.look.repair_pace();
         crate::knob::Knob::ALL.iter().for_each(|k| k.repair(&mut self.look));
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -592,6 +780,12 @@ impl Config {
         self.alerts.remind = self.alerts.remind.clamp(-1, 1440);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.scroll.repair();
+        self.spaces.repair();
+        Account::repair(&mut self.mail.accounts);
+        self.tiling.gap = self.tiling.gap.min(Tiling::GAPS[Tiling::GAPS.len() - 1]);
+        if self.tiling.layout == Layout::Saved {
+            self.tiling.layout = Tiling::default().layout;
+        }
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -628,6 +822,37 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn spaces_survive_the_file_and_a_bad_neighbour() {
+        let stand = Stand { app: "a".into(), part: [0.5, 0.0, 0.5, 1.0], ..Default::default() };
+        let mut c = Config::default();
+        c.spaces.list = vec![Space { name: "Work".into(), key: 3, layout: Layout::Halves, apps: vec![stand], ..Default::default() }, Space::default()];
+        let text = toml::to_string_pretty(&c).unwrap();
+        assert_eq!(Config::parse(&text), c);
+        let bad = text + "\n[[spaces.list]]\nname = \"New\"\nlayout = \"spiral\"\n\n[[spaces.list]]\nname = \"Twin\"\nkey = 3\n";
+        let read = Config::parse(&bad).spaces;
+        assert_eq!(read.list.iter().map(|s| (s.name.as_str(), s.key)).collect::<Vec<_>>(), [("Work", 3), ("", 0), ("Twin", 0)]);
+        assert_eq!(read.keys(), 0b100);
+        assert_eq!(Config::parse("[bar]\nmagnify = false").tiling, Tiling::default());
+    }
+    #[test]
+    fn a_broken_mailbox_leaves_the_others_alone() {
+        let c = Config::parse("[mail]\ntell = 3\n[[mail.accounts]]\naddress = \"Ada@example.com\"\nserver = \"mail.example.com\"\n[[mail.accounts]]\naddress = 5\n[[mail.accounts]]\naddress = \"bo@example.com\"\nserver = \"a b\"\n[[mail.accounts]]\naddress = \"ada@example.com\"\nserver = \"other.example.com\"\n");
+        assert_eq!(c.mail, Mail { tell: false, accounts: vec![Account::new("ada@example.com", "mail.example.com").unwrap()] });
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn a_key_belongs_to_one_space() {
+        let mut s = Spaces { list: vec![Space { key: 1, ..Default::default() }, Space::default(), Space::default()] };
+        s.give_key(1, 1);
+        assert_eq!(s.list.iter().map(|s| s.key).collect::<Vec<_>>(), [0, 1, 0]);
+        assert_eq!(s.free_key(), 2);
+        s.give_key(1, 0);
+        assert_eq!((s.keys(), s.free_key()), (0, 1));
+        s.list = (1..=Spaces::KEYS).map(|key| Space { key, ..Default::default() }).collect();
+        assert_eq!(s.free_key(), 0);
     }
 
     #[test]

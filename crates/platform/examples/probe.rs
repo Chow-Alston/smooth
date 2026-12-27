@@ -53,7 +53,7 @@ fn main() {
                 }
             }
             "audio" => {
-                let tx = audio::start(show("sound"));
+                let tx = audio::start(show("sound"), show("app volume"));
                 let _ = tx.send(audio::Cmd::Watch(true));
                 audio::listen(String::new(), show("levels"));
                 wait(700);
@@ -138,6 +138,7 @@ fn main() {
                     println!("{} uid={} hidden={} of windows={} picture={}", exe.rsplit('\\').next().unwrap_or(""), i.uid, i.hidden, i.of_windows(), i.image.is_some());
                 }
             }
+            "desktop" => println!("{}", desktop::probe()),
             "wall" => {
                 let p = wallpaper::current(100, 100);
                 if let wallpaper::Picture::File(f) = &p {

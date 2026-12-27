@@ -1,5 +1,5 @@
 use super::*;
-use smooth_motion::{Motion, Speed, Style};
+use smooth_motion::{Motion, Style};
 use windows::System::DispatcherQueueController;
 
 const SMALL: (f32, f32) = (180.0, 48.0);
@@ -14,7 +14,7 @@ fn stage() -> (DispatcherQueueController, Rc<Gfx>) {
     (queue, Gfx::new().unwrap())
 }
 fn motions() -> impl Iterator<Item = Motion> {
-    [Style::Springy, Style::Calm].into_iter().flat_map(|style| [Speed::Relaxed, Speed::Normal, Speed::Snappy].map(|speed| Motion { style, speed, reduced: false }))
+    [Style::Springy, Style::Calm].into_iter().flat_map(|style| [0.25, 0.5, 0.75].map(|place| Motion::new(style, place, false)))
 }
 fn sized((w, h): (f32, f32)) -> Shape {
     Shape { rect: rect(960.0 - w / 2.0, 1070.0 - h, w, h), radius: (h / 2.0).min(28.0) }

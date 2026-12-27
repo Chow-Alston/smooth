@@ -2,7 +2,9 @@
 mod acts;
 mod alarms;
 mod app;
+mod calls;
 mod clips;
+mod cursors;
 mod drop;
 mod guard;
 mod icons;
@@ -10,8 +12,11 @@ mod input;
 mod install;
 mod jobs;
 mod layout;
+mod lyrics;
+mod mail;
 mod mcp;
 mod overlay;
+mod phone;
 mod pick;
 mod render;
 mod reset;
@@ -20,14 +25,16 @@ mod state;
 mod storage;
 mod surface;
 mod take;
+mod tempo;
 mod todos;
+mod tools;
 mod ui;
 mod uia;
 mod update;
 mod views;
 mod win;
 
-use smooth_platform::{taskbar, util};
+use smooth_platform::util;
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
@@ -36,7 +43,7 @@ const HELP: &str = "smooth [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
   --quit        end the running copy
-  --restore     bring the Windows taskbar back
+  --restore     bring the Windows taskbar and mouse pointer back
   --install     copy to your programs, with a shortcut
   --uninstall   remove that copy
   --mcp         let an agent use your to-dos over stdin and stdout, if the settings allow it
@@ -72,7 +79,7 @@ fn main() {
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
-        "--restore" => taskbar::restore(),
+        "--restore" => guard::restore(),
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {
@@ -107,7 +114,7 @@ fn run(trial: bool) {
     let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
-        taskbar::give_back(PATIENCE);
+        guard::give_back(PATIENCE);
         guard::start();
     }
     let before = std::panic::take_hook();
@@ -119,12 +126,12 @@ fn run(trial: bool) {
     match std::panic::catch_unwind(|| app::start(how)) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
-            taskbar::give_back(PATIENCE);
+            guard::give_back(PATIENCE);
             install::failed(&e);
             std::process::exit(1);
         }
         Err(_) => {
-            taskbar::give_back(PATIENCE);
+            guard::give_back(PATIENCE);
             std::process::exit(guard::PANIC as i32);
         }
     }

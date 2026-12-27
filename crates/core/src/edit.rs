@@ -1,4 +1,4 @@
-//! A single-line text field without the drawing. Positions count characters, not bytes.
+//! A text field without the drawing. Positions count characters, not bytes.
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preedit {
@@ -16,6 +16,10 @@ pub struct TextBox {
     pub anchor: usize,
     /// Active input-method composition, not yet committed to `text`.
     pub preedit: Option<Preedit>,
+    pub lines: bool,
+    past: Vec<(String, usize)>,
+    undone: Vec<(String, usize)>,
+    typed_to: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,7 +35,10 @@ pub enum Move {
 impl TextBox {
     pub fn new(text: &str) -> Self {
         let n = text.chars().count();
-        Self { text: text.into(), caret: n, anchor: n, preedit: None }
+        Self { text: text.into(), caret: n, anchor: n, ..Default::default() }
+    }
+    pub fn lines(text: &str) -> Self {
+        Self { lines: true, ..Self::new(&Self::clean_lines(text)) }
     }
     pub fn len(&self) -> usize {
         self.text.chars().count()
@@ -43,7 +50,7 @@ impl TextBox {
         self.preedit.as_ref().is_some_and(|p| !p.text.is_empty())
     }
     pub fn set(&mut self, text: &str) {
-        *self = Self::new(text);
+        *self = if self.lines { Self::lines(text) } else { Self::new(text) };
     }
     pub fn selection(&self) -> (usize, usize) {
         (self.caret.min(self.anchor), self.caret.max(self.anchor))
@@ -79,6 +86,20 @@ impl TextBox {
     fn clean_line(s: &str) -> String {
         s.trim_end_matches(['\r', '\n']).replace("\r\n", " ").chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
     }
+    fn clean_lines(s: &str) -> String {
+        s.replace("\r\n", "\n")
+            .chars()
+            .map(|c| {
+                if c == '\r' {
+                    '\n'
+                } else if c.is_control() && c != '\n' {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect()
+    }
     /// Update the inline input-method composition. An empty string clears it.
     pub fn set_preedit(&mut self, s: &str, cursor: usize) {
         let clean = Self::clean_line(s);
@@ -104,19 +125,49 @@ impl TextBox {
         self.preedit = None;
     }
     fn replace(&mut self, a: usize, b: usize, with: &str) {
+        if a == b && with.is_empty() {
+            self.preedit = None;
+            return;
+        }
+        self.keep(a, b, with);
         let tail: String = self.text.chars().skip(b).collect();
         self.text = self.before(a) + with + &tail;
         self.caret = a + with.chars().count();
         self.anchor = self.caret;
         self.preedit = None;
     }
+    fn keep(&mut self, a: usize, b: usize, with: &str) {
+        const STEPS: usize = 100;
+        if !self.lines {
+            return;
+        }
+        let mut c = with.chars();
+        let letter = a == b && c.next().is_some_and(|c| !c.is_whitespace()) && c.next().is_none();
+        if !(letter && self.typed_to == Some(a)) {
+            self.past.push((self.text.clone(), self.caret));
+            if self.past.len() > STEPS {
+                self.past.remove(0);
+            }
+        }
+        self.typed_to = letter.then_some(a + 1);
+        self.undone.clear();
+    }
+    pub fn undo(&mut self, again: bool) {
+        let (from, to) = if again { (&mut self.undone, &mut self.past) } else { (&mut self.past, &mut self.undone) };
+        let Some((text, caret)) = from.pop() else { return };
+        to.push((std::mem::replace(&mut self.text, text), self.caret));
+        self.typed_to = None;
+        self.place(caret, false);
+    }
     pub fn insert(&mut self, s: &str) {
         // One line only: pasted line breaks become spaces.
-        let clean = Self::clean_line(s);
+        let clean = if self.lines { Self::clean_lines(s) } else { Self::clean_line(s) };
         let (a, b) = self.selection();
         // Nothing that is typed here is longer; a whole log pasted by mistake is.
         const MOST: usize = 2000;
-        let clean: String = clean.chars().take(MOST.saturating_sub(self.len() - (b - a))).collect();
+        const MOST_LINES: usize = 200_000;
+        let most = if self.lines { MOST_LINES } else { MOST };
+        let clean: String = clean.chars().take(most.saturating_sub(self.len() - (b - a))).collect();
         self.replace(a, b, &clean);
     }
     fn to(&self, m: Move) -> usize {
@@ -197,6 +248,26 @@ mod tests {
         t.go(Move::Start, false);
         t.delete(Move::Right);
         assert_eq!((t.text.as_str(), t.caret), ("ół", 0));
+    }
+    #[test]
+    fn several_lines_stay_and_come_back() {
+        let mut t = TextBox::lines("a\r\nb");
+        assert_eq!(t.text, "a\nb");
+        t.insert("\rc\n");
+        assert_eq!((t.text.as_str(), t.caret), ("a\nb\nc\n", 6));
+        "xyz".chars().for_each(|c| t.insert(c.encode_utf8(&mut [0; 4])));
+        t.select_all();
+        t.insert("!");
+        t.undo(false);
+        assert_eq!(t.text, "a\nb\nc\nxyz");
+        t.undo(false);
+        assert_eq!((t.text.as_str(), t.caret), ("a\nb\nc\n", 6));
+        t.undo(true);
+        t.undo(true);
+        t.undo(true);
+        assert_eq!(t.text, "!");
+        t.set("d\ne");
+        assert_eq!(t.text, "d\ne");
     }
     #[test]
     fn selections() {

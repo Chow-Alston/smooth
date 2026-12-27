@@ -3,6 +3,35 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- Spaces keep the windows you have open as a set and bring them back in their places, on every screen. Save one under *Settings, Spaces*, and open it with Alt and its number, by typing its name in Start, or from the bar once you switch on *Spaces* under *Settings, Bar, Islands*. A space can also arrange its windows in halves, thirds, quarters or one large and two small. It opens the apps, not the files that were in them.
+- Smooth can open your apps again after a restart, in their old places. *Settings, Spaces, Open apps again after a restart* has *Ask* and *Always*. It is off until you choose one, and unsaved work does not come back.
+- Windows can be arranged side by side: with Alt+0 on the screen you are on, or by themselves whenever one opens or closes. Both are off until you switch them on under *Settings, Spaces, Tiling*, where you also choose the layout, the gap, the screens and the apps to leave out.
+- Six tools: a stopwatch with laps, a calculator, notes with checklists, notebooks and reminders, habits, subscriptions with their cost per month, and mail. Put them in the home panel under *Settings, Home panel, Tools*, or on the bar under *Settings, Bar, Islands*. They are off until you do.
+- Your mail in one list: read it, mark it as read or unread, and get told when something new comes. Add a mailbox under *Settings, Weather and accounts, Mail* with an app password, which Windows keeps. You cannot write, answer or delete there, and Outlook.com and Microsoft 365 do not work. Login codes that come by mail are offered like all others.
+- Your Android phone can join in, through the free app KDE Connect: its notifications with replies and buttons, files both ways, its charge, and who is calling, with a button that silences it. Off until you switch it on under *Settings, Phone*.
+- A call on this computer can show in the pill, with the app, the time and a button that mutes the microphone in Windows. Off until you switch on *Show calls* under *Settings, Notifications*, where you also choose the apps.
+- Lyrics move along with the song in the home panel. They come from lrclib.net, which gets the title, artist, album and length of the song. Off until you switch them on under *Settings, Home panel*.
+- The player has four looks: *Classic* as before, *Waves*, *Picture* and *Compact*, under *Settings, Home panel, Player*.
+- Alt+Tab can show the windows as *3D cards*, under *Settings, Appearance, Look of Alt+Tab*. The card under the pointer lifts, a click switches to it, a middle click closes it, and the wheel turns the cards. You can also pull them with the mouse and let them run on. *Pull* sets how far they go, and all the way left turns that off.
+- Speed is a slider now, from relaxed to at once. Alt+Tab, panels, menus, the bar, notifications and previews can each have a speed of their own, and you choose how long Alt+Tab, the bar and the previews wait. All of it is under *Settings, Appearance, Motion*.
+- You choose the tiles in quick settings: *Settings, Bar, Quick settings, Tiles*. New ones are the hotspot, VPN, airplane mode and recording the screen. The hotspot is switched right there, the others open what Windows has for them.
+- Turn the wheel over an app on the bar to change the volume of that app alone.
+- A right click on an empty spot of the desktop can open a menu of Smooth. Off until you switch it on under *Settings, Appearance, Desktop*.
+- Three mouse pointers in the colours of your theme, up to three times as large, under *Settings, Appearance, Mouse pointer*. The one of Windows comes back as soon as you switch them off or Smooth ends.
+
+### Better
+
+- Alt+Tab opens sooner.
+- When a window closes in Alt+Tab or in a preview, the view keeps its size while you are in it.
+
+### Fixed
+
+- Islands on the bar can be moved while a panel is open, and the pill can be moved too.
+
 ## 0.6.1
 
 - Notifications stay as long as you like: under *Settings, Notifications, For how long* there is now *Custom…* for your own number of seconds, up to an hour, and *Always*, which keeps them until you close them.

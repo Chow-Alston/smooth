@@ -1,11 +1,12 @@
 //! The pill's main panel: music, timer, things kept, the day.
 use super::alarms::{call, call_mark, Call};
-use super::bar::{greeting, level_glyph, music_color, music_wash};
+use super::bar::greeting;
+use super::player;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::alarm::Remind;
-use smooth_core::config::Island;
+use smooth_core::config::{Island, Player};
 use smooth_core::date::{clock, countdown, minutes, Date};
 use smooth_core::i18n::{capital, long_date, month, plural, tr, weekday_short};
 use smooth_core::stash::StashKind;
@@ -21,7 +22,9 @@ const EVENTS: usize = 4;
 const EVENT: f32 = 40.0;
 const PAGE: i32 = 12;
 const TICK: f32 = 32.0;
+const TOOL: f32 = 36.0;
 const RENAME_PAD: f32 = 8.0;
+const EDGES: f32 = 24.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -46,16 +49,38 @@ fn agenda_height(st: &State) -> f32 {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, height(st).min(ctx.h - 24.0))
+    let most = ctx.h - EDGES;
+    let style = style(st, most);
+    (W, (height(st, style) + lyrics(st, style, most)).min(most))
 }
-fn height(st: &State) -> f32 {
+fn lyrics(st: &State, style: Player, most: f32) -> f32 {
+    let v = player::verse_height(st);
+    if v == 0.0 || height(st, style) + v + 10.0 - (LIST - SHORT_LIST) > most {
+        0.0
+    } else {
+        v + 10.0
+    }
+}
+fn style(st: &State, most: f32) -> Player {
+    let p = st.cfg.home.player;
+    let tall = player::looks(p).height > player::looks(Player::Classic).height;
+    if tall && height(st, p) - (LIST - SHORT_LIST) > most {
+        Player::Classic
+    } else {
+        p
+    }
+}
+fn height(st: &State, style: Player) -> f32 {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
+        y += player::looks(style).height + 10.0;
     }
     if h.timer {
         y += 52.0 + 10.0;
+    }
+    if !h.tools.is_empty() {
+        y += TOOL + 10.0;
     }
     if tab(st).is_some() {
         y += 36.0 + 10.0 + LIST + 10.0;
@@ -70,7 +95,10 @@ pub fn draw(ui: &mut Ui) {
     let st = ui.st;
     let h = &st.cfg.home;
     let mut a = ui.p.area().inset(PAD, PAD);
-    let list_height = (LIST - (height(st) - ui.p.area().h).max(0.0)).max(SHORT_LIST);
+    let most = ui.ctx.h - EDGES;
+    let style = style(st, most);
+    let verse = lyrics(st, style, most);
+    let list_height = (LIST - (height(st, style) + verse - ui.p.area().h).max(0.0)).max(SHORT_LIST);
     let head = a.cut_top(50.0);
     a.cut_top(12.0);
     match call(st) {
@@ -79,11 +107,23 @@ pub fn draw(ui: &mut Ui) {
     }
 
     if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
+        player::draw(ui, a.cut_top(player::looks(style).height), style);
         a.cut_top(10.0);
+        if verse > 0.0 {
+            player::draw_verse(ui, a.cut_top(verse - 10.0));
+            a.cut_top(10.0);
+        }
     }
     if h.timer {
         timer(ui, a.cut_top(52.0));
+        a.cut_top(10.0);
+    }
+    if !h.tools.is_empty() {
+        for (i, r) in h.tools.iter().zip(a.cut_top(TOOL).columns(h.tools.len(), 8.0)) {
+            let name = super::settings::island_name(*i);
+            ui.button(r, Some(super::tools::glyph(*i)), "", Kind::Normal, Act::Open(What::Widget(*i))).label = name.into();
+            ui.out.spots.last_mut().unwrap().tip = Some(name.into());
+        }
         a.cut_top(10.0);
     }
     if let Some(on) = tab(st) {
@@ -176,129 +216,6 @@ fn alert(ui: &mut Ui, mut r: Rect, x: Call) {
     ui.text(&x.title, rect(r.x, r.y + 3.0, r.w, 24.0), 16.0, 600, c.text);
     ui.text(&x.sub, rect(r.x, r.y + 27.0, r.w, 18.0), 12.5, 400, c.dim);
 }
-fn player_target(st: &State, source: &str) -> Option<Act> {
-    if source.is_empty() {
-        return None;
-    }
-    let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
-    if let Some(id) = smooth_core::tasks::media_owner(source, windows) {
-        return Some(Act::App(id.to_owned()));
-    }
-    let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
-    let idx = smooth_core::tasks::match_app(source, source, &apps)?;
-    Some(Act::Launch(st.apps[idx].id.clone()))
-}
-
-fn media(ui: &mut Ui, r: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let Some(t) = &st.track else { return };
-    let open = player_target(st, &t.app);
-    let tint = music_color(st, &c);
-    let wash = music_wash(st, &c);
-    let last = (wash.len() - 1).max(1) as f32;
-    let stops: Vec<_> = wash.into_iter().enumerate().map(|(i, c)| (i as f32 / last, c)).collect();
-    ui.p.fill_gradient(r, 18.0, &stops, true);
-    let mut a = r.inset(12.0, 12.0);
-    let cover = a.cut_left(92.0);
-    match &st.cover {
-        Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
-        None => {
-            ui.p.fill(cover, 13.0, c.track);
-            ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
-        }
-    }
-    if let Some(act) = &open {
-        let s = ui.spot(cover, tr("Open"), 13.0, act.clone());
-        s.detail = t.title.clone();
-    }
-    a.cut_left(14.0);
-    let mut top = a.cut_top(40.0);
-    if t.sources > 1 {
-        let b = top.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
-    }
-    let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
-    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
-    ui.text(artist, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
-    if let Some(act) = open {
-        let tw = ui.p.measure(&t.title, 14.5, 600).max(ui.p.measure(artist, 12.5, 400));
-        let hit = rect(top.x - 4.0, top.y, (tw + 8.0).min(top.w + 4.0), top.h);
-        let s = ui.spot(hit, tr("Open"), 8.0, act);
-        s.detail = t.title.clone();
-    }
-    let mut keys = a.cut_bottom(32.0);
-    let now = t.now();
-    if t.duration > 0.0 {
-        let end = countdown(t.duration as i64);
-        let w = ui.p.measure(&end, 11.5, 400) + 10.0;
-        let mut line = rect(a.x, a.y + 2.0, a.w, 16.0);
-        ui.text(&countdown(now as i64), line.cut_left(w), 11.5, 400, c.dim);
-        ui.right(&end, line.cut_right(w), 11.5, 400, c.dim);
-        let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
-        let v = (now / t.duration) as f32;
-        ui.p.fill(bar, 2.0, c.track);
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
-        if t.can_seek {
-            ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
-            let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
-            s.role = Role::Slider;
-            s.glow = None;
-            s.value = v;
-        }
-    }
-    let m = keys.cut_left(128.0).offset(if t.can_prev { -8.0 } else { -48.0 }, 0.0);
-    volume(ui, keys.cut_right(138.0), tint);
-    use smooth_platform::media::Cmd;
-    transport_keys(ui, m, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
-}
-
-pub(super) fn transport_keys(
-    ui: &mut Ui,
-    keys: Rect,
-    playing: bool,
-    prev: Option<smooth_platform::media::Cmd>,
-    toggle: Option<smooth_platform::media::Cmd>,
-    next: Option<smooth_platform::media::Cmd>,
-) {
-    let c = ui.c;
-    let m = keys.center(128.0, 32.0);
-    let [p, k, n] = [0.0, 48.0, 96.0].map(|x| rect(m.x + x, m.y, 32.0, 32.0));
-    if let Some(cmd) = prev {
-        ui.icon_button(p, g::PREV, tr("Previous"), Act::Media(cmd));
-    }
-    if let Some(cmd) = toggle {
-        ui.p.circle(k.cx(), k.cy(), 16.0, c.text);
-        let ink = if c.dark { smooth_core::color::rgb(0x111114) } else { smooth_core::color::Color::WHITE };
-        ui.p.icon(if playing { g::PAUSE } else { g::PLAY }, k, 14.0, ink);
-        ui.spot(k, if playing { tr("Pause") } else { tr("Play") }, 16.0, Act::Media(cmd));
-    }
-    if let Some(cmd) = next {
-        ui.icon_button(n, g::NEXT, tr("Next"), Act::Media(cmd));
-    }
-}
-
-fn volume(ui: &mut Ui, mut r: Rect, tint: smooth_core::color::Color) {
-    let (st, c) = (ui.st, ui.c);
-    let (label, level, muted, mute, slide) = match st.player() {
-        Some(s) => (tr("Volume of {}").replace("{}", &st.app_name(st.track.as_ref().map_or("", |t| &t.app))), s.volume, s.muted, Act::MuteApp(s.exe.clone(), !s.muted), Slide::App(s.exe.clone())),
-        None => (tr("Volume").to_string(), st.sound.volume, st.sound.muted, Act::Mute, Slide::Volume),
-    };
-    let button = r.cut_left(28.0).center(28.0, 28.0);
-    ui.icon_button(button, level_glyph(level, muted), if muted { tr("Unmute") } else { tr("Mute") }, mute);
-    r.cut_left(8.0);
-    let v = if muted { 0.0 } else { level.clamp(0.0, 1.0) };
-    let line = rect(r.x, r.cy() - 8.0, r.w - 5.0, 16.0);
-    let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
-    ui.p.fill(bar, 2.0, c.track);
-    ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
-    ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
-    let s = ui.spot(line, &label, 0.0, Act::Slide(slide));
-    s.role = Role::Slider;
-    s.glow = None;
-    s.value = v;
-    s.tip = Some(label.clone());
-}
-
 fn timer(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     ui.card(r);
@@ -353,7 +270,7 @@ fn parts(st: &State, t: Tab) -> Vec<(u64, f32)> {
         Tab::Stash if st.stash.items.is_empty() => vec![],
         Tab::Stash => st.stash.items.iter().map(|i| (i.id, h)).chain([(u64::MAX, MORE)]).collect(),
         Tab::Todo => st.todos.iter().map(|t| (t.id, h)).collect(),
-        Tab::Notes => st.notes.iter().map(|n| (n.id as u64, h)).collect(),
+        Tab::Notes => st.notes.iter().map(|n| (n.id as u64, h + super::phone::tools(st, n.id))).collect(),
     }
 }
 pub fn ago(st: &State, utc: i64) -> String {
@@ -445,6 +362,7 @@ pub fn body(ui: &mut Ui) {
                 ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0, 600, c.text);
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
                 ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+                super::phone::draw_tools(ui, a.cut_top(super::phone::tools(st, n.id)), n.id);
             }
         }
     }

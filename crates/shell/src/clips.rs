@@ -324,7 +324,7 @@ impl App {
         let Some(f) = self.flight.take() else { return };
         let m = util::monitor_at(f.at.0, f.at.1);
         let (st, motion) = (&self.st, self.motion);
-        let time = self.screens.iter_mut().find(|s| s.m.id == m).and_then(|s| s.fly(st, motion, &f));
+        let time = self.screens.iter_mut().find(|s| s.m.id == m).and_then(|s| s.fly(st, *motion, &f));
         // Switch from the moving picture to the thumbnail in the same compositor update.
         self.at(Tick::Land, Instant::now() + time.unwrap_or_default());
     }
@@ -334,7 +334,7 @@ impl App {
         self.dirty |= topic::PILL;
         for screen in &mut self.screens {
             if screen.end_flight() {
-                screen.land(self.motion);
+                screen.land(*self.motion);
             }
         }
     }
@@ -467,7 +467,7 @@ impl App {
     fn hang(&mut self) {
         let Some(t) = &self.taking else { return };
         for s in &mut self.screens {
-            let _ = s.hold(self.motion, &t.look, t.size, t.at, t.lean);
+            let _ = s.hold(*self.motion, &t.look, t.size, t.at, t.lean);
         }
     }
     /// It was let go of, over a program that took it or not.
@@ -478,7 +478,7 @@ impl App {
         // A screenshot nobody wanted returns to the pill.
         let back = t.face.filter(|_| shot.is_some() && !yes && !self.motion.flight().is_zero());
         for s in &mut self.screens {
-            s.let_go(self.motion, back.is_none());
+            s.let_go(*self.motion, back.is_none());
         }
         if let Some(s) = shot {
             if yes {

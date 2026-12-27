@@ -14,17 +14,29 @@ pub fn read(path: &Path) -> Option<String> {
         Ok(b) => {
             let (text, proper) = decode(&b);
             if !proper {
-                let _ = std::fs::copy(path, path.with_extension("bad"));
+                let _ = std::fs::copy(path, spare(path));
             }
             Some(text)
         }
         Err(e) => {
             if e.kind() != std::io::ErrorKind::NotFound {
-                let _ = std::fs::rename(path, path.with_extension("bad"));
+                let _ = std::fs::rename(path, spare(path));
             }
             None
         }
     }
+}
+
+fn spare(path: &Path) -> std::path::PathBuf {
+    let names = std::iter::once("bad".to_string()).chain((2..).map(|n| format!("bad{n}")));
+    names.map(|n| path.with_extension(n)).find(|p| !p.exists()).unwrap_or_default()
+}
+
+pub fn unread(path: &Path) -> bool {
+    path.exists() && peek(path).is_err()
+}
+pub fn set_aside(path: &Path) -> bool {
+    !path.exists() || std::fs::rename(path, spare(path)).is_ok()
 }
 
 pub fn peek(path: &Path) -> std::io::Result<String> {
@@ -56,7 +68,7 @@ fn decode(b: &[u8]) -> (String, bool) {
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     let Some(text) = read(path) else { return T::default() };
     serde_json::from_str(&text).unwrap_or_else(|_| {
-        let _ = std::fs::rename(path, path.with_extension("bad"));
+        let _ = std::fs::rename(path, spare(path));
         T::default()
     })
 }
@@ -120,7 +132,7 @@ impl Todo {
         new
     }
 }
-fn next() -> u64 {
+pub(crate) fn next() -> u64 {
     static LAST: AtomicU64 = AtomicU64::new(0);
     LAST.fetch_add(1, Ordering::Relaxed)
 }
@@ -158,7 +170,7 @@ impl ScreenTime {
 
 /// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
 pub fn forget(dir: &Path) {
-    for f in ["claude.json", "crash.txt", "update.json", "timer.json"] {
+    for f in ["claude.json", "crash.txt", "update.json", "timer.json", crate::session::FILE] {
         let _ = std::fs::remove_file(dir.join(f));
     }
     let _ = std::fs::remove_dir_all(dir.join("calendars"));
@@ -197,6 +209,10 @@ mod tests {
         std::fs::write(&p, "{oops").unwrap();
         let v: Vec<Todo> = load(&p);
         assert!(v.is_empty() && p.with_extension("bad").exists());
+        std::fs::write(&p, "[again").unwrap();
+        let _: Vec<Todo> = load(&p);
+        assert_eq!(["bad", "bad2"].map(|e| std::fs::read_to_string(p.with_extension(e)).unwrap()), ["{oops", "[again"]);
+        let _ = std::fs::remove_file(p.with_extension("bad2"));
         let x = || Todo::new("x".into(), true, Date::new(2026, 1, 2));
         save(&p, &vec![x(), x()]).unwrap();
         let again: Vec<Todo> = load(&p);

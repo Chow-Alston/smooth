@@ -5,7 +5,7 @@ use crate::{guard, update};
 use smooth_core::i18n::tr;
 use smooth_core::store::write_atomic;
 use smooth_core::APP;
-use smooth_platform::{apps, taskbar, util};
+use smooth_platform::{apps, util};
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -127,7 +127,7 @@ pub fn uninstall() -> Done {
     let to = home().join("smooth.exe");
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
-    taskbar::restore();
+    crate::guard::restore();
     if claude_undo().is_ok() {
         // Both were only there to give the status line back.
         for f in [earlier_line(), before_us(&claude_settings())] {
@@ -141,6 +141,8 @@ pub fn uninstall() -> Done {
     // A folder chosen by a variable may hold more than our files.
     let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
+        smooth_platform::mail::forget_passwords();
+        smooth_platform::phone::forget_key(&util::data_dir().join(crate::phone::KEPT));
         let _ = std::fs::remove_dir_all(util::data_dir());
     } else if ours {
         smooth_core::store::forget(&util::data_dir());

@@ -1,4 +1,5 @@
 use super::bar::Flow;
+use super::tools;
 use super::widgets::title;
 use crate::alarms::{session_name, MORE};
 use crate::state::*;
@@ -44,7 +45,7 @@ fn days(a: &Alarm, monday: bool) -> String {
         d => week(monday).filter(|i| d >> i & 1 == 1).map(|i| weekday_short(i).trim_end_matches('.')).collect::<Vec<_>>().join(", "),
     }
 }
-fn week(monday: bool) -> impl Iterator<Item = usize> {
+pub fn week(monday: bool) -> impl Iterator<Item = usize> {
     (0..7).map(move |i| if monday { i } else { (i + 6) % 7 })
 }
 
@@ -165,7 +166,8 @@ pub(super) fn clocks(f: &mut Flow, st: &State, i: Island) {
     let c = f.c;
     let (glyph, text, busy) = match i {
         Island::Alarms => (g::BELL, when(st), st.ring.is_some()),
-        _ => (glyph(st.later_act), st.later.as_ref().map(|l| span(l.secs())), st.later.as_ref().is_some_and(|l| l.warned)),
+        Island::Shutdown => (glyph(st.later_act), st.later.as_ref().map(|l| span(l.secs())), st.later.as_ref().is_some_and(|l| l.warned)),
+        i => (tools::glyph(i), tools::brief(st, i), false),
     };
     let ink = if busy { c.warn } else { c.dim };
     let edge = (f.h - 17.0) / 2.0;
@@ -183,7 +185,7 @@ pub(super) fn clocks(f: &mut Flow, st: &State, i: Island) {
 pub struct Call {
     pub title: String,
     pub sub: String,
-    widest: String,
+    pub(super) widest: String,
     pub buttons: [(String, Act); 2],
 }
 pub fn call(st: &State) -> Option<Call> {
@@ -192,7 +194,13 @@ pub fn call(st: &State) -> Option<Call> {
         let at = st.clock(minutes(r.at));
         return Some(Call { title, sub: at.clone(), widest: at, buttons: [(tr("Snooze").into(), Act::RingSnooze), (tr("Stop").into(), Act::RingStop)] });
     }
-    let l = st.later.as_ref().filter(|l| l.warned)?;
+    if let Some(x) = super::phone::call(st) {
+        return Some(x);
+    }
+    let Some(l) = st.later.as_ref().filter(|l| l.warned) else {
+        let apps = st.back.clone()?;
+        return Some(Call { title: tr("Open your apps again?").into(), sub: apps.clone(), widest: apps, buttons: [(tr("No").into(), Act::Again(false)), (tr("Yes").into(), Act::Again(true))] });
+    };
     let title = match st.later_act {
         Session::Restart => tr("Restarting soon"),
         Session::Sleep => tr("Going to sleep soon"),
@@ -208,10 +216,15 @@ pub fn call_mark(ui: &mut Ui, r: Rect) {
     if st.ring.is_some() {
         ui.p.fill(q, 17.0, c.accent);
         ui.p.icon(g::BELL, q, 16.0, c.on_accent);
-    } else if let Some(l) = &st.later {
+    } else if st.phone.call.is_some() {
+        ui.p.fill(q, 17.0, c.good);
+        ui.p.icon(g::PHONE, q, 16.0, c.on_accent);
+    } else if let Some(l) = st.later.as_ref().filter(|l| l.warned) {
         let share = l.left().as_secs_f32() / crate::alarms::NOTICE.as_secs_f32();
         ui.p.ring(q.cx(), q.cy(), 15.0, 3.0, share, c.warn, c.track);
         ui.p.icon(glyph(st.later_act), q, 13.0, c.text);
+    } else {
+        ui.p.icon(g::RESTART, q, 18.0, c.accent);
     }
 }
 pub(super) fn urgent(f: &mut Flow, x: Call) {

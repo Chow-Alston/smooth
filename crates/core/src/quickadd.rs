@@ -337,6 +337,21 @@ pub fn until(text: &str, now: i64) -> Option<i64> {
         None => length(&say, &body.join(" ")),
     }
 }
+fn alone(text: &str, today: Date) -> Option<Entry> {
+    const MARK: &str = "•";
+    parse(&format!("{MARK} {text}"), today, today).filter(|e| e.title == MARK && !text.trim().is_empty())
+}
+pub fn day(text: &str, today: Date) -> Option<Date> {
+    alone(text, today).filter(|e| e.minutes.is_none()).map(|e| e.day)
+}
+pub fn moment(text: &str, now: i64) -> Option<i64> {
+    const MORNING: i64 = 9 * 60;
+    let at = match until(text, now) {
+        Some(s) => now + s,
+        None => alone(text, Date::of(now)).map(|e| e.day.at(e.minutes.unwrap_or(MORNING)))?,
+    };
+    (at > now).then_some(at)
+}
 /// `25`, `10m`, `1h 30m`, `90s`, `1:30` → seconds.
 pub fn duration(text: &str) -> Option<i64> {
     length(&words(), &narrow(text))
@@ -453,6 +468,21 @@ mod tests {
         assert_eq!(until("1h 30m", now), Some(5400));
         assert_eq!(until("23:00", now), Some(86_400));
         assert_eq!((until("later", now), until("", now)), (None, None));
+    }
+    #[test]
+    fn a_moment_to_come() {
+        let day = Date::new(2026, 12, 24);
+        let now = day.at(12 * 60);
+        assert_eq!(moment("tomorrow 9:30", now), Some(day.add(1).at(570)));
+        assert_eq!(moment("tomorrow", now), Some(day.add(1).at(540)));
+        assert_eq!(moment("15:00", now), Some(day.at(900)));
+        assert_eq!(moment("9:00", now), Some(day.add(1).at(540)));
+        assert_eq!(moment("20 min", now), Some(now + 1200));
+        assert_eq!((moment("today 9:00", now), moment("milk", now), moment("", now), moment("milk tomorrow", now)), (None, None, None, None));
+        assert_eq!((day_of("tomorrow", day), day_of("milk", day)), (Some(day.add(1)), None));
+    }
+    fn day_of(s: &str, today: Date) -> Option<Date> {
+        super::day(s, today)
     }
     #[test]
     fn a_price_is_not_a_time() {

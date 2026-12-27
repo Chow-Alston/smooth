@@ -4,6 +4,7 @@ use super::charge::{level, wireless, DEVICE_GAP};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Sky;
+use smooth_core::config::{Theme, Tile};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -52,14 +53,26 @@ fn brightness_never_controls_a_different_screen() {
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
+const TILE: f32 = 66.0;
+const TILE_GAP: f32 = 8.0;
+const TILE_COLS: usize = 4;
+const MIXER_ROWS: usize = 2;
+fn tiles_height(st: &State) -> f32 {
+    match st.cfg.quick.tiles.len().div_ceil(TILE_COLS).max(if st.mixer { MIXER_ROWS } else { 0 }) {
+        0 => 0.0,
+        n => n as f32 * (TILE + TILE_GAP) + 4.0,
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + tiles_height(st) + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
+        Quick::Tiles => (PAD * 2.0 + 48.0 + Tile::ALL.len() as f32 * 46.0).min(500.0),
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
@@ -80,6 +93,11 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             } else {
                 ui.out.body = Some((a, n as f32 * 46.0));
             }
+        }
+        Quick::Tiles => {
+            let mut a = a;
+            head(ui, &mut a, tr("Tiles"), None);
+            ui.out.body = Some((a, Tile::ALL.len() as f32 * 46.0));
         }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
@@ -141,6 +159,7 @@ fn small(ui: &mut Ui, r: Rect, face: Face, label: &str, on: Option<bool>, act: A
     }
     ui.center(label, rect(r.x + 3.0, r.bottom() - 25.0, r.w - 6.0, 16.0), 10.8, 400, if lit { c.on_accent } else { c.dim });
     let s = ui.spot(r, label, 15.0, act);
+    s.alt = Act::Open(What::Quick(Quick::Tiles));
     if let Some(v) = on {
         s.role = Role::Toggle(v);
     }
@@ -215,7 +234,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.tip = Some(label.into());
 
     // Use the tile area so the volume control and the tray stay under the pointer.
-    let mut tiles = a.cut_top(152.0);
+    let mut tiles = a.cut_top(tiles_height(st));
     if st.mixer {
         ui.text(label, tiles.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
         tiles.cut_bottom(12.0);
@@ -260,31 +279,57 @@ fn told(ui: &mut Ui, foot: &mut Rect, s: &str) {
     foot.cut_left(DEVICE_GAP.min(foot.w));
 }
 
-fn shortcuts(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let focus = st.timer.as_ref().is_some_and(|t| t.focus);
-    let night = st.night == Some(true);
-    let tiles: [(Face, &str, Option<bool>, Act); 8] = [
-        (Face::Glyph(g::BELL), tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
-        (Face::Glyph(g::FOCUS), tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
-        (Face::Sky(Sky { moon: c.dark, rays: !c.dark, stars: c.dark }), if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
-            let dark = c.dark;
-            Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
-        }),
-        (Face::Glyph(g::PICTURE), tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
-        (Face::Glyph(g::PICKER), tr("Colour picker"), None, Act::ColorPicker),
-        (Face::Sky(Sky { moon: true, rays: night, stars: false }), tr("Night light"), st.night, st.night.map_or(Act::Url("ms-settings:nightlight".into()), |on| Act::NightLight(!on))),
-        (Face::Glyph(g::CAST), tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
-        (Face::Glyph(g::ACCESS), tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
-    ];
-    let mut it = tiles.into_iter();
-    for _ in 0..2 {
-        for r in a.cut_top(66.0).columns(4, 8.0) {
-            if let Some((gl, l, on, act)) = it.next() {
-                small(ui, r, gl, l, on, act);
-            }
+fn tile_name(t: Tile) -> &'static str {
+    match t {
+        Tile::Quiet => tr("Quiet"),
+        Tile::Focus => tr("Focus"),
+        Tile::Theme => tr("Theme"),
+        Tile::Screenshot => tr("Screenshot"),
+        Tile::Picker => tr("Colour picker"),
+        Tile::NightLight => tr("Night light"),
+        Tile::Cast => tr("Cast"),
+        Tile::Accessibility => tr("Accessibility"),
+        Tile::Hotspot => tr("Hotspot"),
+        Tile::Vpn => "VPN",
+        Tile::Airplane => tr("Airplane mode"),
+        Tile::Recording => tr("Record screen"),
+    }
+}
+
+fn tile(st: &State, dark: bool, t: Tile) -> (Face, Option<bool>, Act) {
+    let url = |u: &str| Act::Url(u.into());
+    match t {
+        Tile::Quiet => (Face::Glyph(g::BELL), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
+        Tile::Focus => {
+            let on = st.timer.as_ref().is_some_and(|t| t.focus);
+            (Face::Glyph(g::FOCUS), Some(on), if on { Act::TimerStop } else { Act::Focus })
         }
-        a.cut_top(8.0);
+        Tile::Theme => (Face::Sky(Sky { moon: dark, rays: !dark, stars: dark }), Some(dark), Act::Set(Rc::new(move |c| c.look.theme = if dark { Theme::Light } else { Theme::Dark }))),
+        Tile::Screenshot => (Face::Glyph(g::PICTURE), None, url("ms-screenclip:")),
+        Tile::Picker => (Face::Glyph(g::PICKER), None, Act::ColorPicker),
+        Tile::NightLight => (Face::Sky(Sky { moon: true, rays: st.night == Some(true), stars: false }), st.night, st.night.map_or(url("ms-settings:nightlight"), |on| Act::NightLight(!on))),
+        Tile::Cast => (Face::Glyph(g::CAST), None, url("ms-settings-connectabledevices:devicediscovery")),
+        Tile::Accessibility => (Face::Glyph(g::ACCESS), None, url("ms-settings:easeofaccess")),
+        Tile::Hotspot => (Face::Glyph(g::HOTSPOT), st.hotspot, st.hotspot.map_or(url(crate::jobs::HOTSPOT), |on| Act::Hotspot(!on))),
+        Tile::Vpn => (Face::Glyph(g::VPN), None, url("ms-settings:network-vpn")),
+        Tile::Airplane => (Face::Glyph(g::AIRPLANE), None, url("ms-settings:network-airplanemode")),
+        Tile::Recording => (Face::Glyph(g::RECORD), None, url("ms-screenclip://capture/video?user-agent=Smooth")),
+    }
+}
+
+fn shortcuts(ui: &mut Ui, mut a: Rect) {
+    let dark = ui.c.dark;
+    for row in ui.st.cfg.quick.tiles.chunks(TILE_COLS) {
+        for (t, r) in row.iter().zip(a.cut_top(TILE).columns(TILE_COLS, TILE_GAP)) {
+            let (face, on, act) = tile(ui.st, dark, *t);
+            let name = match t {
+                Tile::Theme if dark => tr("Dark"),
+                Tile::Theme => tr("Light"),
+                t => tile_name(*t),
+            };
+            small(ui, r, face, name, on, act);
+        }
+        a.cut_top(TILE_GAP);
     }
 }
 
@@ -382,23 +427,39 @@ fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
     ui.spot(r, label, 12.0, act).role = Role::Radio(on);
 }
 
+fn chosen(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) -> Rect {
+    let r = r.inset(0.0, 2.0);
+    ui.p.fill(r, 13.0, ui.c.card);
+    ui.toggle(r, 12.0, 13.0, on, label, act);
+    let mut row = r.inset(12.0, 0.0);
+    let at = row.cut_left(22.0);
+    row.cut_left(10.0);
+    row.cut_right(54.0);
+    ui.text(label, row, 13.0, 500, ui.c.text);
+    at
+}
+
 pub fn body(ui: &mut Ui, q: Quick) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     match q {
         Quick::Tray => {
             for i in tray(st) {
-                let r = a.cut_top(46.0).inset(0.0, 2.0);
                 let key = st.tray[i].pin_key.clone();
-                let label = tray_label(st, i);
                 let on = st.cfg.bar.tray_pins.contains(&key);
-                ui.p.fill(r, 13.0, c.card);
-                ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key));
-                let mut row = r.inset(12.0, 0.0);
-                ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
-                row.cut_left(10.0);
-                row.cut_right(54.0);
-                ui.text(&label, row, 13.0, 500, c.text);
+                let at = chosen(ui, a.cut_top(46.0), &tray_label(st, i), on, toggle_pin(key));
+                ui.picture(&IconRef::File(format!("tray:{i}")), at.center(16.0, 16.0));
+            }
+        }
+        Quick::Tiles => {
+            for t in Tile::ALL.iter().copied() {
+                let on = st.cfg.quick.tiles.contains(&t);
+                let at = chosen(ui, a.cut_top(46.0), tile_name(t), on, Act::Set(Rc::new(move |c| c.quick.toggle(t))));
+                match tile(st, c.dark, t).0 {
+                    Face::Glyph(g) => ui.p.icon(g, at, 16.0, c.text),
+                    Face::Sky(s) if s.stars || !s.moon => ui.p.icon(g::BRUSH, at, 16.0, c.text),
+                    Face::Sky(_) => ui.p.icon(g::NIGHT, at, 16.0, c.text),
+                }
             }
         }
         Quick::Wifi => {

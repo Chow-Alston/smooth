@@ -7,7 +7,8 @@ pub(super) struct Charging {
 }
 
 impl App {
-    pub(super) fn charged(&mut self, mut v: Vec<Charge>) {
+    pub fn charged(&mut self, mut v: Vec<Charge>) {
+        v.extend(self.st.phone.charge.values().cloned());
         v.sort_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
         if v == self.st.charges {
             return;

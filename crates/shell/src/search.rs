@@ -198,6 +198,17 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
+    for (i, s) in st.cfg.spaces.list.iter().enumerate() {
+        if let Some(score) = search::score(q, &s.name) {
+            v.push(hit(&s.name, "", IconRef::Glyph(crate::views::spaces::badge(s.icon)), tr("Space"), Act::Space(i), score));
+        }
+    }
+    for i in Island::TOOLS.into_iter().filter(|i| st.tool_on(*i)) {
+        let name = crate::views::settings::island_name(i);
+        if let Some(s) = search::score(q, name).max(search::score(q, &format!("{i:?}"))) {
+            v.push(hit(name, smooth_core::APP, IconRef::Glyph(crate::views::tools::glyph(i)), tr("Command"), Act::Open(What::Widget(i)), s - 30));
+        }
+    }
     for (name, url, glyph) in PAGES {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
             v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));

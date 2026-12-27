@@ -7,12 +7,13 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::charge::{self, Charge};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, DateStyle, Island};
+use smooth_core::config::{Again, Agents, Badge, Config, DateStyle, Island, Layout, Player, Reopen, Space, Tile};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
+use smooth_core::places::Places;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -29,7 +30,9 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
+mod mail;
 mod scenes;
+mod tools;
 use scenes::*;
 
 const SCREEN: (f32, f32) = (1920.0, 1080.0);
@@ -59,6 +62,7 @@ pub fn run(args: &[String]) -> Result<()> {
             st.cfg.look.glass = smooth_core::config::Glass::Liquid;
             st.pal = Palette::liquid(st.pal.dark, st.accent, st.cfg.look.tint);
         }
+        st.cfg.look.pointer = val("pointer").and_then(|s| smooth_core::config::Pointer::ALL.iter().copied().find(|x| format!("{x:?}").eq_ignore_ascii_case(s))).unwrap_or_default();
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -77,6 +81,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 st
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
+        }
+        if name == "cursors" {
+            return tools::cursors(&gfx, &st, args.get(1).map_or("out.png", |s| s.as_str()), scale);
         }
         let Some(list) = pick(&mut st, name, screen) else {
             eprintln!("unknown view: {name}");
@@ -109,6 +116,12 @@ fn cover(p: Pixels) -> (Arc<Pixels>, Rc<Bitmap>, Vec<Color>) {
 fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
+    if let Some(w) = tools::pick(st, name) {
+        return Some(w.into_iter().collect());
+    }
+    if let Some(w) = mail::pick(st, name) {
+        return Some(vec![w]);
+    }
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
@@ -119,6 +132,20 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
         }
         "years" | "months" => {
             st.travel = Some(if name == "years" { Travel::Years } else { Travel::Months });
+            What::Home
+        }
+        "player-waves" | "player-picture" | "player-compact" | "player-classic" => {
+            st.cfg.home.player = match name {
+                "player-waves" => Player::Waves,
+                "player-picture" => Player::Picture,
+                "player-compact" => Player::Compact,
+                _ => Player::Classic,
+            };
+            st.cfg.home.lyrics = true;
+            let t = st.track.as_ref()?;
+            let line = |at, text: &str| smooth_core::lyrics::Line { at, text: text.into() };
+            st.lyrics.song = smooth_core::lyrics::Song::of(&t.title, &t.artist, &t.album, t.duration);
+            st.lyrics.lines = vec![line(70.0, "The harbour sleeps below"), line(80.0, "And we are walking slowly home, under a sky that turns from blue to green"), line(90.0, "")];
             What::Home
         }
         "reminder" => {
@@ -143,6 +170,23 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
         }
         "notes" => {
             st.tab = Tab::Notes;
+            What::Home
+        }
+        "notes-phone" => {
+            st.tab = Tab::Notes;
+            let note = |title: &str, reply: bool| smooth_core::phone::Note {
+                key: title.into(),
+                app: "Messages".into(),
+                title: title.into(),
+                text: "Shall we meet at the north entrance?".into(),
+                reply: reply.then(|| "r".into()),
+                actions: if reply { vec!["Mark as read".into(), "Mute".into()] } else { vec![] },
+                ..Default::default()
+            };
+            let now = os::util::now();
+            st.phone.hear("a", note("Zoe", false), None, now - 600);
+            st.phone.open = st.phone.hear("a", note("Ola", true), None, now).map(|n| n.id);
+            st.phone.mix(&mut st.notes);
             What::Home
         }
         "start" => What::Start,
@@ -201,17 +245,34 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             st.update = new_version(true);
             What::Settings(Page::About)
         }
+        "space" => {
+            st.space = Some(0);
+            st.drafts.insert(Field::SpaceName, TextBox::new("Work"));
+            What::Settings(Page::Spaces)
+        }
+        "calls" => {
+            st.cfg.alerts.calls = true;
+            What::Settings(Page::Alerts)
+        }
         "newer" => {
             st.update = new_version(true);
             What::Home
         }
         "switcher" => What::Switcher,
-        "windows" => What::Windows("Notes".into()),
+        "switcher-cards" => {
+            st.cfg.look.switcher = smooth_core::config::Switching::Cards;
+            What::Switcher
+        }
+        "windows" => {
+            st.look_at("Notes", 1);
+            What::Windows("Notes".into())
+        }
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
             st.owner.insert(401, id.into());
             st.wins.push(os::wins::Win { hwnd: 401, title: "Northern Lights – The Quiet Hours".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: true, monitor: 1 });
+            st.look_at(id, 1);
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
@@ -261,6 +322,12 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             What::Quick(Quick::Main)
         }
         "sound" => What::Quick(Quick::Sound),
+        "tiles" => What::Quick(Quick::Tiles),
+        "tiles-all" => {
+            st.cfg.quick.tiles = Tile::ALL.to_vec();
+            st.hotspot = Some(true);
+            What::Quick(Quick::Main)
+        }
         "power" => What::Quick(Quick::Power),
         "charge-empty" => {
             st.charges.clear();
@@ -276,6 +343,7 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
         }
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
+        "menu-desktop" => What::Menu(Menu::Desktop(0, 0, true)),
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -286,7 +354,7 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
-                if mode != "music" {
+                if !matches!(mode, "music" | "waves") {
                     st.track = None;
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
@@ -296,8 +364,17 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
+                    "loudness" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".into(), 0.4))),
                     "ring" => st.ring = Some(Ring { label: "Gym".into(), at: st.now, until: soon }),
                     "plan" => st.later = Some(Later { total: 5400, ends: Instant::now() + Duration::from_secs(42), warned: true }),
+                    "back" => st.back = Some(["Notes", "Edge", "Terminal"].join(", ")),
+                    "call" => st.phone.call = Some(("a".into(), "Ola Kowal".into())),
+                    "talk" => st.talk = Some(crate::calls::Talk { since: Instant::now() - Duration::from_secs(754), ..crate::calls::Talk::new("Notes".into(), soon) }),
+                    "muted" => {
+                        st.talk = Some(crate::calls::Talk::new("Notes".into(), soon));
+                        st.in_use.muted = true;
+                    }
+                    "waves" => st.cfg.home.player = Player::Waves,
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -378,7 +455,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             ("pill-timer", Some(v)) => st.timer = Some(Timer { total: 600, ends: Instant::now(), paused: None, focus: false }).map(|t| Timer { ends: t.ends + Duration::from_secs_f32(v), ..t }),
             ("switcher", Some(v)) => {
                 st.selected = v as usize;
-                st.switch.truncate(6);
+                st.switch = Places::of(st.switch.iter().take(6).copied().collect());
             }
             ("search", _) if !value.is_empty() => {
                 st.drafts.insert(Field::Search, TextBox::new(value));
@@ -435,7 +512,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "skies": out.skies.iter().map(|(r, c, s)| serde_json::json!({ "at": four(*r), "colour": hex(*c), "moon": s.moon, "rays": s.rays, "stars": s.stars })).collect::<Vec<_>>(),
-                "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
+                "wave": out.wave.map(|(r, c, _)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
                 "windows": out.thumbs.iter().map(|(h, r)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
                 "spots": out.spots.iter().map(|s| serde_json::json!({ "name": s.label, "at": four(s.r) })).collect::<Vec<_>>(),
@@ -494,10 +571,11 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
         }
-        if let Some((r, c)) = out.wave {
-            for i in 0..5 {
-                let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
-                p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
+        if let Some((r, c, bars)) = out.wave {
+            let (step, wide) = smooth_compose::parts::bars(r.w, bars);
+            for i in 0..bars {
+                let h = (r.h * smooth_compose::parts::height(&[0.45, 0.8, 1.0, 0.6, 0.3], i, bars)).max(wide);
+                p.fill(rect(r.x + i as f32 * step + (step - wide) / 2.0, r.cy() - h / 2.0, wide, h), wide / 2.0, c);
             }
         }
         for (r, c, s) in &out.skies {
@@ -508,6 +586,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some(r) = out.caret {
             p.fill(r, 0.8, st.pal.accent);
+        }
+        for s in out.spots.iter().filter(|_| out.fan.is_some()) {
+            p.fill_gradient(s.r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
         }
         for (_, r) in &out.thumbs {
             p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
@@ -574,10 +655,18 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
+    let stand = |app: &str, screen: &str| smooth_core::spaces::Stand { app: app.into(), screen: screen.into(), ..Default::default() };
+    cfg.spaces.list = vec![
+        Space { name: "Work".into(), icon: Badge::Work, layout: Layout::MainAndTwo, key: 1, apps: vec![stand("Notes", "A"), stand("MSEdge", "A"), stand("Microsoft.Windows.Explorer", "B")] },
+        Space { name: "Evening".into(), icon: Badge::Music, ..Default::default() },
+    ];
+    cfg.reopen = Reopen { mode: Again::Ask, except: vec!["MSEdge".into()] };
+    cfg.tiling.auto = true;
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();
+    st.desks = vec!["A".into(), "B".into()];
     let picture = match wall {
         Some(f) => os::image::load(f, if accent.is_some() { 4096 } else { 480 }).ok(),
         None => None,
@@ -638,7 +727,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.active = 21;
     st.attention.insert(61);
     st.badges.insert(61, unread(32));
-    st.switch = st.wins.iter().map(|w| w.hwnd).collect();
+    st.switch = Places::of(st.wins.iter().map(|w| w.hwnd).collect());
     st.selected = 1;
     let mut cover = vec![];
     for y in 0..96u32 {
@@ -654,6 +743,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         app: "notepad.exe".into(),
         title: "Northern Lights".into(),
         artist: "The Quiet Hours".into(),
+        album: String::new(),
         cover: Some(cover),
         playing: true,
         position: 83.0,
@@ -726,6 +816,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
         note(2, "Calendar", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Design review", "Starts in 15 minutes in the small room", 3000),
     ];
+    st.cfg.phone.on = true;
+    let phone = |id: &str, name: &str, paired, key: Option<&str>, wanted| os::phone::Phone { id: id.into(), name: name.into(), paired, here: true, key: key.map(String::from), wanted };
+    st.phone.all = vec![phone("a", "Pixel 9", true, None, false), phone("b", "Galaxy S24", false, Some("4F0C91AB"), true), phone("c", "Tablet", false, None, false)];
     st.code = Some(Code { digits: "482913".into(), from: "Messages".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
     for (t, k) in [
         (500, StashKind::Text("https://www.rust-lang.org/learn".into())),

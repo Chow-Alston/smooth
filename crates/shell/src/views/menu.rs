@@ -8,6 +8,7 @@ use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
+use smooth_platform::desktop::{Do, IconSort, IconView};
 use std::rc::Rc;
 
 struct Item {
@@ -155,6 +156,37 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::CLOCK, tr("Shut down later…"), Act::Open(What::Widget(Island::Shutdown))),
         ],
         Menu::Position => Position::ALL.iter().map(|&p| i(if p == st.cfg.alerts.position { g::CHECK } else { NONE }, position(p), Act::Set(Rc::new(move |c| c.alerts.position = p)))).collect(),
+        Menu::Desktop(x, y, paste) => {
+            let mut v = vec![
+                i(g::PICTURE, tr("Icon size"), Act::Open(What::Menu(Menu::DesktopIcons))),
+                i(g::TEXT, tr("Sort by"), Act::Open(What::Menu(Menu::DesktopSort))),
+                i(g::REFRESH, tr("Refresh"), Act::Desktop(Do::Refresh)),
+                None,
+                i(g::FOLDER, tr("New folder"), Act::Desktop(Do::Folder(tr("New folder").into()))),
+            ];
+            if *paste {
+                v.push(i(g::PASTE, tr("Paste"), Act::Desktop(Do::Paste)));
+            }
+            v.extend([
+                i(g::CODE, tr("Open a terminal here"), Act::Desktop(Do::Terminal)),
+                None,
+                i(g::SCREEN, tr("Display settings"), Act::Url("ms-settings:display".into())),
+                i(g::BRUSH, tr("Personalise"), Act::Url("ms-settings:personalization".into())),
+                None,
+                i(g::MORE, tr("Show more options"), Act::Desktop(Do::More(*x, *y))),
+            ]);
+            v
+        }
+        Menu::DesktopIcons => [(tr("Large icons"), IconView::Large), (tr("Medium icons"), IconView::Medium), (tr("Small icons"), IconView::Small)]
+            .into_iter()
+            .map(|(label, v)| i(g::PICTURE, label, Act::Desktop(Do::View(v))))
+            .collect(),
+        Menu::DesktopSort => {
+            [(g::TEXT, tr("Name"), IconSort::Name), (g::DISK, tr("Size"), IconSort::Size), (g::FILE, tr("File type"), IconSort::Kind), (g::CALENDAR, tr("Date modified"), IconSort::Date)]
+                .into_iter()
+                .map(|(glyph, label, s)| i(glyph, label, Act::Desktop(Do::Sort(s))))
+                .collect()
+        }
         Menu::Seconds => {
             let now = &st.cfg.alerts;
             let row = |n: u32| i(if n == now.seconds { g::CHECK } else { NONE }, &seconds(&Alerts { seconds: n, ..Alerts::default() }), Act::Set(Rc::new(move |c| c.alerts.seconds = n)));

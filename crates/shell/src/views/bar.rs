@@ -88,7 +88,7 @@ fn shot(st: &State, p: &Pill) -> Option<u64> {
 }
 fn height(p: &Pill) -> f32 {
     match p {
-        Pill::Toast | Pill::Ring | Pill::Later => 62.0,
+        Pill::Toast | Pill::Ring | Pill::Call | Pill::Later | Pill::Back => 62.0,
         _ => PILL_H,
     }
 }
@@ -104,7 +104,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::ShowDesktop => Some(s.label.clone()),
+            Island::ShowDesktop | Island::Spaces => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -149,7 +149,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Alarms => w("Alarms"),
         Island::Shutdown => w("Shut down timer"),
         Island::Charge => w("Device charge"),
+        Island::Spaces => w("Spaces"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::Stopwatch | Island::Calculator | Island::Notes | Island::Habits | Island::Subscriptions | Island::Mail => Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -165,6 +167,9 @@ fn tells(st: &State, p: &Pill) -> Option<(String, Act)> {
                     To::Thread(id) => Act::Agent(id.clone()),
                     To::Update => Act::Open(What::Update),
                     To::Day(d) => Act::ShowDay(*d),
+                    To::Note(id) => Act::Tool(ToolAct::NoteOpen(*id)),
+                    To::Widget(i) => Act::Open(What::Widget(*i)),
+                    To::Mail(key) => Act::Mail(crate::mail::Do::Open(key.clone())),
                 },
             )
         }
@@ -173,7 +178,10 @@ fn tells(st: &State, p: &Pill) -> Option<(String, Act)> {
             _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
         },
         Pill::Ring => (tr("Alarm").into(), Act::Open(What::Widget(Island::Alarms))),
+        Pill::Call => (tr("Calls on the phone").into(), Act::None),
+        Pill::Talk => (format!("{}, {}", st.app_name(&st.program(&st.talk.as_ref()?.app)), tr("In a call")), Act::Toggle(What::Home)),
         Pill::Later => (session_name(st.later_act).into(), Act::Open(What::Widget(Island::Shutdown))),
+        Pill::Back => (tr("Open your apps again?").into(), Act::Open(What::Settings(Page::Spaces))),
         Pill::Shot => (tr("Screenshot copied").into(), Act::Open(What::Shot)),
         Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
         Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
@@ -190,6 +198,7 @@ fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth
 pub fn percent(v: f32) -> String {
     smooth_core::i18n::percent((v.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
+const CALL_TIME: &str = "0:00:00";
 const LOAD: (f32, f32) = (0.8, 0.92);
 const NEARLY: f32 = 0.85;
 
@@ -344,6 +353,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::Charge => return charge_rings(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Spaces => return f.add(H, |ui, r| ui.p.icon(g::WINDOW, r, 17.0, c.text)),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -396,7 +406,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             return;
         }
-        Island::Alarms | Island::Shutdown => return clocks(f, st, i),
+        Island::Alarms | Island::Shutdown | Island::Stopwatch | Island::Calculator | Island::Notes | Island::Habits | Island::Subscriptions | Island::Mail => return clocks(f, st, i),
         _ => {}
     }
     f.gap(10.0);
@@ -700,7 +710,8 @@ fn pill(f: &mut Flow, st: &State, what: Pill) {
                 }
             });
             f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st, &ui.c))));
+            let (wide, bars) = super::player::looks(st.cfg.home.player).wave;
+            f.add(wide, |ui, r| ui.out.wave = Some((r.center(wide, 20.0), music_color(st, &ui.c), bars)));
             f.gap(16.0);
         }
         Pill::Timer => {
@@ -734,7 +745,28 @@ fn pill(f: &mut Flow, st: &State, what: Pill) {
             });
             f.gap(8.0);
         }
-        Pill::Ring | Pill::Later => {
+        Pill::Talk => {
+            let Some(t) = &st.talk else { return };
+            let (app, muted) = (st.program(&t.app), st.in_use.muted);
+            let (name, time) = (st.app_name(&app), countdown(t.since.elapsed().as_secs() as i64));
+            f.gap(10.0);
+            f.add(28.0, |ui, r| ui.picture(&IconRef::App(app), r.center(28.0, 28.0)));
+            f.gap(10.0);
+            let w = f.sh.measure(&name, 13.0, 600, None).0.max(f.sh.measure(CALL_TIME, 11.5, 400, None).0).clamp(40.0, 180.0).ceil() + 2.0;
+            f.add(w, |ui, r| {
+                ui.text(&name, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
+                ui.text(&time, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
+            });
+            f.gap(10.0);
+            f.add(30.0, |ui, r| {
+                let r = r.center(30.0, 30.0);
+                let (glyph, label, ink) = if muted { (g::MIC_OFF, tr("Unmute the microphone in Windows"), c.bad) } else { (g::MIC, tr("Mute the microphone in Windows"), c.dim) };
+                ui.p.icon(glyph, r, 15.0, ink);
+                ui.spot(r, label, 15.0, Act::Microphone(!muted)).tip = Some(label.into());
+            });
+            f.gap(8.0);
+        }
+        Pill::Ring | Pill::Call | Pill::Later | Pill::Back => {
             if let Some(x) = call(st) {
                 urgent(f, x);
             }
@@ -795,9 +827,22 @@ fn pill(f: &mut Flow, st: &State, what: Pill) {
             f.gap(18.0);
         }
         Pill::Volume => {
-            let v = if st.sound.muted { 0.0 } else { st.sound.volume };
-            f.gap(16.0);
-            f.icon(volume_glyph(st), 16.0, c.text);
+            let v = match &st.volume_of {
+                Some((app, level)) => {
+                    f.gap(12.0);
+                    f.add(24.0, |ui, r| ui.picture(&IconRef::App(st.cfg.bar.icons.get(app).unwrap_or(app).clone()), r.center(24.0, 24.0)));
+                    *level
+                }
+                None => {
+                    f.gap(16.0);
+                    f.icon(volume_glyph(st), 16.0, c.text);
+                    if st.sound.muted {
+                        0.0
+                    } else {
+                        st.sound.volume
+                    }
+                }
+            };
             f.gap(12.0);
             f.add(130.0, |ui, r| {
                 ui.meter(rect(r.x, r.cy() - 3.0, r.w, 6.0), v, c.accent);

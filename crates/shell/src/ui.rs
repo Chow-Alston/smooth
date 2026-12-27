@@ -3,6 +3,7 @@
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, Sky, Step, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::notes;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -49,6 +50,7 @@ pub mod g {
     pub const PASTE: char = '\u{E77F}';
     pub const CAMERA: char = '\u{E722}';
     pub const MIC: char = '\u{E720}';
+    pub const MIC_OFF: char = '\u{EC54}';
     pub const SUN: char = '\u{E706}';
     pub const NIGHT: char = '\u{F08C}';
     pub const TIMER: char = '\u{E916}';
@@ -57,6 +59,7 @@ pub mod g {
     pub const MEMORY: char = '\u{EEA0}';
     pub const DISK: char = '\u{EDA2}';
     pub const NETWORK: char = '\u{E968}';
+    pub const PHONE: char = '\u{E8EA}';
     pub const HEADPHONES: char = '\u{E7F6}';
     pub const SPEAKER: char = '\u{E7F5}';
     pub const GAMEPAD: char = '\u{E7FC}';
@@ -89,6 +92,15 @@ pub mod g {
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
+    pub const HOTSPOT: char = '\u{E88A}';
+    pub const VPN: char = '\u{E705}';
+    pub const AIRPLANE: char = '\u{E709}';
+    pub const RECORD: char = '\u{E7C8}';
+    pub const MAIL: char = '\u{E715}';
+    pub const MAIL_READ: char = '\u{E8C3}';
+    pub const NOTE: char = '\u{E70B}';
+    pub const BACKSPACE: char = '\u{E750}';
+    pub const CARD: char = '\u{E8C7}';
     pub const BATTERY: [char; 11] = ['\u{E850}', '\u{E851}', '\u{E852}', '\u{E853}', '\u{E854}', '\u{E855}', '\u{E856}', '\u{E857}', '\u{E858}', '\u{E859}', '\u{E83F}'];
     pub const CHARGING: [char; 11] = ['\u{E85A}', '\u{E85B}', '\u{E85C}', '\u{E85D}', '\u{E85E}', '\u{E85F}', '\u{E860}', '\u{E861}', '\u{E862}', '\u{E83E}', '\u{EA93}'];
 }
@@ -165,6 +177,15 @@ pub struct Rows {
     pub parts: Vec<(u64, f32)>,
 }
 
+#[derive(Clone)]
+pub struct Fan {
+    pub card: (f32, f32),
+    pub centre: (f32, f32),
+    pub cards: Vec<(isize, isize, Drawn)>,
+    pub up: Option<isize>,
+    pub swing: smooth_core::fan::Swing,
+}
+
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
@@ -176,11 +197,12 @@ pub struct Out {
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
-    pub wave: Option<(Rect, Color)>,
+    pub wave: Option<(Rect, Color, usize)>,
     pub skies: Vec<(Rect, Color, Sky)>,
     pub glows: Vec<(Rect, Color)>,
     pub chosen: Option<(Rect, f32, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
+    pub fan: Option<Fan>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.
@@ -367,7 +389,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let empty = Default::default();
         let t = self.st.drafts.get(&f).unwrap_or(&empty);
         let on = self.st.field == Some(f);
-        let secret = f == Field::WifiPassword;
+        let secret = f.secret();
         let mask = |s: String| if secret { "•".repeat(s.chars().count()) } else { s };
         let shown = mask(if on { t.display_text() } else { t.text.clone() });
         if shown.is_empty() {
@@ -402,6 +424,46 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.unclip();
         if on {
             self.out.caret = Some(rect(a.x + caret - shift, a.cy() - size * 0.7, 1.6, size * 1.4));
+        }
+    }
+    pub fn edit_lines(&mut self, a: Rect, f: Field, placeholder: &str, size: f32) {
+        self.spot(a, placeholder, 0.0, Act::Field(f)).role = Role::Field;
+        self.out.spots.last_mut().unwrap().glow = None;
+        let Some(t) = self.st.drafts.get(&f) else { return };
+        let on = self.st.field == Some(f);
+        let text = if on { t.display_text() } else { t.text.clone() };
+        let shown = notes::laid_out(&text);
+        if shown.is_empty() {
+            self.text(placeholder, rect(a.x, a.y, a.w, size * 1.4), size, 400, self.c.faint);
+        }
+        self.out.edits.push((f, a, size));
+        let sh = self.p.shared();
+        if on {
+            let (from, to) = t.selection();
+            if from != to && !t.composing() {
+                for r in sh.places(&shown, size, Some(a.w), from, to) {
+                    self.p.fill(rect(a.x + r.x, a.y + r.y, r.w.max(3.0), r.h), 3.0, self.c.accent.alpha(0.35));
+                }
+            }
+            if let Some((from, to)) = t.preedit_range() {
+                for r in sh.places(&shown, size, Some(a.w), from, to) {
+                    self.p.fill(rect(a.x + r.x, a.y + r.bottom(), r.w, 1.5), 0.75, self.c.accent.alpha(0.85));
+                }
+            }
+            let r = sh.place_of(&shown, size, Some(a.w), t.display_caret());
+            self.out.caret = Some(rect(a.x + r.x, a.y + r.y, 1.6, r.h.max(size)));
+        }
+        self.para(&shown, a, size, self.c.text);
+        let mut start = true;
+        for (i, c) in text.chars().enumerate() {
+            if start && c == notes::DONE {
+                for r in sh.places(&shown, size, Some(a.w), i, i + 1) {
+                    let q = rect(a.x + r.x, a.y + r.y, r.w, r.h).center(size, size);
+                    self.p.fill(q, 4.0, self.c.accent);
+                    self.p.icon(g::CHECK, q, size * 0.7, self.c.on_accent);
+                }
+            }
+            start = c == '\n';
         }
     }
     /// Draw an app or file picture, or its first letter until it arrives.

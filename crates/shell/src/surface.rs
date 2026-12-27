@@ -1,6 +1,7 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, Tab, What};
+use crate::tempo::Tempo;
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Rows, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
@@ -27,6 +28,7 @@ pub struct Cx<'a> {
     pub gfx: &'a Rc<Gfx>,
     pub st: &'a State,
     pub pal: &'a Palette,
+    pub tempo: Tempo,
     pub motion: Motion,
     pub ctx: Ctx,
     pub scale: f32,
@@ -35,6 +37,9 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    fn at(self, motion: Motion) -> Self {
+        Cx { motion, ..self }
+    }
     fn other(self) -> Self {
         Cx { pal: self.st.other.as_ref().unwrap_or(self.pal), ..self }
     }
@@ -314,6 +319,7 @@ pub struct Page {
     above: ContainerVisual,
     chrome: Layer,
     size: Rect,
+    painted: (f32, f32),
     body: Option<Body>,
     hover: Option<Frame>,
     ring: Option<Frame>,
@@ -327,6 +333,7 @@ pub struct Page {
     chosen: Option<(Color, Blob)>,
     sprites: HashMap<String, Live>,
     previews: Vec<Preview>,
+    fan: Option<extras::Fanned>,
     gone: Vec<Gone>,
     turned: bool,
     mixed: Option<Instant>,
@@ -349,6 +356,7 @@ impl Page {
             above,
             chrome,
             size: Rect::default(),
+            painted: (0.0, 0.0),
             body: None,
             hover: None,
             ring: None,
@@ -362,6 +370,7 @@ impl Page {
             chosen: None,
             sprites: HashMap::new(),
             previews: vec![],
+            fan: None,
             gone: vec![],
             turned: false,
             mixed: None,
@@ -398,6 +407,7 @@ impl Page {
                 self.drop_part(&f.visual);
             }
         }
+        let resized = std::mem::replace(&mut self.painted, (p.w, p.h)) != (p.w, p.h);
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
             let mut ui = Ui::new(p, cx.st, cx.pal, cx.ctx);
@@ -406,7 +416,8 @@ impl Page {
         })?;
         self.out = out;
         self.parts(cx)?;
-        self.previews(cx)?;
+        self.previews(cx, cx.motion.follow().filter(|_| !resized))?;
+        self.fan(cx)?;
         self.sprites(cx)?;
         match self.out.body {
             Some((area, total)) => {
@@ -505,7 +516,7 @@ impl Page {
             }
         }
         match self.out.wave {
-            Some((r, c)) => {
+            Some((r, c, bars)) => {
                 let r = px(r, k);
                 match &mut self.wave {
                     Some((at, col, w)) if *at == r => {
@@ -518,7 +529,7 @@ impl Page {
                         if let Some(w) = self.wave.take() {
                             self.drop_part(&w.2.visual);
                         }
-                        let w = Wave::new(cx.gfx, r, c)?;
+                        let w = Wave::new(cx.gfx, r, c, bars)?;
                         kids.InsertAtTop(&w.visual)?;
                         self.wave = Some((r, c, w));
                     }
@@ -892,7 +903,7 @@ impl Page {
 
     /// Bring what is selected in the scrolled part into view.
     pub fn reveal(&mut self, cx: &Cx, w: &What) -> Result<()> {
-        match self.body.as_mut().and_then(|b| Some((b.out.ring?.0, b))) {
+        match self.body.as_mut().and_then(|b| Some((b.out.ring.map(|r| r.0).or(b.out.caret)?, b))) {
             Some((r, b)) => b.show(cx, w, r),
             None => Ok(()),
         }
@@ -926,7 +937,8 @@ impl Page {
             self.mixed = None;
             let _ = self.chrome.settle();
         }
-        self.gone.iter().map(|g| g.2).chain(self.mixed).min()
+        let fan = self.fan.as_mut().and_then(|f| f.tick(now));
+        self.gone.iter().map(|g| g.2).chain(self.mixed).chain(fan).min()
     }
 }
 
@@ -993,6 +1005,7 @@ fn step(cx: &Cx, glass: &Glass, page: &mut Page, old: &mut Vec<(Page, Instant)>,
 impl Surface {
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
+        let cx = &cx.at(cx.tempo.of(what));
         let glass = Glass::new(cx.gfx, overlay)?;
         if matches!(what, What::Menu(_)) {
             glass.over()?;
@@ -1022,6 +1035,7 @@ impl Surface {
         [Some(&self.page), self.twin.as_ref()].into_iter().flatten()
     }
     pub fn each<R>(&mut self, cx: &Cx, mut f: impl FnMut(&Cx, &mut Page, &What) -> Result<R>) -> Result<R> {
+        let cx = &cx.at(cx.tempo.of(&self.what));
         if let Some(t) = &mut self.twin {
             f(&cx.other(), t, &self.what)?;
         }
@@ -1029,6 +1043,7 @@ impl Surface {
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
+        let cx = &cx.at(cx.tempo.between(&self.what, what));
         let key = views::key(cx.st, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;

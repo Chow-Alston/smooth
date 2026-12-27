@@ -72,6 +72,18 @@ impl Date {
     pub fn month_first(&self) -> String {
         format!("{:02}/{:02}/{:02}", self.m, self.d, self.y.rem_euclid(100))
     }
+    pub fn typed(s: &str, month_first: bool, today: Date) -> Option<Self> {
+        let p: Vec<i32> = s.trim().split(['.', '/', '-']).map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+        let (y, m, d) = match p[..] {
+            [y, m, d] if y > 99 => (y, m, d),
+            [a, b, ref y @ ..] if y.len() < 2 => {
+                let (m, d) = if month_first { (a, b) } else { (b, a) };
+                (y.first().map_or(today.y, |y| if *y < 100 { 2000 + y } else { *y }), m, d)
+            }
+            _ => return None,
+        };
+        Self::parse(&format!("{y}-{m}-{d:02}")).filter(|_| (1..=31).contains(&d) && (1970..10_000).contains(&y))
+    }
     pub fn parse(s: &str) -> Option<Self> {
         let mut p = s.splitn(3, '-');
         let d = Self { y: p.next()?.parse().ok()?, m: p.next()?.parse().ok()?, d: p.next()?.get(..2)?.parse().ok()? };
@@ -145,6 +157,17 @@ mod tests {
         assert_eq!(Date::new(2026, 12, 24).week_start(false), Date::new(2026, 12, 20));
         assert_eq!(Date::new(2026, 1, 31).add_months(1), Date::new(2026, 2, 28));
         assert_eq!(Date::new(2026, 1, 15).add_months(-1), Date::new(2025, 12, 15));
+    }
+    #[test]
+    fn days_as_people_write_them() {
+        let (today, d) = (Date::new(2026, 12, 24), Date::new(2027, 2, 5));
+        for (s, m) in [("5.2.27", false), ("05/02/2027", false), ("2/5/27", true), ("2027-02-05", true)] {
+            assert_eq!(Date::typed(s, m, today), Some(d), "{s}");
+        }
+        assert_eq!(Date::typed("31/12", false, today), Some(Date::new(2026, 12, 31)));
+        for s in ["31.2.27", "5", "a.b", "", "1.2.3.4", "5.13.27", "-1.2.27"] {
+            assert_eq!(Date::typed(s, false, today), None, "{s}");
+        }
     }
     #[test]
     fn formats() {

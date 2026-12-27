@@ -143,43 +143,43 @@ pub enum Style {
     Calm,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Speed {
-    Relaxed,
-    #[default]
-    Normal,
-    Snappy,
-}
-
 /// Every duration and spring in the shell comes from here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     pub style: Style,
-    pub speed: Speed,
+    pub rate: f32,
     /// Windows' "Animation effects" is off: everything arrives at once.
     pub reduced: bool,
 }
+impl Default for Motion {
+    fn default() -> Self {
+        Self { style: Style::default(), rate: 1.0, reduced: false }
+    }
+}
+
+const RATES: [f32; 5] = [0.5, 0.72, 1.0, 1.4, 3.0];
 
 impl Motion {
-    fn k(&self) -> f32 {
-        match self.speed {
-            Speed::Relaxed => 0.72,
-            Speed::Normal => 1.0,
-            Speed::Snappy => 1.4,
-        }
+    pub fn new(style: Style, place: f32, reduced: bool) -> Self {
+        let at = place.clamp(0.0, 1.0) * (RATES.len() - 1) as f32;
+        let i = (at as usize).min(RATES.len() - 2);
+        Self { style, rate: RATES[i] + (RATES[i + 1] - RATES[i]) * (at - i as f32), reduced: reduced || place >= 1.0 }
+    }
+    pub fn faster(self, by: f32) -> Self {
+        Self { rate: self.rate * by, ..self }
     }
     fn spring(&self, omega: f32, zeta: f32) -> Option<Spring> {
         if self.reduced {
             return None;
         }
         let zeta = if self.style == Style::Calm { 1.0 } else { zeta };
-        Some(Spring::new(omega * self.k(), zeta))
+        Some(Spring::new(omega * self.rate, zeta))
     }
     fn time(&self, ms: f32) -> Duration {
         if self.reduced {
             Duration::ZERO
         } else {
-            Duration::from_secs_f32(ms / 1000.0 / self.k())
+            Duration::from_secs_f32(ms / 1000.0 / self.rate)
         }
     }
     /// The pill growing into a panel, an island opening.
@@ -341,6 +341,14 @@ mod tests {
         a.go(mid, 20.0, Some(Spring::new(19.0, 1.0)));
         let (x2, v2) = a.at(mid);
         assert!((x - x2).abs() < 1e-3 && (v - v2).abs() < 1e-2 && v > 0.0);
+    }
+
+    #[test]
+    fn a_place_is_a_speed_and_the_last_one_is_at_once() {
+        let at = |place| Motion::new(Style::Calm, place, false);
+        assert_eq!([0.25, 0.5, 0.75].map(|p| at(p).rate), [0.72, 1.0, 1.4]);
+        assert!((0..100).all(|i| at(i as f32 / 100.0).rate < at((i + 1) as f32 / 100.0).rate));
+        assert!(at(1.0).panel().is_none() && at(0.99).panel().is_some() && Motion::new(Style::Calm, 0.5, true).panel().is_none());
     }
 
     #[test]

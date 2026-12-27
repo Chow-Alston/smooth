@@ -17,6 +17,7 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
         Page::Bar => {
             let b = c.bar;
             c.bar = Bar { pins: b.pins, hidden_apps: b.hidden_apps, icons: b.icons, start_pins: b.start_pins, ..usual.bar };
+            c.quick = usual.quick;
         }
         Page::Scroll => c.scroll = Scroll { own: c.scroll.own, ..usual.scroll },
         Page::Home => c.home = Home { agents: c.home.agents, ..usual.home },
@@ -26,13 +27,21 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
             let (g, u) = (&mut c.general, usual.general);
             (g.win_key, g.alt_tab, g.media_keys, g.clips_key) = (u.win_key, u.alt_tab, u.media_keys, u.clips_key);
         }
+        Page::Spaces => {
+            c.reopen = Reopen { except: c.reopen.except, ..usual.reopen };
+            c.tiling = Tiling { except: c.tiling.except, ..usual.tiling };
+        }
         Page::Ai => {
             c.ai = Ai { sources: c.ai.sources, accounts: c.ai.accounts, ..usual.ai };
             if !usual.bar.order.contains(&Island::Ai) {
                 c.bar.show(Island::Ai, false);
             }
         }
-        Page::Feeds => c.weather = WeatherCfg { town: c.weather.town, ..usual.weather },
+        Page::Feeds => {
+            c.weather = WeatherCfg { town: c.weather.town, ..usual.weather };
+            c.mail = Mail { accounts: c.mail.accounts, ..usual.mail };
+        }
+        Page::Phone => c.phone = usual.phone,
         Page::Privacy => (c.feeds.clipboard, c.home.agents) = (usual.feeds.clipboard, usual.home.agents),
         Page::About => c.general.updates = usual.general.updates,
     }
@@ -55,9 +64,13 @@ mod tests {
         c.weather.town = Some(Town { name: "Oslo".into(), region: "NO".into(), lat: 59.9, lon: 10.7 });
         c.feeds.calendars = vec!["https://example.com/a.ics".into()];
         c.feeds.github = "ada".into();
+        c.mail.accounts = vec![smooth_core::mail::Account::new("ada@example.com", "mail.example.com").unwrap()];
         c.ai.sources = vec!["limits.json".into()];
         c.ai.accounts.insert("x".into(), Seat::Hidden);
         c.games.exes = vec!["game.exe".into()];
+        c.spaces.list = vec![Space { name: "Work".into(), key: 1, ..Default::default() }];
+        c.reopen.except = vec!["f".into()];
+        c.tiling.except = vec!["g".into()];
         c.scroll.own.insert("app.exe".into(), Feel { reverse: true, ..Feel::default() });
         c
     }
@@ -88,10 +101,17 @@ mod tests {
                 flex: 1.5,
                 accent: "#ffffff".into(),
                 font: "Arial".into(),
+                switcher: Switching::Cards,
+                pull: 0.5,
                 style: MotionStyle::Calm,
-                speed: MotionSpeed::Snappy,
+                speed: 0.75,
+                speeds: [(Area::Menus, 0.2)].into(),
+                waits: [(Area::Bar, 0)].into(),
                 marquee: false,
                 album_colour: false,
+                desktop_menu: true,
+                pointer: Pointer::Blade,
+                pointer_size: 2.0,
             },
             bar: Bar {
                 edge: Edge::Top,
@@ -103,7 +123,7 @@ mod tests {
                 labels: false,
                 ..own.bar
             },
-            home: Home { media: false, focus_minutes: 90, agents: true, ..own.home },
+            home: Home { media: false, focus_minutes: 90, agents: true, player: Player::Waves, lyrics: true, ..own.home },
             weather: WeatherCfg { units: Units::Fahrenheit, here: true, found: Some(Town::around(1.0, 2.0)), ..own.weather },
             search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false },
             alerts: Alerts {
@@ -117,16 +137,28 @@ mod tests {
                 remind: -1,
                 low_charge: false,
                 muted: vec!["d".into()],
+                calls: true,
+                call_apps: vec![],
             },
             games: Games { step_aside: false, ..own.games },
+            quick: QuickCfg { tiles: vec![Tile::Vpn] },
             feeds: Feeds { clipboard: false, ..own.feeds },
+            phone: Phone { on: true },
+            mail: Mail { tell: true, ..own.mail },
             ai: Ai { t3: false, codex: false, number: Number::Week, count: Count::Used, detail: Detail::Names, colours: false, warn: false, ..own.ai },
             scroll: Scroll { on: true, reach: Reach::Others, apps: vec![], except: vec!["e.exe".into()], feel: Feel { step: 3.0, ..Feel::default() }, ..own.scroll },
+            spaces: own.spaces,
+            reopen: Reopen { mode: Again::Always, ..own.reopen },
+            tiling: Tiling { key: true, auto: true, layout: Layout::Thirds, gap: 0, not_on: vec!["h".into()], ..own.tiling },
         }
     }
     fn kept(c: &Config) -> impl PartialEq + std::fmt::Debug {
         let (g, b, c) = (c.general.clone(), c.bar.clone(), c.clone());
-        ((g.name, g.welcomed, b.pins, b.start_pins, b.icons, b.hidden_apps), (c.weather.town, c.feeds.calendars, c.feeds.github, c.ai.sources, c.ai.accounts, c.scroll.own, c.games.exes))
+        (
+            (g.name, g.welcomed, b.pins, b.start_pins, b.icons, b.hidden_apps),
+            (c.weather.town, c.feeds.calendars, c.feeds.github, c.ai.sources, c.ai.accounts, c.scroll.own, c.games.exes),
+            (c.spaces, c.reopen.except, c.tiling.except, c.mail.accounts),
+        )
     }
 
     #[test]
