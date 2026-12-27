@@ -1412,15 +1412,14 @@ impl App {
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
-        let same = {
-            let now = self.monitors();
-            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
-        };
+        let now = self.monitors();
+        let same = now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| a.same_screen(&b.m));
         if same {
             if self.gfx.recover() {
                 self.restyle();
             }
-            for s in &mut self.screens {
+            for (s, m) in self.screens.iter_mut().zip(now) {
+                s.m = m;
                 s.check_strip(&self.st);
             }
             return;

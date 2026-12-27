@@ -223,6 +223,11 @@ pub struct Monitor {
     pub primary: bool,
     pub work: smooth_core::Rect,
 }
+impl Monitor {
+    pub fn same_screen(&self, other: &Monitor) -> bool {
+        *self == Monitor { work: self.work, ..other.clone() }
+    }
+}
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {
         unsafe {
@@ -461,6 +466,13 @@ mod tests {
     fn knows_the_language_of_windows() {
         let name = super::ui_language();
         assert!(name.len() >= 2 && name.is_ascii(), "{name}");
+    }
+    #[test]
+    fn a_new_work_area_is_still_the_same_screen() {
+        let was = super::Monitor { id: 1, name: "A".into(), x: 0, y: 0, w: 1920, h: 1200, scale: 1.0, primary: true, work: smooth_core::rect(0.0, 0.0, 1920.0, 1200.0) };
+        let reserved = super::Monitor { work: smooth_core::rect(0.0, 0.0, 1920.0, 1140.0), ..was.clone() };
+        assert!(reserved.same_screen(&was));
+        assert!(!super::Monitor { scale: 1.5, ..was.clone() }.same_screen(&was));
     }
     #[test]
     fn sums() {

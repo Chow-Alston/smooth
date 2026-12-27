@@ -3,6 +3,10 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+- The bar no longer closes and opens over and over while *Keep space for the bar* is on.
+
 ## 0.7.0
 
 ### New
