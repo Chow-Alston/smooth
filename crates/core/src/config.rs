@@ -142,6 +142,7 @@ pub enum Island {
     Habits,
     Subscriptions,
     Mail,
+    Settings,
 }
 
 impl Island {
@@ -169,6 +170,7 @@ impl Island {
         Island::Habits,
         Island::Subscriptions,
         Island::Mail,
+        Island::Settings,
     ];
     pub const TOOLS: [Island; 6] = [Island::Stopwatch, Island::Calculator, Island::Notes, Island::Habits, Island::Subscriptions, Island::Mail];
     /// The pill and the apps are the bar itself; the rest can be switched off.

@@ -104,7 +104,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::ShowDesktop | Island::Spaces => Some(s.label.clone()),
+            Island::ShowDesktop | Island::Spaces | Island::Settings => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -151,6 +151,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Charge => w("Device charge"),
         Island::Spaces => w("Spaces"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::Settings => Some((super::settings::island_name(i).into(), Act::Toggle(What::Settings(Page::General)))),
         Island::Stopwatch | Island::Calculator | Island::Notes | Island::Habits | Island::Subscriptions | Island::Mail => Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
@@ -354,6 +355,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Charge => return charge_rings(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Spaces => return f.add(H, |ui, r| ui.p.icon(g::WINDOW, r, 17.0, c.text)),
+        Island::Settings => return f.add(H, |ui, r| ui.p.icon(g::SETTINGS, r, 17.0, c.text)),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -918,11 +920,12 @@ mod tests {
         }
     }
     #[test]
-    fn show_desktop_is_a_button_without_a_panel() {
+    fn buttons_without_a_panel_of_their_own() {
         use super::*;
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+        assert!(matches!(whole(&st, Island::Settings), Some((_, Act::Toggle(What::Settings(_))))));
     }
 
     #[test]

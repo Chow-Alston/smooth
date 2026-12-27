@@ -393,6 +393,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Habits => tr("Habits"),
         Island::Subscriptions => tr("Subscriptions"),
         Island::Mail => tr("Mail"),
+        Island::Settings => tr("Settings"),
     }
 }
 

@@ -5,6 +5,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ## Next
 
+- A gear on the bar opens the settings and closes them again. Turn on *Settings* under *Settings, Bar, Islands*.
 - The bar no longer closes and opens over and over while *Keep space for the bar* is on.
 
 ## 0.7.0
