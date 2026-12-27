@@ -250,6 +250,15 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             st.drafts.insert(Field::SpaceName, TextBox::new("Work"));
             What::Settings(Page::Spaces)
         }
+        "seeking" => {
+            st.drafts.insert(Field::Settings, TextBox::new("clock"));
+            st.field = Some(Field::Settings);
+            What::Settings(Page::General)
+        }
+        "sought" => {
+            st.sought = Some(Setting { section: tr("Basics").into(), title: tr("Clock").into() });
+            What::Settings(Page::General)
+        }
         "calls" => {
             st.cfg.alerts.calls = true;
             What::Settings(Page::Alerts)

@@ -711,13 +711,17 @@ impl App {
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
         let shown = self.screens[n].surface(slot);
-        let dial = shown.filter(|s| s.what == What::Home).zip(place).and_then(|(s, p)| s.page.spot(p)).and_then(|s| match &s.act {
-            Act::Slide(to @ (Slide::App(_) | Slide::Volume)) => Some(to.clone()),
+        let dial = shown.zip(place).and_then(|(s, p)| match (&s.what, &s.page.spot(p)?.act) {
+            (What::Home, Act::Slide(to @ (Slide::App(_) | Slide::Volume))) => Some(to.clone()),
+            (What::Quick(Quick::Main), Act::Slide(Slide::Volume) | Act::Mixer) => Some(Slide::Volume),
             _ => None,
         });
         if let Some(to) = dial {
-            let now = self.st.player().map_or(self.st.sound.volume, |s| s.volume);
-            self.slide_to(&to, (now + delta as f32 / 120.0 * TURN).clamp(0.0, 1.0));
+            let app = self.st.player().filter(|_| to != Slide::Volume);
+            let now = app.map_or(self.st.sound.volume, |s| s.volume);
+            if to != Slide::Volume || !self.st.sound.muted || delta > 0 {
+                self.slide_to(&to, (now + delta as f32 / 120.0 * TURN).clamp(0.0, 1.0));
+            }
             return;
         }
         let island = match shown.map(|s| &s.what) {
@@ -976,7 +980,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Settings) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);

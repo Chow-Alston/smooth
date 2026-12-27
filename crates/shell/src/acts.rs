@@ -56,6 +56,11 @@ impl App {
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
+            Act::Setting(page, s) => {
+                self.open(What::Settings(page), Some(at.monitor), None);
+                self.st.sought = Some(s);
+                self.reveal = true;
+            }
             Act::Toggle(w) => {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
@@ -620,6 +625,12 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Settings => {
+                let first = self.front().and_then(|(n, slot)| self.screens[n].surface(slot)?.page.first_setting());
+                if let Some(act) = first {
+                    self.act(act, self.keyboard());
+                }
+            }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

@@ -83,6 +83,17 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
         .max()
 }
 
+const LETTERS_IN_ORDER: i32 = 200;
+
+pub fn among<'a>(query: &str, name: &str, others: impl Iterator<Item = &'a str> + Clone) -> Option<i32> {
+    let mut words = query.split_whitespace().peekable();
+    words.peek()?;
+    words.try_fold(0, |sum, word| {
+        let other = others.clone().filter_map(|o| score(word, o)).filter(|s| *s > LETTERS_IN_ORDER).max().map(|s| s / 2);
+        Some(sum + score(word, name).max(other)?)
+    })
+}
+
 /// `yt lofi` and friends. Returns the label and the address.
 pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
     let (key, rest) = query.trim().split_once(' ')?;

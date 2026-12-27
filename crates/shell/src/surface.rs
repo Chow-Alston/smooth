@@ -786,6 +786,9 @@ impl Page {
         }
         self.out.spots.iter().rposition(|s| s.r.contains(x, y)).map(Place::Chrome)
     }
+    pub fn first_setting(&self) -> Option<crate::state::Act> {
+        self.body.as_ref()?.out.spots.iter().map(|s| &s.act).find(|a| matches!(a, crate::state::Act::Setting(..))).cloned()
+    }
     pub fn spot(&self, p: Place) -> Option<&Spot> {
         match p {
             Place::Chrome(i) => self.out.spots.get(i),

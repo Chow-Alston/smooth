@@ -1881,6 +1881,8 @@ impl App {
         self.st.monitor = monitor;
         self.focus = None;
         self.set_field(None);
+        self.st.drafts.remove(&Field::Settings);
+        self.st.sought = None;
         if fresh {
             self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
         }

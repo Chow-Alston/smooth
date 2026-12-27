@@ -178,7 +178,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
-        What::Settings(p) => ("settings".into(), format!("{p:?}{:?}", st.space)),
+        What::Settings(p) => ("settings".into(), format!("{p:?}{:?}{}", st.space, settings::seeking(st))),
         What::Storage => ("storage".into(), st.storage.map.as_ref().map_or(String::new(), |m| m.path.clone())),
         What::Widget(I::Notes) => (format!("notes{:?}", st.tools.note), format!("{:?}", st.tools.shelf)),
         What::Widget(I::Mail) => (format!("mail{:?}", st.mail.open.as_ref().map(|o| &o.key)), String::new()),

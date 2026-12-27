@@ -19,13 +19,15 @@ those who use Smooth: what they will notice, in plain words.
 - Alt+Tab can show the windows as *3D cards*, under *Settings, Appearance, Look of Alt+Tab*. The card under the pointer lifts, a click switches to it, a middle click closes it, and the wheel turns the cards. You can also pull them with the mouse and let them run on. *Pull* sets how far they go, and all the way left turns that off.
 - Speed is a slider now, from relaxed to at once. Alt+Tab, panels, menus, the bar, notifications and previews can each have a speed of their own, and you choose how long Alt+Tab, the bar and the previews wait. All of it is under *Settings, Appearance, Motion*.
 - You choose the tiles in quick settings: *Settings, Bar, Quick settings, Tiles*. New ones are the hotspot, VPN, airplane mode and recording the screen. The hotspot is switched right there, the others open what Windows has for them.
-- Turn the wheel over an app on the bar to change the volume of that app alone.
+- The settings have a search. Type a word at the top left, and click what you find to go straight to it.
+- Turn the wheel over an app on the bar to change the volume of that app alone, or over the volume in quick settings to change that of the computer.
 - A right click on an empty spot of the desktop can open a menu of Smooth. Off until you switch it on under *Settings, Appearance, Desktop*.
 - Three mouse pointers in the colours of your theme, up to three times as large, under *Settings, Appearance, Mouse pointer*. The one of Windows comes back as soon as you switch them off or Smooth ends.
 
 ### Better
 
 - Alt+Tab opens sooner.
+- Brightness, volume and the sliders in the settings show their value.
 - When a window closes in Alt+Tab or in a preview, the view keeps its size while you are in it.
 
 ### Fixed

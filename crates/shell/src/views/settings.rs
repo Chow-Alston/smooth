@@ -1,5 +1,5 @@
 //! Settings. Each page is a list of rows; every change applies at once.
-use super::bar::{limit, utc};
+use super::bar::{limit, percent, utc};
 use super::welcome::mark;
 use crate::reset::reset;
 use crate::state::*;
@@ -22,6 +22,7 @@ const NAV: f32 = 216.0;
 const NAV_ROW: f32 = 40.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
+const SOUGHT: f32 = 0.18;
 
 fn page(p: Page) -> (char, &'static str) {
     match p {
@@ -42,8 +43,13 @@ fn page(p: Page) -> (char, &'static str) {
     }
 }
 
+pub fn seeking(st: &State) -> bool {
+    !st.draft(Field::Settings).trim().is_empty()
+}
+
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
+    let seeking = seeking(ui.st);
     let mut a = ui.p.area();
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
     let mut top = nav.cut_top(46.0);
@@ -52,10 +58,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
+    ui.field(nav.cut_top(34.0), Field::Settings, tr("Search"), Some(g::SEARCH), 13.0);
+    nav.cut_top(8.0);
     let row = (nav.h / Page::ALL.len() as f32).min(NAV_ROW);
     for x in Page::ALL {
         let r = nav.cut_top(row).inset(0.0, 1.5);
-        let on = x == p;
+        let on = x == p && !seeking;
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
@@ -73,12 +81,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(if seeking { tr("Search") } else { page(p).1 }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
-        rows(&mut l, p);
+        let mut l = List::new(ui, rect(0.0, 0.0, a.w, 1e5), true);
+        show(&mut l, p);
         1e5 - l.a.h
     };
     ui.out.body = Some((a, h + 12.0));
@@ -95,21 +103,105 @@ fn files(st: &State) -> String {
 
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false }, p);
+    show(&mut List::new(ui, a, false), p);
+}
+
+fn show(l: &mut List, p: Page) {
+    if seeking(l.ui.st) {
+        found(l);
+    } else {
+        rows(l, p);
+    }
+}
+
+struct Entry {
+    page: Page,
+    at: Setting,
+    words: Vec<String>,
+}
+impl Entry {
+    fn score(&self, q: &str) -> Option<i32> {
+        let section = (!self.at.title.is_empty()).then_some(self.at.section.as_str());
+        let others = self.words.iter().map(String::as_str).chain(section).chain([page(self.page).1]);
+        smooth_core::search::among(q, self.name(), others)
+    }
+    fn name(&self) -> &str {
+        if self.at.title.is_empty() {
+            &self.at.section
+        } else {
+            &self.at.title
+        }
+    }
+}
+
+fn entries(ui: &mut Ui) -> Vec<Entry> {
+    let mut all = vec![];
+    for page in Page::ALL {
+        let mut l = List { entries: Some(vec![]), page, ..List::new(ui, rect(0.0, 0.0, W, 1e5), true) };
+        rows(&mut l, page);
+        all.extend(l.entries.unwrap_or_default());
+    }
+    all
+}
+
+fn found(l: &mut List) {
+    let q = l.ui.st.draft(Field::Settings).trim().to_string();
+    let mut hits: Vec<(i32, Entry)> = entries(l.ui).into_iter().filter_map(|e| Some((e.score(&q)?, e))).collect();
+    hits.sort_by_key(|h| std::cmp::Reverse(h.0));
+    if hits.is_empty() {
+        l.note(tr("Nothing found"));
+    }
+    for (_, e) in hits {
+        let mut place = vec![page(e.page).1];
+        place.extend(Some(e.at.section.as_str()).filter(|s| !e.at.title.is_empty() && !s.is_empty()));
+        let place = place.join(", ");
+        let Some(r) = l.card(e.name(), &place, 16.0) else { continue };
+        l.ui.p.icon(g::RIGHT, rect(r.right() - ROW_PAD - 12.0, r.y, 12.0, r.h), 11.0, l.ui.c.faint);
+        l.ui.spot(r, e.name(), ROW_RADIUS, Act::Setting(e.page, e.at.clone())).detail = place;
+    }
 }
 
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
+    page: Page,
+    section: String,
+    entries: Option<Vec<Entry>>,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
 
-impl List<'_, '_, '_> {
+impl<'u, 'a, 'p> List<'u, 'a, 'p> {
+    fn new(ui: &'u mut Ui<'a, 'p>, a: Rect, dry: bool) -> Self {
+        List { ui, a, dry, page: Page::General, section: String::new(), entries: None }
+    }
+    fn enter(&mut self, title: &str, sub: &str) {
+        let at = Setting { section: self.section.clone(), title: title.into() };
+        if let Some(e) = &mut self.entries {
+            e.push(Entry { page: self.page, at, words: vec![sub.into()] });
+        }
+    }
+    fn also<'x>(&mut self, words: impl Iterator<Item = &'x String>) {
+        if let Some(e) = self.entries.as_mut().and_then(|e| e.last_mut()) {
+            e.words.extend(words.cloned());
+        }
+    }
+    fn sought(&mut self, title: &str, r: Rect) -> bool {
+        let here = self.ui.st.sought.as_ref().is_some_and(|s| s.title == title && s.section == self.section);
+        if here {
+            self.ui.out.ring = Some((r, ROW_RADIUS));
+        }
+        here
+    }
     fn section(&mut self, s: &str) {
+        self.section = s.into();
+        self.enter("", "");
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
+        if !self.dry {
+            self.sought("", r);
+        }
         if !self.dry {
             self.ui.text(s, r.inset(4.0, 0.0), 12.5, 600, self.ui.c.dim);
         }
@@ -129,10 +221,14 @@ impl List<'_, '_, '_> {
     fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
         if self.dry {
+            self.enter(title, sub);
             return None;
         }
         let c = self.ui.c;
         self.ui.p.fill(r, ROW_RADIUS, c.card);
+        if self.sought(title, r) {
+            self.ui.p.fill(r, ROW_RADIUS, c.accent.alpha(SOUGHT));
+        }
         let q = r.inset(ROW_PAD, 0.0);
         let w = q.w - ctl - 14.0;
         if sub.is_empty() {
@@ -157,7 +253,9 @@ impl List<'_, '_, '_> {
     fn choose(&mut self, title: &str, sub: &str, items: &[(String, bool, Act)]) {
         let w = items.iter().map(|i| self.ui.p.measure(&i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
-        let Some(q) = self.row(title, sub, w) else { return };
+        let q = self.row(title, sub, w);
+        self.also(items.iter().map(|i| &i.0));
+        let Some(q) = q else { return };
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
         let from = self.ui.out.spots.len();
         self.ui.segments(r, items);
@@ -213,8 +311,9 @@ impl List<'_, '_, '_> {
         self.slider(title, &sub, place, Slide::Pace(p));
     }
     fn slider(&mut self, title: &str, sub: &str, place: f32, to: Slide) {
+        let shown = if matches!(to, Slide::Wheel(_) | Slide::Pace(_)) { String::new() } else { percent(place) };
         if let Some(q) = self.row(title, sub, 230.0) {
-            self.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), place, None, title, to);
+            self.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), place, None, &shown, title, to);
         }
     }
     fn reset(&mut self, title: &str, sub: &str, page: Option<Page>) {
@@ -403,7 +502,7 @@ fn rows(l: &mut List, p: Page) {
                 let size = cfg.bar.icon_size;
                 let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
                 let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
-                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
+                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, "", tr("App icon size"), Slide::IconSize);
                 let color = l.ui.c.text;
                 l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
             }

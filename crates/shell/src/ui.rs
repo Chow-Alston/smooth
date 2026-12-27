@@ -337,7 +337,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     /// A thick slider with an icon inside.
-    pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
+    pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, shown: &str, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
         let q = r.h / 2.0;
         self.p.fill(r, q, self.c.track);
@@ -345,6 +345,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.fill(fill, q, self.c.accent);
         if let Some(gl) = glyph {
             self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
+        }
+        if !shown.is_empty() {
+            let a = r.inset(q * 0.8, 0.0);
+            let middle = a.right() - self.p.measure(shown, 12.5, 600) / 2.0;
+            self.right(shown, a, 12.5, 600, if fill.right() > middle { self.c.on_accent } else { self.c.text });
         }
         let s = self.spot(r, label, q, Act::Slide(slide));
         s.role = Role::Slider;

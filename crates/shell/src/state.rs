@@ -113,6 +113,12 @@ impl Page {
         [Page::General, Page::Look, Page::Bar, Page::Scroll, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Spaces, Page::Ai, Page::Feeds, Page::Phone, Page::Privacy, Page::About];
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Setting {
+    pub section: String,
+    pub title: String,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -146,6 +152,7 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    Settings,
     Reply(u32),
     Tool(ToolField),
     Mail(crate::mail::MailField),
@@ -319,6 +326,7 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Reset(Option<Page>),
+    Setting(Page, Setting),
     Undo,
     Program(Option<String>),
     Autostart(bool),
@@ -600,6 +608,7 @@ pub struct State {
     pub travel: Option<Travel>,
     pub bell: Option<usize>,
     pub drafts: BTreeMap<Field, TextBox>,
+    pub sought: Option<Setting>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
     pub files_found: usize,
@@ -730,6 +739,7 @@ impl State {
             day: Date::of(now),
             month: false,
             drafts: Default::default(),
+            sought: None,
             field: None,
             results: vec![],
             files_found: 0,
