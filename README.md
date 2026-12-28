@@ -79,7 +79,7 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | [Calls on this computer](#calls-on-this-computer) | *Settings → Notifications → Show calls*. Off by default |
 | [3D cards for Alt+Tab](#3d-cards-for-alttab) | *Settings → Appearance → Look of Alt+Tab*. Off by default |
 | Own menu on the desktop | *Settings → Appearance → Desktop*. Off by default |
-| Genie effect for windows | *Settings → Appearance → Motion → Minimise effect*. Off by default |
+| [Genie Animation](#genie-animation) | *Settings → Appearance → Motion → Minimise effect*. Off by default |
 | Settings button on the bar | *Settings → Bar → Islands → Settings*. Off by default |
 | Mouse pointers | *Settings → Appearance → Mouse pointer*: three sets in the colours of your theme. Off by default |
 | [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Bar* |
@@ -120,6 +120,8 @@ A space is a set of windows and their places. Open what you need, put it where y
 Spaces open apps, not the files or pages that were in them, and unsaved work does not come back. Windows that run as administrator
 stay where they are.
 
+![A space with its name, layout, shortcut and apps, in dark and in light](docs/images/fork-spaces.webp)
+
 ### Mail
 
 The 30 newest mails from the inbox of each mailbox, in one list. New ones arrive by themselves, and *Tell about new mail* shows them
@@ -130,6 +132,8 @@ like a notification.
 - **You can** read the text and mark a mail as read or unread. Opening one marks it as read, also at your provider.
 - **You cannot** write, answer or delete. Pictures and attachments are not shown. A button opens the web page of the providers above.
 - **Not possible:** Outlook.com and Microsoft 365. Microsoft only lets in programs that are registered with it.
+
+![The list of mails and an open mail, all made up](docs/images/fork-mail.webp)
 
 ### Phone
 
@@ -142,6 +146,10 @@ An Android phone with the free app [KDE Connect](https://kdeconnect.kde.org) in 
 - The pill says who is calling and can silence the ringing. It cannot answer or decline.
 - You can send the text you copied, and let the phone ring to find it. It rings until you stop it on the phone.
 
+![A made up phone in the settings, in dark and in light](docs/images/fork-phone.webp)
+
+![The pill says who is calling on the phone, with the buttons Hide and Silence](docs/images/fork-ringing.webp)
+
 ### Tools
 
 Small tools for the home panel or the bar. Start finds the ones you have switched on.
@@ -153,16 +161,22 @@ Small tools for the home panel or the bar. Start finds the ones you have switche
 - **Subscriptions:** type `Music 9.99 EUR`. You see the cost per month and when each one renews, and can be reminded before.
 - **Mail**, as [above](#mail).
 
+![Notes, the calculator, habits and subscriptions with made up entries](docs/images/fork-tools.webp)
+
 ### Calls on this computer
 
 When an app on the list, such as Teams, Discord or Zoom, uses the microphone, the pill shows the app and the time. Its button mutes
 the microphone in Windows, for all programs, and Smooth switches it on again after the call. Calls are answered in the app itself.
+
+![A call in the pill with its time, and one with the microphone muted](docs/images/fork-calls.webp)
 
 ### 3D cards for Alt+Tab
 
 The windows stand behind each other like cards. Point at one and it lifts, click it to switch, middle click to close it. Turn the
 wheel or pull the cards with the mouse to go through them. *Pull* sets how far they go, down to not at all. The chosen window has a
 thin outline, and the cards slide on a little when you move through them.
+
+![Animation: cards with made up windows slide past, the chosen one has an outline](docs/images/fork-cards.gif)
 
 ### Charge of wireless devices
 
@@ -262,6 +276,16 @@ about 20 times per second.
 
 The picture behind the glass is taken only where the glass is. With a moving picture behind an always visible bar, the Windows
 graphics process takes about 28 % of one core more than with plain glass. In 0.5.2 it was 62 %.
+
+### Genie Animation
+
+Windows are drawn into their icon on the bar when you minimise them, and come out of it when you open them again. A click on the bar
+also plays it for a window that is open behind another. Choose *Genie* under *Settings → Appearance → Motion → Minimise effect*. A
+slider named *Genie* then sets its speed. It is off by default.
+
+![Animation: a window is drawn into its icon on the bar and comes out of it again](docs/images/fork-genie.gif)
+
+The animation is put together from pictures with made up windows. It is not a recording.
 
 ### Tabs that blend
 
@@ -408,11 +432,11 @@ show their effect when you pause or let go.
 *Motion* on the same page sets the speed of everything, or of Alt+Tab, panels, menus, the bar, notifications and previews alone, and how
 long Alt+Tab, the bar and the previews wait. The sliders show speeds in percent and waits in milliseconds.
 
-*Minimise effect*, also under *Motion*, is set to *Windows* at first. With *Genie*, windows are drawn into their icon on the bar when
-you minimise them, and come out of it when you open them again. A click on the bar also plays it for a window that is open behind
-another. A slider named *Genie* then sets its speed.
+![The sliders for the speeds, with Genie chosen as the minimise effect](docs/images/fork-motion.webp)
 
 *Settings → Bar → Islands → Settings* puts a gear on the bar. A click opens the settings, a second one closes them.
+
+![The bar with the gear, in dark and in light](docs/images/fork-gear.webp)
 
 *Settings → Bar → Quick settings → Tiles* chooses the tiles. The hotspot, VPN, airplane mode and recording the screen can be added. Only
 the hotspot is switched directly, the other three open what Windows has for them.
