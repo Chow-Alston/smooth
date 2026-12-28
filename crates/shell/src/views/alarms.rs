@@ -16,6 +16,7 @@ const HEAD: f32 = 30.0;
 const FIELD: f32 = 40.0;
 const ROW: f32 = 58.0;
 const DAYS: f32 = 42.0;
+const NAME: f32 = 42.0;
 const NONE: f32 = 116.0;
 const CARD: f32 = 92.0;
 const STEP: f32 = 34.0;
@@ -27,7 +28,7 @@ fn total(st: &State) -> f32 {
     if n == 0 {
         return NONE;
     }
-    n as f32 * ROW + if st.alarm_open.is_some_and(|i| i < n) { DAYS } else { 0.0 }
+    n as f32 * ROW + if st.alarm_open.is_some_and(|i| i < n) { NAME + DAYS } else { 0.0 }
 }
 pub fn size(st: &State, max: f32) -> (f32, f32) {
     (W, (PAD * 2.0 + HEAD + total(st) + 8.0 + FIELD).min(max))
@@ -82,7 +83,7 @@ pub fn rows(ui: &mut Ui, mut a: Rect) {
     let monday = st.cfg.general.week_starts_monday;
     for (i, x) in st.alarms.list.iter().enumerate() {
         let open = st.alarm_open == Some(i);
-        let all = a.cut_top(ROW + if open { DAYS } else { 0.0 }).inset(0.0, 3.0);
+        let all = a.cut_top(ROW + if open { NAME + DAYS } else { 0.0 }).inset(0.0, 3.0);
         ui.card(all);
         let time = st.clock(x.minutes);
         let days = days(x, monday);
@@ -100,7 +101,9 @@ pub fn rows(ui: &mut Ui, mut a: Rect) {
             ui.text(&days, rect(r.x, r.cy() + 1.0, r.w, 16.0), 11.5, 400, c.dim);
         }
         if open {
-            let line = rect(all.x + 10.0, all.y + ROW - 8.0, all.w - 20.0, 34.0);
+            let mut line = rect(all.x + 10.0, all.y + ROW - 6.0, all.w - 20.0, NAME + 32.0);
+            ui.field(line.cut_top(36.0), Field::AlarmName, tr("Name"), None, 13.0);
+            line.cut_top(4.0);
             for (d, r) in week(monday).zip(line.columns(7, 4.0)) {
                 let (q, on) = (r.center(34.0, 30.0), x.days >> d & 1 == 1);
                 ui.p.fill(q, 11.0, if on { c.accent } else { c.track });

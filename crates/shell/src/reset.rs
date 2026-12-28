@@ -123,11 +123,13 @@ mod tests {
                 reserve_space: true,
                 magnify: false,
                 labels: false,
+                merge: true,
+                joined: vec![Island::Apps],
                 ..own.bar
             },
             home: Home { media: false, focus_minutes: 90, agents: true, player: Player::Waves, lyrics: true, ..own.home },
             weather: WeatherCfg { units: Units::Fahrenheit, here: true, found: Some(Town::around(1.0, 2.0)), ..own.weather },
-            search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false },
+            search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false, sieve: true },
             alerts: Alerts {
                 do_not_disturb: true,
                 in_pill: false,
@@ -138,6 +140,7 @@ mod tests {
                 shots: false,
                 remind: -1,
                 low_charge: false,
+                language: true,
                 muted: vec!["d".into()],
                 calls: true,
                 call_apps: vec![],

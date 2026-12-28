@@ -95,6 +95,7 @@ pub fn topics(w: &What) -> u32 {
     match w {
         What::Island(I::Pill) | What::Notice => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Mutes) => SOUND,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Charge) | What::Widget(I::Charge) => CHARGE,
         What::Island(I::ShowDesktop | I::Spaces | I::Settings) => 0,
@@ -176,7 +177,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}{}", st.tab, home::empty(st))),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::Start => (format!("start{}", st.query().is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}{:?}{}", st.space, settings::seeking(st))),
         What::Storage => ("storage".into(), st.storage.map.as_ref().map_or(String::new(), |m| m.path.clone())),

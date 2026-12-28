@@ -4,6 +4,7 @@ use crate::views::topic;
 use smooth_core::alarm::{falls, Alarm, Remind};
 use smooth_core::config::Island;
 use smooth_core::date::{clock, minutes, span, Date};
+use smooth_core::edit::TextBox;
 use smooth_core::i18n::{capital, long_date, tr};
 use smooth_core::quickadd;
 use smooth_platform::util::{self, sound};
@@ -88,11 +89,16 @@ impl App {
             }
             Act::AlarmOpen(i) => {
                 self.st.alarm_open = (self.st.alarm_open != Some(i)).then_some(i);
+                let name = self.st.alarms.list.get(i).map_or("", |a| &a.label);
+                let draft = TextBox::new(name);
+                self.set_field(None);
+                self.st.drafts.insert(Field::AlarmName, draft);
                 self.dirty |= topic::TURN;
             }
             Act::AlarmToggle(i) => self.change_alarm(i, |a| a.on ^= true),
             Act::AlarmDay(i, d) => self.change_alarm(i, |a| (a.days, a.on) = (a.days ^ 1 << d, true)),
             Act::AlarmDelete(i) => {
+                self.set_field(None);
                 if i < self.st.alarms.list.len() {
                     self.st.alarms.list.remove(i);
                 }
@@ -214,6 +220,13 @@ impl App {
         self.st.alarm_open = None;
         self.alarms_changed();
         true
+    }
+    pub fn rename_alarm(&mut self) {
+        let name = self.st.draft(Field::AlarmName).trim().to_string();
+        if let Some(a) = self.st.alarm_open.and_then(|i| self.st.alarms.list.get_mut(i)) {
+            a.label = name;
+            self.alarms_changed();
+        }
     }
     pub fn change_alarm(&mut self, i: usize, f: impl FnOnce(&mut Alarm)) {
         if let Some(a) = self.st.alarms.list.get_mut(i) {

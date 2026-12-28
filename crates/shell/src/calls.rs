@@ -60,6 +60,13 @@ impl App {
     pub fn call_mute(&mut self, on: bool) {
         thread("microphone", move || drop(audio::mute_microphones(on, &file(KEPT))));
     }
+    /// Stays like that after a call, unlike `call_mute`.
+    pub fn deafen(&mut self, on: bool) {
+        let _ = std::fs::remove_file(file(KEPT));
+        self.st.sound.deaf = Some(on);
+        let _ = self.to.audio.send(audio::Cmd::Microphones(on));
+        self.dirty |= topic::SOUND;
+    }
     pub(crate) fn call_clock(&mut self) {
         let Some(t) = &self.st.talk else { return };
         if self.st.pill() == Pill::Talk && self.screens.iter().any(|s| s.side.shows(Island::Pill)) {

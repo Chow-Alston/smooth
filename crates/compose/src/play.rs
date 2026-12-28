@@ -35,6 +35,10 @@ impl Carrier {
         glass.rest(&visual.cast()?)?;
         Ok(Carrier { visual, gone: Cell::new(None) })
     }
+    /// Leave and come back as a part of that glass.
+    pub fn around(&self, glass: &Glass) -> Result<()> {
+        glass.rest(&self.visual.cast()?)
+    }
     pub fn seen(&self, now: Instant) -> bool {
         self.gone.get().is_none_or(|t| now < t)
     }

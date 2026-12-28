@@ -15,6 +15,8 @@ const ROW: f32 = 50.0;
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
 const INFO: f32 = 18.0;
+/// The buttons under the search field, with the space below them.
+const SIEVE: f32 = 42.0;
 
 /// What is pinned in Start: the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -32,7 +34,10 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
     }
 }
 fn searching(st: &State) -> bool {
-    !st.draft(Field::Search).trim().is_empty()
+    !st.query().is_empty()
+}
+fn top(st: &State) -> f32 {
+    PAD + 48.0 + 12.0 + if st.sieve_on() { SIEVE } else { 0.0 }
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -40,14 +45,14 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE + if h.info.is_empty() { 0.0 } else { INFO }).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+        return (800.0f32.min(ctx.w - 24.0), top(st) + list + 12.0 + 20.0 + PAD);
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
     let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    (640.0, (top(st) + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -56,6 +61,21 @@ pub fn draw(ui: &mut Ui) {
     let top = a.cut_top(48.0);
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
     a.cut_top(12.0);
+    if st.sieve_on() {
+        for (k, r) in a.cut_top(SIEVE).columns(st.sieve.len(), 8.0).into_iter().enumerate() {
+            let r = rect(r.x, r.y, r.w, 30.0);
+            let all = crate::search::choices(st, k);
+            let on = !st.sieve[k].is_empty();
+            let name = all.iter().find(|c| c.0 == st.sieve[k]).map_or("", |c| &c.1);
+            ui.p.fill(r, 12.0, if on { c.accent } else { c.track });
+            let ink = if on { c.on_accent } else { c.text };
+            ui.spot(r, name, 12.0, Act::Open(What::Menu(Menu::Sieve(k))));
+            let mut r = r.inset(12.0, 0.0);
+            ui.p.icon(g::DOWN, r.cut_right(12.0), 9.0, ink);
+            r.cut_right(4.0);
+            ui.text(name, r, 12.5, if on { 600 } else { 400 }, ink);
+        }
+    }
     if searching(st) {
         return results(ui, a);
     }

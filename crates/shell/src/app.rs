@@ -61,6 +61,8 @@ pub enum Tick {
     Ring,
     Watch,
     Stats,
+    /// The language of the keyboard.
+    Layout,
     /// Something the pill shows has run out.
     Pill,
     Windows,
@@ -247,6 +249,8 @@ pub struct App {
     pub within: bool,
     finding: bool,
     pub trying: Option<Feel>,
+    /// The keyboard layout that was told last, and the one seen last.
+    pub layout: (usize, usize),
     /// Whose keyboard it was before a panel took it.
     pub before: isize,
     active: bool,
@@ -260,7 +264,7 @@ pub struct App {
     pub revealed: Option<isize>,
     left: Option<Instant>,
     pub game: bool,
-    visible: bool,
+    pub visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
     used: (String, i64),
@@ -380,6 +384,7 @@ impl App {
             within: false,
             finding: false,
             trying: None,
+            layout: (0, 0),
             before: 0,
             passing: None,
             active: false,
@@ -606,6 +611,7 @@ impl App {
         let now = Instant::now();
         let ends = [
             self.st.volume_until,
+            self.st.language.as_ref().map(|l| l.1),
             self.st.toast.as_ref().and_then(|t| t.until),
             self.st.code.as_ref().map(|c| c.until),
             self.st.code_grows_old(),
@@ -818,6 +824,7 @@ impl App {
             Tick::Clean if self.st.update.busy() || self.updating.holds() => {}
             Tick::Clean => crate::update::clean(&crate::install::exe()),
             Tick::Wheel => self.watch_wheel(),
+            Tick::Layout => self.look_at_layout(),
             Tick::Settle => self.settle_windows(),
             Tick::Remember => self.remember(),
             Tick::Save => self.save(),
@@ -1292,7 +1299,7 @@ impl App {
                 self.dirty |= topic::SEARCH;
             }
             Msg::Files(q, v) => {
-                if st.draft(Field::Search).trim() == q {
+                if st.query() == q {
                     st.seeking = false;
                     st.files_found = v.len();
                     crate::search::put_files(st, v.iter().map(crate::search::file_hit).collect());
@@ -1554,6 +1561,7 @@ impl App {
             self.st.badges.clear();
         }
         self.glide();
+        self.look_at_layout();
         self.heed_desktop();
         self.reserve();
     }
@@ -1584,7 +1592,7 @@ impl App {
         if self.panel() != Some(&What::Start) {
             return;
         }
-        let q = self.st.draft(Field::Search).to_string();
+        let q = self.st.query();
         if q.trim().is_empty() {
             return;
         }
@@ -1803,7 +1811,7 @@ impl App {
         let (st, now) = (&self.st, Instant::now());
         let shot = st.shot.is_some_and(|s| s.until > now);
         let told = || st.urgent() || !full && (shot || st.back.is_some() || st.toast.as_ref().is_some_and(|t| !t.over(now)) || st.code_is_new() || st.talk.as_ref().is_some_and(|t| t.news > now));
-        st.volume_until.is_some_and(|t| t > now) || !st.apart() && told()
+        st.volume_until.is_some_and(|t| t > now) || st.language.as_ref().is_some_and(|l| l.1 > now) || !st.apart() && told()
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -2004,6 +2012,7 @@ impl App {
                     self.to.index.send(index::Cmd::Look);
                 }
                 self.st.files_found = 0;
+                self.st.sieve = Default::default();
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
@@ -2533,6 +2542,9 @@ impl App {
         }
         if was.alerts.position != now.alerts.position {
             self.say(tr("Notifications appear here"), "");
+        }
+        if was.alerts.language != now.alerts.language {
+            self.look_at_layout();
         }
         if was.scroll != now.scroll {
             self.glide();

@@ -144,6 +144,7 @@ pub enum Island {
     Subscriptions,
     Mail,
     Settings,
+    Mutes,
 }
 
 impl Island {
@@ -172,6 +173,7 @@ impl Island {
         Island::Subscriptions,
         Island::Mail,
         Island::Settings,
+        Island::Mutes,
     ];
     pub const TOOLS: [Island; 6] = [Island::Stopwatch, Island::Calculator, Island::Notes, Island::Habits, Island::Subscriptions, Island::Mail];
     /// The pill and the apps are the bar itself; the rest can be switched off.
@@ -327,6 +329,10 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    /// Islands dropped onto each other share one capsule.
+    pub merge: bool,
+    /// Those that share it with the one before them.
+    pub joined: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -359,8 +365,7 @@ impl Bar {
         } else {
             self.tray_pins.push(key.to_owned());
             if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
+                self.place(Island::Tray, Some(Island::Status), None);
             }
         }
     }
@@ -442,6 +447,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Buttons that sort and narrow down files.
+    pub sieve: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -457,6 +464,7 @@ pub struct Alerts {
     pub shots: bool,
     pub remind: i64,
     pub low_charge: bool,
+    pub language: bool,
     pub muted: Vec<String>,
     pub calls: bool,
     pub call_apps: Vec<String>,
@@ -606,11 +614,51 @@ impl Default for Look {
 }
 impl Bar {
     pub fn show(&mut self, i: Island, on: bool) {
-        self.order.retain(|x| *x != i);
+        self.take(i);
         if on {
-            let end = self.order.len() - usize::from(self.order.last() == Some(&Island::Status));
-            self.order.insert(end, i);
+            self.place(i, self.order.last().copied().filter(|l| *l == Island::Status), None);
         }
+    }
+    fn take(&mut self, i: Island) {
+        let Some(at) = self.order.iter().position(|x| *x == i) else { return };
+        self.order.remove(at);
+        // Who shared the capsule of the first one does not move in with those before it.
+        if i != Island::Pill && !self.joined.contains(&i) {
+            let next = self.order.get(at).copied();
+            self.joined.retain(|x| Some(*x) != next);
+        }
+        self.joined.retain(|x| *x != i);
+    }
+    /// Put an island before `next`, or at the end. Dropped `onto` another, it shares its capsule, as it does between two that share one.
+    pub fn place(&mut self, i: Island, next: Option<Island>, onto: Option<Island>) {
+        self.take(i);
+        let place = |k: Option<Island>| self.order.iter().position(|o| Some(*o) == k);
+        let onto = onto.filter(|o| *o != Island::Pill && i != Island::Pill);
+        let after = place(onto).filter(|_| onto != next);
+        let at = after.map(|k| k + 1).or(place(next)).unwrap_or(self.order.len());
+        let (before, next) = (at.checked_sub(1).map(|k| self.order[k]), self.order.get(at).copied());
+        self.order.insert(at, i);
+        if i == Island::Pill {
+            return;
+        }
+        if next.is_some_and(|n| self.joined.contains(&n)) {
+            if before == Some(Island::Pill) {
+                self.joined.retain(|x| Some(*x) != next);
+            } else {
+                self.joined.push(i);
+            }
+        }
+        let glued = if after.is_some() { Some(i) } else { onto.and(next) };
+        if let Some(k) = glued.filter(|k| !self.joined.contains(k)) {
+            self.joined.push(k);
+        }
+    }
+    /// Do these two share a capsule? The pill never does: it changes its size all the time.
+    pub fn together(&self, a: Island, b: Island) -> bool {
+        let place = |i| self.order.iter().position(|o| *o == i);
+        let (Some(a), Some(b)) = (place(a), place(b)) else { return false };
+        let (a, b) = (a.min(b), a.max(b));
+        self.merge && !self.order[a..=b].contains(&Island::Pill) && self.order[a + 1..=b].iter().all(|i| self.joined.contains(i))
     }
 }
 impl Default for Bar {
@@ -619,6 +667,8 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Apps, Pill, Status],
+            merge: false,
+            joined: vec![],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -650,7 +700,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { web: false, engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { web: false, engine: Engine::Google, files: true, recent: true, all_apps: true, sieve: false }
     }
 }
 impl Default for Alerts {
@@ -665,6 +715,7 @@ impl Default for Alerts {
             shots: true,
             remind: 10,
             low_charge: true,
+            language: false,
             muted: vec![],
             calls: false,
             call_apps: crate::calls::APPS.map(String::from).into(),
@@ -771,6 +822,7 @@ impl Config {
         }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
+        self.bar.joined.retain(|i| seen.remove(i));
         for (must, at) in [(Island::Apps, 0), (Island::Pill, 1), (Island::Status, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
@@ -959,5 +1011,30 @@ mod tests {
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", Alerts::LONGEST));
         assert!(Config::parse("[alerts]\nseconds = 0\n").alerts.time().is_none());
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+
+    #[test]
+    fn islands_share_a_capsule_and_part_again() {
+        use Island::*;
+        let mut b = Bar { order: vec![Apps, Cpu, Memory, Pill, Disk, Status], merge: true, ..Bar::default() };
+        b.place(Disk, Some(Memory), Some(Memory));
+        assert!(b.order == [Apps, Cpu, Disk, Memory, Pill, Status] && b.together(Disk, Memory) && !b.together(Cpu, Disk));
+        b.place(Cpu, None, Some(Memory));
+        assert!(b.order == [Apps, Disk, Memory, Cpu, Pill, Status] && b.together(Disk, Cpu) && !b.together(Apps, Disk));
+        b.place(Status, Some(Cpu), None);
+        assert!(b.together(Status, Cpu) && b.together(Disk, Status), "between two of them it belongs to them");
+        b.place(Status, None, None);
+        assert!(!b.together(Status, Cpu) && b.together(Memory, Cpu));
+        b.place(Pill, Some(Memory), Some(Memory));
+        assert!(!b.together(Disk, Memory) && !b.together(Pill, Memory) && b.together(Memory, Cpu));
+        b.place(Pill, None, None);
+        assert!(b.together(Disk, Memory), "the pill only passes");
+        b.place(Disk, Some(Apps), None);
+        assert!(!b.together(Apps, Memory) && !b.together(Apps, Disk) && b.together(Memory, Cpu), "who stays behind keeps to itself");
+        b.show(Memory, false);
+        assert!(!b.together(Apps, Cpu));
+        b.merge = false;
+        b.place(Cpu, None, Some(Status));
+        assert!(!b.together(Status, Cpu));
     }
 }

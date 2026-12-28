@@ -165,7 +165,8 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             What::Widget(Island::Shutdown)
         }
         "alarms" => {
-            st.alarm_open = Some(1);
+            st.alarm_open = Some(0);
+            st.drafts.insert(Field::AlarmName, TextBox::new("Gym"));
             What::Widget(Island::Alarms)
         }
         "notes" => {
@@ -200,6 +201,9 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             st.drafts.insert(Field::Search, TextBox::new("garden *.png"));
             st.field = Some(Field::Search);
             st.files_found = 214;
+            st.cfg.search.sieve = true;
+            st.sieve[0] = "sort:new".into();
+            st.sieve[2] = "changed:month".into();
             let files: Vec<_> = FOUND.iter().map(file).collect();
             for (i, f) in files.iter().enumerate() {
                 st.icons.borrow_mut().extend(["", "preview:"].map(|size| (format!("{size}{}", f.path), Some(scenery(i)))));
@@ -372,6 +376,7 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
+                    "language" => st.language = Some(("Türkçe".into(), soon)),
                     "volume" => st.volume_until = Some(soon),
                     "loudness" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".into(), 0.4))),
                     "ring" => st.ring = Some(Ring { label: "Gym".into(), at: st.now, until: soon }),
@@ -639,10 +644,16 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32
         match list.first() {
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
+                let capsules = layout::capsules(st, &all);
+                for (who, r) in &capsules {
+                    glass(p, st, r.offset(0.0, h - ctx.h), views::radius(&What::Island(who[0]), r.h));
+                }
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    if !capsules.iter().any(|c| c.0.contains(&i)) {
+                        glass(p, st, r, views::radius(&what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
@@ -660,7 +671,8 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::Charge, Island::ShowDesktop];
+    cfg.bar.order =
+        vec![Island::Mutes, Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::Charge, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -768,6 +780,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.sound = os::audio::Sound {
         volume: 0.62,
         muted: false,
+        deaf: Some(true),
         device: "a".into(),
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],

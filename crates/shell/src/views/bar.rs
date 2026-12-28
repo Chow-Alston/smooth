@@ -153,7 +153,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Settings => Some((super::settings::island_name(i).into(), Act::Toggle(What::Settings(Page::General)))),
         Island::Stopwatch | Island::Calculator | Island::Notes | Island::Habits | Island::Subscriptions | Island::Mail => Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Mutes => None,
     }
 }
 
@@ -345,6 +345,32 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
+/// One button for the microphones and one for what is heard.
+fn mutes(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let mic = st.sound.deaf.map(|off| (g::MIC, off, if off { tr("Unmute the microphone in Windows") } else { tr("Mute the microphone in Windows") }, Act::Deafen(!off)));
+    let off = st.sound.muted;
+    let sound = (g::HEADPHONES, off, if off { tr("Unmute the sound") } else { tr("Mute the sound") }, Act::Mute);
+    f.gap(5.0);
+    for (k, (glyph, off, label, act)) in mic.into_iter().chain([sound]).enumerate() {
+        f.gap(if k > 0 { 6.0 } else { 0.0 });
+        f.add(30.0, |ui, r| {
+            let r = r.center(30.0, 30.0);
+            let ink = if off { c.bad } else { c.text };
+            ui.p.fill(r, 15.0, if off { c.bad.alpha(0.2) } else { c.track });
+            ui.p.icon(glyph, r, 15.0, ink);
+            if off {
+                let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+                ui.p.trace(&[(x - 7.5, y - 7.5), (x + 7.5, y + 7.5)], false, 1.6, ink);
+            }
+            let s = ui.spot(r, label, 15.0, act);
+            s.tip = Some(label.into());
+            s.alt = Act::Open(What::Menu(Menu::Bar));
+        });
+    }
+    f.gap(5.0);
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -353,6 +379,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::Charge => return charge_rings(f, st),
+        Island::Mutes => return mutes(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Spaces => return f.add(H, |ui, r| ui.p.icon(g::WINDOW, r, 17.0, c.text)),
         Island::Settings => return f.add(H, |ui, r| ui.p.icon(g::SETTINGS, r, 17.0, c.text)),
@@ -826,6 +853,14 @@ fn pill(f: &mut Flow, st: &State, what: Pill) {
             f.text(&spaced(&k.digits), 16.0, 600, c.text);
             f.gap(10.0);
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
+            f.gap(18.0);
+        }
+        Pill::Language => {
+            let Some((name, _)) = &st.language else { return };
+            f.gap(16.0);
+            f.icon(g::KEYBOARD, 16.0, c.accent);
+            f.gap(10.0);
+            f.text(name, 14.0, 600, c.text);
             f.gap(18.0);
         }
         Pill::Volume => {

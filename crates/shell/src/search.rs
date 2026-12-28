@@ -5,7 +5,7 @@ use smooth_core::config::Island;
 use smooth_core::date::Date;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
-use smooth_core::{calc, quickadd, search};
+use smooth_core::{calc, quickadd, search, sieve};
 
 /// Pages of Windows settings people look for, with words they might type.
 const PAGES: &[(&str, &str, char)] = &[
@@ -124,16 +124,40 @@ fn merge(v: &mut [Hit]) {
 pub fn typed(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
     if st.files_wanted().is_some() {
-        v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_)) && search::score(query, &h.title).is_some()).cloned());
+        let words = sieve::plain(query);
+        let fits = |h: &&Hit| matches!(h.icon, IconRef::File(_)) && (words.is_empty() || search::score(&words, &h.title).is_some());
+        v.extend(previous.iter().filter(fits).cloned());
         merge(&mut v);
     }
     v
 }
 
+/// What a button under the search field can be set to: how it would be typed, and its name. The first one is for all.
+pub fn choices(st: &State, k: usize) -> Vec<(String, String)> {
+    let v: &[(&str, &str)] = match k {
+        0 => &[("", tr("Best match")), ("sort:new", tr("Newest first")), ("sort:old", tr("Oldest first")), ("sort:large", tr("Largest first"))],
+        1 => &[
+            ("", tr("All types")),
+            ("type:folder", tr("Folders")),
+            ("type:picture", tr("Pictures")),
+            ("type:video", tr("Videos")),
+            ("type:sound", tr("Sound")),
+            ("type:document", tr("Documents")),
+            ("type:program", tr("Programs")),
+            ("type:archive", tr("Archives")),
+        ],
+        2 => &[("", tr("Any time")), ("changed:today", tr("Today")), ("changed:week", tr("Last 7 days")), ("changed:month", tr("Last 30 days")), ("changed:year", tr("This year"))],
+        3 => &[("", tr("Any size")), ("size:>100mb", tr("Over 100 MB")), ("size:>1gb", tr("Over 1 GB"))],
+        _ => &[("", tr("All drives"))],
+    };
+    let drives = st.index.drives.iter().filter(|_| k == 4).map(|d| (format!("in:{d}:"), format!("{d}:")));
+    v.iter().map(|(a, b)| (a.to_string(), b.to_string())).chain(drives).collect()
+}
+
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
-    if q.is_empty() {
+    if q.is_empty() || st.cfg.search.files && sieve::read(q, 0, 0).1.active() {
         return vec![];
     }
     let mut v = vec![];
@@ -278,7 +302,7 @@ mod tests {
         let mut st = state();
         st.cfg.search.files = true;
         let file = |name: &str, score| {
-            let f = smooth_core::index::Found { name: name.into(), path: format!(r"C:\Work\{name}"), folder: false, size: 2048, time: 1_800_000_000, score };
+            let f = smooth_core::index::Found { name: name.into(), path: format!(r"C:\Work\{name}"), folder: false, size: 2048, time: 1_800_000_000, score, rank: (true, 0) };
             found(&f, false)
         };
         let names = |v: &[Hit]| v.iter().map(|h| h.title.clone()).collect::<Vec<_>>();

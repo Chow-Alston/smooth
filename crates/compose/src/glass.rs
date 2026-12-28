@@ -157,6 +157,7 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
+    bare: Cell<bool>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -240,6 +241,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
+            bare: Cell::new(false),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
             bent: RefCell::new(None),
@@ -298,13 +300,14 @@ impl Glass {
                 let stack = self.backdrop.Parent()?.Children()?;
                 stack.InsertAbove(&bent.visual, &self.backdrop)?;
                 d.veil(&bent.visual, &self.backdrop)?;
+                bent.visual.SetOpacity(if self.bare.get() { 0.0 } else { 1.0 })?;
                 self.bent.replace(Some(bent));
             }
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         self.part(if let Backdrop::Desktop(d) = &s.backdrop { Some(d) } else { None }, p.dark)?;
         if let Some(old) = old {
-            if s.fade.is_zero() {
+            if s.fade.is_zero() || self.bare.get() {
                 self.backdrop.Parent()?.Children()?.Remove(&old.visual)?;
             } else {
                 fade(&old.visual, Some(1.0), 0.0, s.fade, Duration::ZERO)?;
@@ -489,6 +492,20 @@ impl Glass {
             self.bend(if down { SQUASH } else { -SQUASH }, s)?;
         }
         scale(&self.root, None, if down { 0.955 } else { 1.0 }, on, Duration::ZERO)
+    }
+    /// Only what is on it stays to be seen: it lies on glass that it shares with others.
+    pub fn bare(&self, on: bool, time: Duration) -> Result<()> {
+        if self.bare.replace(on) == on {
+            return Ok(());
+        }
+        let to = if on { 0.0 } else { 1.0 };
+        for v in [&self.shadow, &self.backdrop, &self.tint] {
+            fade(v, None, to, time, Duration::ZERO)?;
+        }
+        if let Some(b) = &*self.bent.borrow() {
+            fade(&b.visual, None, to, time, Duration::ZERO)?;
+        }
+        fade(&self.rim, None, to, time, Duration::ZERO)
     }
     /// Rise towards the pointer by `dy` pixels; 0 to lie down again.
     pub fn lift(&self, dy: f32, on: Option<Spring>) -> Result<()> {

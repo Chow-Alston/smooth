@@ -28,6 +28,7 @@ use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 
 mod behind;
+mod capsule;
 use behind::Wall;
 
 /// Something open on a screen.
@@ -171,6 +172,9 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
+    capsules: Vec<capsule::Capsule>,
+    /// The island on the pointer.
+    loose: Option<Island>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
     menu: Option<Surface>,
@@ -248,6 +252,8 @@ impl Overlay {
             strip_at: None,
             bar: vec![],
             carriers: vec![],
+            capsules: vec![],
+            loose: None,
             pop: None,
             sheet: None,
             menu: None,
@@ -330,6 +336,9 @@ impl Overlay {
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.notice, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
+        for c in &self.capsules {
+            c.glass.style(&self.style, &st.pal)?;
+        }
         self.style.fade = Duration::ZERO;
         self.target = None;
         Ok(())
@@ -397,6 +406,8 @@ impl Overlay {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
             }
         }
+        let capsules = layout::capsules(st, &places);
+        self.loose = shown.held.map(|h| h.0);
         if let Some((i, x)) = shown.held {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 p.1.x = x - p.1.w / 2.0;
@@ -463,6 +474,7 @@ impl Overlay {
             self.leaving.push((s, c));
         }
 
+        self.merge(st, tempo, capsules, edge, unseen)?;
         if first {
             self.carry(st, tempo, None, |i| self.side.shows(i).then_some(true));
         }
@@ -783,12 +795,15 @@ impl Overlay {
         // The pill alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
-        let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
+        let (first, last) = list.iter().map(|l| far(self.whole(l.0, l.1.rect))).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
         for (i, s, c, on) in list {
-            let f = far(s.rect);
+            let whole = self.whole(i, s.rect);
+            let shared = self.capsules.iter().find(|c| c.who[0] == i).map(|c| &c.carrier);
+            let carriers = || [Some(c), shared].into_iter().flatten();
+            let f = far(whole);
             // Gathered under the pointer, from where they spread out.
-            let pull = if self.alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
+            let pull = if self.alone { 0.0 } else { ((x - whole.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
             let _ = if on {
                 let after = motion.wave(f - first);
                 if i == Island::Apps {
@@ -796,12 +811,12 @@ impl Overlay {
                 }
                 // What grows from less swings further, so the place of the pointer stands out.
                 let near = (1.0 - f / 600.0).max(0.0);
-                c.enter(Away { x: pull, y: dy, scale: 0.66 - 0.36 * near }, motion.emerge(near), after, motion.content_out())
+                carriers().try_for_each(|c| c.enter(Away { x: pull, y: dy, scale: 0.66 - 0.36 * near }, motion.emerge(near), after, motion.content_out()))
             } else {
                 // The furthest go first, the last one is where the pointer was.
                 let after = motion.wave((last - f) * 0.4);
                 longest = longest.max(after);
-                c.leave(Away { x: pull * 0.6, y: dy, scale: 0.72 }, motion.sink(), after, motion.popover())
+                carriers().try_for_each(|c| c.leave(Away { x: pull * 0.6, y: dy, scale: 0.72 }, motion.sink(), after, motion.popover()))
             };
         }
         longest + motion.popover()
@@ -980,6 +995,7 @@ impl Overlay {
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.notice, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
+        soon(self.settle(now));
         self.leaving.retain_mut(|(s, c)| {
             let t = s.tick(now);
             soon(t);

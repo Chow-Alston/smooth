@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+- New widget for the bar with two buttons: one mutes every microphone, one mutes the sound. A muted one is red and crossed out. Add it under *Settings, Bar, Islands*, *Microphone and sound*.
+- The file search in Start can sort and narrow down: by date, size, type, folder and drive. Type `type:picture changed:week sort:new`, `size:>1gb` or `in:Documents not:backup`, with or without other words. *Settings, Start and search, Filter buttons* adds buttons for it under the search field.
+- Islands of the bar can share one capsule: drop one onto another to join them, and drag it out to separate it. Switch it on under *Settings, Bar, Merge islands*.
+- Smooth can show the language of the keyboard for a moment when you switch it, with Win and Space or any other shortcut. Switch it on under *Settings, Notifications*.
+- Alarms can be named and renamed. Click an alarm and type its name above the days.
+- All pages of the settings scroll smoothly, not only the page *Scrolling*. It follows the switch *Scroll smoothly*.
+
 ## 0.8.1
 
 - The limits of Claude are right again. Once *Claude Code* is chosen under *Settings, AI limits*, Smooth asks it for them every ten minutes, and again when you open the panel. That uses nothing of your plan. Before, the numbers could be hours old.

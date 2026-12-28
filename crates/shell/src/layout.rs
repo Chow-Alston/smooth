@@ -39,13 +39,15 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
-    let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
-    let mut placed = row(&items, ctx.w, GAP);
+    let gap = |a: Island, b: Island| if st.cfg.bar.together(a, b) && !grown.is_some_and(|g| g.0 == a || g.0 == b) { 0.0 } else { GAP };
+    let before = items.len().checked_sub(2).map(|k| items[k].kind);
+    let corner = items.pop_if(|i| i.kind == Island::ShowDesktop && !before.is_some_and(|b| st.cfg.bar.together(b, i.kind))).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
+    let mut placed = row(&items, ctx.w, gap);
     let corner = corner.filter(|c| {
         let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
         if !room {
             items.push(Item { kind: c.kind, w: c.w });
-            placed = row(&items, ctx.w, GAP);
+            placed = row(&items, ctx.w, gap);
         }
         room
     });
@@ -57,7 +59,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             Ordering::Equal => 0.5,
             Ordering::Greater => 0.0,
         };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        placed = grow(&placed, i, s.0, hold, ctx.w, gap, MARGIN);
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
@@ -74,6 +76,22 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
     placed.into_iter().map(place).collect()
+}
+
+/// The islands that share a capsule, and where it goes.
+pub fn capsules(st: &State, places: &[(Island, Rect)]) -> Vec<(Vec<Island>, Rect)> {
+    let mut out: Vec<(Vec<Island>, Rect)> = vec![];
+    for (i, r) in places {
+        match out.last_mut().filter(|(who, all)| (r.x - all.right()).abs() < 1.0 && who.last().is_some_and(|w| st.cfg.bar.together(*w, *i))) {
+            Some((who, all)) => {
+                who.push(*i);
+                all.w = r.right() - all.x;
+            }
+            None => out.push((vec![*i], *r)),
+        }
+    }
+    out.retain(|c| c.0.len() > 1);
+    out
 }
 
 pub fn foot(st: &State, r: Rect) -> Rect {

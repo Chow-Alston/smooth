@@ -32,6 +32,8 @@ pub struct Session {
 pub struct Sound {
     pub volume: f32,
     pub muted: bool,
+    /// Whether every microphone is muted; nothing without one.
+    pub deaf: Option<bool>,
     /// Id of the output in use; empty when there is none.
     pub device: String,
     pub devices: Vec<Device>,
@@ -44,6 +46,7 @@ pub enum Cmd {
     /// Change by hundredths.
     Step(i32),
     ToggleMute,
+    Microphones(bool),
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
@@ -347,6 +350,9 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
         let on_device: IMMNotificationClient = refresh().into();
         let _ = e.RegisterEndpointNotificationCallback(&on_device);
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
+        let own_ears = own.clone();
+        let on_mute: Arc<dyn Fn()> = Arc::new(move || drop(own_ears.send(Cmd::Refresh)));
+        let mut ears: Vec<(String, IAudioEndpointVolume, IAudioEndpointVolumeCallback)> = vec![];
         let mut last = Sound::default();
         let mut watch = false;
         let mut next = Cmd::Refresh;
@@ -401,7 +407,20 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                     _ => {}
                 }
             }
+            let present: Vec<_> = microphones(&e).into_iter().filter_map(|d| Some((take(d.GetId().ok()?), d))).collect();
+            if !present.iter().map(|p| &p.0).eq(ears.iter().map(|x| &x.0)) {
+                for (_, v, on) in ears.drain(..) {
+                    let _ = v.UnregisterControlChangeNotify(&on);
+                }
+                for (id, d) in present {
+                    let Ok(v) = endpoint(&d) else { continue };
+                    let on: IAudioEndpointVolumeCallback = Muted { last: AtomicBool::new(v.GetMute().is_ok_and(|m| m.as_bool())), changed: on_mute.clone() }.into();
+                    let _ = v.RegisterControlChangeNotify(&on);
+                    ears.push((id, v, on));
+                }
+            }
             match &next {
+                Cmd::Microphones(mute) => ears.iter().for_each(|x| drop(x.1.SetMute(*mute, std::ptr::null()))),
                 Cmd::Device(id) => {
                     if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) {
                         let id = HSTRING::from(id);
@@ -413,7 +432,8 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            let mut now =
+                Sound { device: id, devices: devices(&e).unwrap_or_default(), deaf: (!ears.is_empty()).then(|| ears.iter().all(|x| x.1.GetMute().is_ok_and(|m| m.as_bool()))), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());

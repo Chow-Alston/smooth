@@ -701,12 +701,11 @@ impl App {
         self.dirty |= topic::VIEW;
         // The first island to the right of the pointer comes after it.
         let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
-        let mut order = self.st.cfg.bar.order.clone();
-        order.retain(|o| *o != i);
-        let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
-        order.insert(at, i);
-        if order != self.st.cfg.bar.order {
-            self.set(|c| c.bar.order = order);
+        let under = self.screens[n].bar.iter().find(|b| b.0 != i && matches!(b.1.what, What::Island(_)) && b.1.rect.x <= x && x < b.1.rect.right()).map(|b| b.0);
+        let mut bar = self.st.cfg.bar.clone();
+        bar.place(i, next, under.filter(|_| bar.merge));
+        if bar != self.st.cfg.bar {
+            self.set(|c| c.bar = bar);
         }
     }
 
@@ -774,9 +773,29 @@ impl App {
         self.volume_shown();
     }
     pub fn volume_shown(&mut self) {
-        self.st.volume_of = None;
+        (self.st.volume_of, self.st.language) = (None, None);
         self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
         self.dirty |= topic::SOUND | topic::PILL;
+    }
+
+    /// Has the user switched the keyboard to another language? A window that has just come to the front may still tell the old one.
+    pub fn look_at_layout(&mut self) {
+        if !self.st.cfg.alerts.language {
+            self.layout = (0, 0);
+            return;
+        }
+        self.after(Tick::Layout, if self.visible && !self.game { 125 } else { 2000 });
+        let Some(now) = util::typing_with() else { return };
+        let (shown, last) = self.layout;
+        self.layout.1 = now;
+        if now != last || now == shown {
+            return;
+        }
+        self.layout.0 = now;
+        if shown != 0 && !self.game {
+            self.st.language = Some((smooth_core::i18n::capital(&util::layout_language(now)), Instant::now() + Duration::from_millis(1500)));
+            self.dirty |= topic::PILL;
+        }
     }
 
     // Text.
@@ -949,7 +968,7 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
-                (self.st.results, self.st.selected) = (crate::search::typed(&self.st, self.st.draft(f), &self.st.results), 0);
+                (self.st.results, self.st.selected) = (crate::search::typed(&self.st, &self.st.query(), &self.st.results), 0);
                 self.reveal = true;
                 self.st.seeking = self.st.files_wanted().is_some();
                 match self.st.files_wanted() {
@@ -961,6 +980,7 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::AlarmName => self.rename_alarm(),
             Field::Tool(f) => self.edited_tool(f),
             _ => {}
         }
@@ -979,7 +999,7 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
-        let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
+        let searching = self.panel() == Some(&What::Start) && !self.st.query().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
@@ -988,6 +1008,11 @@ impl App {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
+                    }
+                    Some(Field::Search) if self.st.sieve.iter().any(|s| !s.is_empty()) => {
+                        self.st.sieve = Default::default();
+                        self.dirty |= topic::EDIT;
+                        self.edited(Field::Search);
                     }
                     Some(f) if f.secret() => {
                         self.set_field(None);
@@ -1366,7 +1391,7 @@ impl App {
     }
     fn cards_per(&self) -> Option<f32> {
         let card = self.screens.iter().find_map(|s| s.surface(Slot::Pop)?.page.out.fan.as_ref())?.card.0;
-        (!self.st.switch.is_empty()).then(|| self.st.cfg.look.pull / (card * STRIDE))
+        (!self.st.switch.is_empty()).then_some(self.st.cfg.look.pull / (card * STRIDE))
     }
     fn take_cards(&mut self, x: f32) {
         let now = Instant::now();

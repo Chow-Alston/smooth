@@ -33,6 +33,7 @@ pub mod removal;
 pub mod scroll;
 pub mod search;
 pub mod session;
+pub mod sieve;
 pub mod spaces;
 pub mod stash;
 pub mod stopwatch;

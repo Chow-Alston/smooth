@@ -398,6 +398,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Subscriptions => tr("Subscriptions"),
         Island::Mail => tr("Mail"),
         Island::Settings => tr("Settings"),
+        Island::Mutes => tr("Microphone and sound"),
     }
 }
 
@@ -495,6 +496,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
+            l.toggle(tr("Merge islands"), tr("Drop one onto another to join them, drag it out to separate it"), cfg.bar.merge, |c| c.bar.merge ^= true);
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
@@ -562,6 +564,10 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.toggle(tr("Find files"), &files(l.ui.st), cfg.search.files, |c| c.search.files ^= true);
+            if cfg.search.files {
+                l.toggle(tr("Filter buttons"), tr("Sort files in Start and narrow them down by type, date, size and drive"), cfg.search.sieve, |c| c.search.sieve ^= true);
+                l.note(tr("You can also type it: “type:picture”, “changed:week”, “size:>1gb”, “in:Documents”, “not:backup”, “sort:new”."));
+            }
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
@@ -580,6 +586,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             l.toggle(tr("Low charge"), tr("At 20 and 10 percent"), cfg.alerts.low_charge, |c| c.alerts.low_charge ^= true);
+            l.toggle(tr("Keyboard language"), tr("The pill shows it when you switch"), cfg.alerts.language, |c| c.alerts.language ^= true);
             calls::page(l);
             l.section(tr("Reminders"));
             l.pick(

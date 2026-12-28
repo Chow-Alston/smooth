@@ -193,6 +193,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let own = i(if now.own_time() { g::CHECK } else { NONE }, tr("Custom…"), Act::OwnSeconds);
             Alerts::TIMES.into_iter().map(row).chain([own, row(Alerts::ENDLESS)]).collect()
         }
+        Menu::Sieve(k) => {
+            let row = |(to, label): (String, String)| i(if to == st.sieve[*k] { g::CHECK } else { NONE }, &label, Act::Sieve(*k, to));
+            search::choices(st, *k).into_iter().map(row).collect()
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];

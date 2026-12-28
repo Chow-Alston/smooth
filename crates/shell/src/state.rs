@@ -83,6 +83,7 @@ pub enum Menu {
     Language,
     Position,
     Seconds,
+    Sieve(usize),
     Desktop(i32, i32, bool),
     DesktopIcons,
     DesktopSort,
@@ -135,6 +136,7 @@ pub enum Field {
     Agenda,
     Timer,
     Alarm,
+    AlarmName,
     Later,
     WifiPassword,
     Town,
@@ -286,6 +288,8 @@ pub enum Act {
     EventRemind(usize, Remind),
     Field(Field),
     OwnSeconds,
+    /// One of the buttons under the search field is set to something.
+    Sieve(usize, String),
     Submit(Field),
     Slide(Slide),
     Result(usize),
@@ -310,6 +314,8 @@ pub enum Act {
     Mute,
     MuteApp(String, bool),
     Microphone(bool),
+    /// All microphones, in a call or not.
+    Deafen(bool),
     Mode(os::power::Mode),
     Plan(u128),
     Tray(usize),
@@ -487,6 +493,8 @@ pub enum Pill {
     Later,
     Back,
     Volume,
+    /// The keyboard writes another language now.
+    Language,
     Toast,
     Shot,
     Code,
@@ -572,6 +580,7 @@ pub struct State {
     pub shot: Option<Shot>,
     pub hotspot: Option<bool>,
     pub volume_until: Option<Instant>,
+    pub language: Option<(String, Instant)>,
     pub volume_of: Option<(String, f32)>,
     pub tray: Vec<os::tray::Icon>,
 
@@ -612,6 +621,8 @@ pub struct State {
     pub field: Option<Field>,
     pub results: Vec<Hit>,
     pub files_found: usize,
+    /// What the buttons under the search field are set to, as it could be typed.
+    pub sieve: [String; 5],
     pub index: os::index::Status,
     pub storage: Storage,
     pub seeking: bool,
@@ -706,6 +717,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            language: None,
             hotspot: None,
             volume_of: None,
             tray: vec![],
@@ -744,6 +756,7 @@ impl State {
             field: None,
             results: vec![],
             files_found: 0,
+            sieve: Default::default(),
             index: Default::default(),
             storage: Default::default(),
             seeking: false,
@@ -803,8 +816,24 @@ impl State {
         self.clips.iter().position(|id| !kept(id)).filter(|_| self.draft(Field::Clips).trim().is_empty()).unwrap_or(0)
     }
     pub fn files_wanted(&self) -> Option<String> {
-        let q = self.draft(Field::Search).trim();
-        (self.cfg.search.files && q.chars().count() >= 2).then(|| q.to_string())
+        let q = self.query();
+        (self.cfg.search.files && (q.chars().count() >= 2 && !smooth_core::sieve::plain(&q).is_empty() || self.sifts())).then_some(q)
+    }
+    pub fn sieve_on(&self) -> bool {
+        self.cfg.search.sieve && self.cfg.search.files
+    }
+    /// What is typed in Start, and what its buttons add to it.
+    pub fn query(&self) -> String {
+        let mut q = self.draft(Field::Search).trim().to_string();
+        for s in self.sieve.iter().filter(|s| !s.is_empty() && self.sieve_on()) {
+            q.push(' ');
+            q.push_str(s);
+        }
+        q.trim().into()
+    }
+    /// Only files can be meant.
+    pub fn sifts(&self) -> bool {
+        self.cfg.search.files && smooth_core::sieve::read(&self.query(), 0, 0).1.active()
     }
     /// The picture for an app or file, or nothing yet; a missing one is asked for.
     pub fn icon(&self, key: &str) -> Option<Rc<Bitmap>> {
@@ -925,6 +954,8 @@ impl State {
         let news = self.news().filter(|p| !self.apart() || *p == Pill::Code && !self.code_is_new());
         if let Some(p @ (Pill::Ring | Pill::Call | Pill::Later)) = news {
             p
+        } else if self.language.as_ref().is_some_and(|l| l.1 > Instant::now()) {
+            Pill::Language
         } else if self.volume_until.is_some_and(|t| t > Instant::now()) {
             Pill::Volume
         } else if let Some(p) = news {

@@ -48,7 +48,8 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
-                let from = if matches!(m, Menu::Language | Menu::Position | Menu::Seconds) { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(at.x, at.y, 0.0, 0.0) };
+                let from =
+                    if matches!(m, Menu::Language | Menu::Position | Menu::Seconds | Menu::Sieve(_)) { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(at.x, at.y, 0.0, 0.0) };
                 self.open_menu(What::Menu(m), at.monitor, from)
             }
             // It must not take the keyboard from whatever the screenshot is for.
@@ -240,6 +241,7 @@ impl App {
             }
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::Microphone(muted) => self.call_mute(muted),
+            Act::Deafen(on) => self.deafen(on),
             Act::Phone(what) => self.phone_do(what),
             Act::Mail(what) => self.mail_do(what, at.monitor),
             Act::NotesClear => {
@@ -299,6 +301,11 @@ impl App {
                 self.dirty |= topic::TURN;
             }
             Act::Field(f) => self.set_field(Some(f)),
+            Act::Sieve(k, to) => {
+                self.st.sieve[k] = to;
+                self.dirty |= topic::EDIT;
+                self.edited(Field::Search);
+            }
             Act::OwnSeconds => self.set_field(Some(Field::Seconds)),
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
@@ -771,7 +778,7 @@ impl App {
             }
             Field::Tool(f) => self.submit_tool(f, &text),
             Field::Mail(f) => self.mail_submit(f),
-            Field::SpaceName | Field::Name | Field::Font | Field::Github | Field::Seconds | Field::Rename(_) => self.set_field(None),
+            Field::AlarmName | Field::SpaceName | Field::Name | Field::Font | Field::Github | Field::Seconds | Field::Rename(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.

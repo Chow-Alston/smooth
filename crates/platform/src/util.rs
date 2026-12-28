@@ -177,6 +177,26 @@ fn language_name(id: u16) -> String {
     unsafe { windows::Win32::Globalization::LCIDToLocaleName(id as u32, Some(&mut name), 0) };
     text(&name)
 }
+/// The keyboard layout of the window that is typed into. Consoles do not tell theirs.
+pub fn typing_with() -> Option<usize> {
+    unsafe {
+        let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let _ = GetGUIThreadInfo(0, &mut g);
+        let h = if g.hwndFocus.is_invalid() { GetForegroundWindow() } else { g.hwndFocus };
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(h, &mut class).max(0) as usize;
+        if h.is_invalid() || String::from_utf16_lossy(&class[..n]) == "ConsoleWindowClass" {
+            return None;
+        }
+        Some(GetKeyboardLayout(GetWindowThreadProcessId(h, None)).0 as usize).filter(|k| *k != 0)
+    }
+}
+/// The language of a keyboard layout, in its own words.
+pub fn layout_language(layout: usize) -> String {
+    let mut name = [0u16; 85];
+    unsafe { windows::Win32::Globalization::GetLocaleInfoEx(&HSTRING::from(language_name(layout as u16)), windows::Win32::Globalization::LOCALE_SNATIVELANGUAGENAME, Some(&mut name)) };
+    text(&name)
+}
 /// The languages of the keyboards the user can switch between.
 pub fn typed_languages() -> Vec<String> {
     let mut all = [windows::Win32::UI::Input::KeyboardAndMouse::HKL::default(); 32];
