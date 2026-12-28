@@ -79,6 +79,8 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | [Calls on this computer](#calls-on-this-computer) | *Settings → Notifications → Show calls*. Off by default |
 | [3D cards for Alt+Tab](#3d-cards-for-alttab) | *Settings → Appearance → Look of Alt+Tab*. Off by default |
 | Own menu on the desktop | *Settings → Appearance → Desktop*. Off by default |
+| Genie effect for windows | *Settings → Appearance → Motion → Minimise effect*. Off by default |
+| Settings button on the bar | *Settings → Bar → Islands → Settings*. Off by default |
 | Mouse pointers | *Settings → Appearance → Mouse pointer*: three sets in the colours of your theme. Off by default |
 | [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Bar* |
 | [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files* |
@@ -159,7 +161,8 @@ the microphone in Windows, for all programs, and Smooth switches it on again aft
 ### 3D cards for Alt+Tab
 
 The windows stand behind each other like cards. Point at one and it lifts, click it to switch, middle click to close it. Turn the
-wheel or pull the cards with the mouse to go through them. *Pull* sets how far they go, down to not at all.
+wheel or pull the cards with the mouse to go through them. *Pull* sets how far they go, down to not at all. The chosen window has a
+thin outline, and the cards slide on a little when you move through them.
 
 ### Charge of wireless devices
 
@@ -170,6 +173,8 @@ It says so once when one of them runs low.
 
 - It knows devices of many brands, and all those that report their charge to Windows.
 - It only asks, and only devices it knows. It never changes anything on them.
+- You can leave a device out: click the crossed out eye beside it in the panel. It then gives no warning about a low charge either.
+  *Show again* under *Settings → Bar → Islands* brings it back.
 - A few devices do not tell their level. The AJAZZ AK820 Pro tells it only over Bluetooth, not over its receiver.
 
 ### Instant file search
@@ -397,10 +402,17 @@ new version runs with your settings and a running timer.
 
 With the *Liquid* background, *Settings → Appearance* has sliders for the blur, the bend of the edge, its colour fringe and how
 far the glass stretches when it moves. The middle of each slider is the usual look. *Tint* goes down to nothing: the glass is
-clear then, and text and icons turn white over dark windows and dark over bright ones.
+clear then, and text and icons turn white over dark windows and dark over bright ones. These sliders and the one for the icon size
+show their effect when you pause or let go.
 
 *Motion* on the same page sets the speed of everything, or of Alt+Tab, panels, menus, the bar, notifications and previews alone, and how
-long Alt+Tab, the bar and the previews wait.
+long Alt+Tab, the bar and the previews wait. The sliders show speeds in percent and waits in milliseconds.
+
+*Minimise effect*, also under *Motion*, is set to *Windows* at first. With *Genie*, windows are drawn into their icon on the bar when
+you minimise them, and come out of it when you open them again. A click on the bar also plays it for a window that is open behind
+another. A slider named *Genie* then sets its speed.
+
+*Settings → Bar → Islands → Settings* puts a gear on the bar. A click opens the settings, a second one closes them.
 
 *Settings → Bar → Quick settings → Tiles* chooses the tiles. The hotspot, VPN, airplane mode and recording the screen can be added. Only
 the hotspot is switched directly, the other three open what Windows has for them.
@@ -421,6 +433,8 @@ spaces, calendars and accounts stay, and *Undo* brings the old settings back unt
 - Maximised windows fill the whole screen. For a bar that never hides, *Keep space for the bar* makes them end above it.
 - Solid, Live and Wallpaper are neutral grey, and the accent starts as blue.
 - AI usage shows every service in its own colour, and red when a limit is nearly used up. *Settings → AI limits → Colours* turns this off.
+- Once *Claude Code* is chosen under *Settings → AI limits*, Smooth asks it for the limits every ten minutes while *AI limits* is on the
+  bar, and again when you open the panel if the numbers are older than a minute. That uses nothing of your plan.
 - *Settings → Appearance* has the switch for the Transparency effects of Windows, which the glass needs.
 - White icons can be seen on a light bar, and black ones on a dark one.
 - The power panel shows the modes only for a plan that uses them. Windows ignores them in plans such as High performance.
@@ -434,6 +448,7 @@ spaces, calendars and accounts stay, and *Undo* brings the old settings back unt
 - Settings and *Storage* stay open until you close them with the X or <kbd>Esc</kbd>.
 - Empty lists say so in one line.
 - Notifications stay for as many seconds as you choose, or until you close them. *Settings → Notifications → For how long*.
+- A click on a notification of Claude opens the session it is about. If it names none, Claude comes to the front.
 - The box with the limits of coding assistants fits all accounts without scrolling, and the bar shows them as one circle.
 
 ![The new logo](docs/images/fork-logo.svg)
@@ -474,7 +489,7 @@ under *Settings → About*. Everything else in this table goes to the network on
 | Weather with *Use my location* | your position, rounded to about a kilometre, to Open-Meteo |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
-| AI plan limits | the `https://` addresses you add, if any |
+| AI plan limits | the `https://` addresses you add, if any. For Claude Code see below |
 | Lyrics | title, artist, album and length of the song, to [lrclib.net](https://lrclib.net), when the home panel is open and shows a new song. What was found is kept on your computer, for the last 300 songs |
 | Mail | your address and password, to the mail server of that mailbox and nobody else, over an encrypted connection. It stays open while Smooth runs, to hear of new mail. Marking a mail as read or unread goes there too |
 | Phone | see below. Only in your own network, never over a server |
