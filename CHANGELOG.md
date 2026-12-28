@@ -3,7 +3,7 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## Next
+## 0.9.0
 
 - New widget for the bar with two buttons: one mutes every microphone, one mutes the sound. A muted one is red and crossed out. Add it under *Settings, Bar, Islands*, *Microphone and sound*.
 - The file search in Start can sort and narrow down: by date, size, type, folder and drive. Type `type:picture changed:week sort:new`, `size:>1gb` or `in:Documents not:backup`, with or without other words. *Settings, Start and search, Filter buttons* adds buttons for it under the search field.
