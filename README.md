@@ -1,17 +1,100 @@
 <p align="center"><img src="docs/images/banner.avif" width="100%" alt="The bar over changing colours: its glass takes them on while the pill shows a song, a message, the volume and a screenshot"></p>
 <h1 align="center">Smooth</h1>
 
-**A taskbar for Windows 11: glass islands that float at the edge of the screen, and one pill that grows into whatever you need.**
+<p align="center"><b>A floating taskbar for Windows 11, with a launcher, file search and one pill that grows into whatever you need.</b></p>
 
-Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one program file, without an account and
-without a browser inside.
+<p align="center"><a href="https://github.com/basarersek/smooth/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="CHANGELOG.md">What is new</a></p>
 
-This is a modified version of [Smooth by fursonek](https://github.com/fursonek/smooth). It has everything the original added up to its
-version 0.6.0, and the additions listed [below](#what-this-version-adds).
+<p align="center"><sub>One 7 MB file · no account · no browser inside · free and open source · your Windows taskbar comes back when you quit</sub></p>
 
-**[Download smooth.exe](https://github.com/basarersek/smooth/releases/latest)**
+## Features
 
-![The home panel opens from the pill and shows the notifications, then Start opens and finds files, in the dark theme](docs/images/dark.avif)
+### Launcher on Alt+Space
+
+Open apps and files, work out sums, or run a command with <code>&gt;</code>, all from one field.
+
+<img src="docs/images/fork-launcher.gif" width="100%" alt="Animation: the launcher opens in the middle of the screen and finds apps, files, a sum and a command, all made up">
+
+<sub><kbd>Alt</kbd>+<kbd>Space</kbd>, on by default · <a href="#launcher">more</a></sub>
+
+### Genie effect
+
+Windows pour into their icon when you minimise them, so you see where they went.
+
+<img src="docs/images/fork-genie.gif" width="100%" alt="Animation: a window is drawn into its icon on the bar and comes out of it again">
+
+<sub>where: <i>Settings → Appearance → Motion → Minimise effect</i>, off by default · <a href="#genie-animation">more</a></sub>
+
+### 3D Alt+Tab
+
+Your windows stand behind each other like cards, large enough to recognise at once.
+
+<img src="docs/images/fork-cards.gif" width="100%" alt="Animation: cards with made up windows slide past, the chosen one has an outline">
+
+<sub>where: <i>Settings → Appearance → Look of Alt+Tab</i>, off by default · <a href="#3d-cards-for-alttab">more</a></sub>
+
+### Find any file while you type
+
+Search every built in drive without another program, and filter by date, size, type or folder.
+
+<img src="docs/images/fork-search.gif" width="100%" alt="Animation: Start opens, garden *.png is typed, and made up files appear at once with a preview">
+
+<sub>where: Start, just type · mostly 2 to 50 ms for an answer, measured on one computer with 3 million files · <a href="#instant-file-search">more</a></sub>
+
+### Liquid Glass
+
+Clear, live glass that bends the windows behind it and moves like a liquid.
+
+<img src="docs/images/fork-morph.gif" width="100%" alt="Animation: a panel grows out of a drop, in dark and in light glass">
+
+<sub>where: <i>Settings → Appearance → Background → Liquid</i>, off by default · <a href="#liquid-glass-look">more</a></sub>
+
+### Your bar, your way
+
+Add mute buttons, merge islands, and see the charge of your devices and the keyboard language.
+
+<img src="docs/images/fork-islands.gif" width="100%" alt="Animation: islands of the bar merge into one capsule, the microphone is muted, and the pill shows the keyboard language and the volume">
+
+<sub>where: <i>Settings → Bar</i> and <i>Notifications</i>, off by default. The charge is in quick settings · <a href="#more-to-adjust">more</a></sub>
+
+### And more
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/fork-spaces.webp" width="100%" alt="A space with its name, layout, shortcut and apps"><br><a href="#spaces-and-tiling"><b>Spaces</b></a><br>Bring back a set of windows</td>
+<td width="50%" valign="top"><img src="docs/images/fork-phone.webp" width="100%" alt="A made up phone in the settings"><br><a href="#phone"><b>Phone</b></a><br>Notifications and files from your Android phone</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/fork-mail.webp" width="100%" alt="The list of mails and an open mail, all made up"><br><a href="#mail"><b>Mail</b></a><br>The newest mails of your mailboxes, to read</td>
+<td width="50%" valign="top"><img src="docs/images/fork-tools.webp" width="100%" alt="Notes, the calculator, habits and subscriptions with made up entries"><br><a href="#tools"><b>Tools</b></a><br>Notes, habits, stopwatch, calculator and subscriptions</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/fork-storage.webp" width="100%" alt="The storage map with a made up drive"><br><a href="#storage-map"><b>Storage map</b></a><br>See what fills your drive</td>
+<td width="50%" valign="top"><img src="docs/images/fork-scroll.webp" width="100%" alt="The Scrolling page in the settings"><br><a href="#smooth-scrolling"><b>Smooth scrolling</b></a><br>Pages glide in your browser and other programs</td>
+</tr>
+</table>
+
+<sub>The pictures show made up data. How the animations were made is said in <a href="#all-additions">the details</a>.</sub>
+
+## Compared with the original
+
+This version is made from [Smooth 0.6.0 by fursonek](https://github.com/fursonek/smooth), and everything in it is still here.
+
+| Feature | Smooth 0.6.0 | This version |
+|---|---|---|
+| Launcher | no | yes |
+| Genie effect | no | yes |
+| 3D cards for Alt+Tab | no | yes |
+| Liquid Glass look | no | yes |
+| File search | uses the index of Windows | own index of every built in drive, with filters |
+| Spaces and tiling | no | yes |
+| Android phone | no | yes |
+| Mail | no | yes |
+| Notes, habits, stopwatch | no | yes |
+| Charge of wireless devices | no | yes |
+| Smooth scrolling in other programs | no | yes |
+| Alarms | no | yes |
+| Song lyrics | no | yes |
 
 ## Install
 
@@ -38,6 +121,10 @@ Your settings and lists are in `%LOCALAPPDATA%\Smooth`. They are only deleted if
 - If the taskbar or the usual pointer is ever missing, run `smooth.exe --restore`.
 
 ## The basics
+
+Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings.
+
+![The home panel opens from the pill and shows the notifications, then Start opens and finds files, in the dark theme](docs/images/dark.avif)
 
 - **The bar** holds your apps and islands such as the clock, weather, network and AI usage. Drag them to reorder them, the pill too.
 - **The pill** shows what matters now: a song, a timer, the next event, a notification or a login code. Click it for the home panel
@@ -69,7 +156,7 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 
 ![The list of what you copied, then only the pictures, then a new screenshot that grows out of the pill](docs/images/clipboard.avif)
 
-## What this version adds
+## All additions
 
 | Addition | Where to find it |
 |---|---|
@@ -108,7 +195,8 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | [More to adjust](#more-to-adjust) | *Settings → Appearance*, and the end of every settings page |
 | [Smaller changes](#smaller-changes) | always on |
 
-The pictures below are drawn by the program itself with made up data.
+The pictures are drawn by the program itself with made up data. The animations of the launcher, the search, the bar and the panels
+are put together from such pictures. They are not recordings.
 
 ### Spaces and tiling
 
@@ -125,8 +213,6 @@ A space is a set of windows and their places. Open what you need, put it where y
 Spaces open apps, not the files or pages that were in them, and unsaved work does not come back. Windows that run as administrator
 stay where they are.
 
-![A space with its name, layout, shortcut and apps, in dark and in light](docs/images/fork-spaces.webp)
-
 ### Mail
 
 The 30 newest mails from the inbox of each mailbox, in one list. New ones arrive by themselves, and *Tell about new mail* shows them
@@ -138,8 +224,6 @@ like a notification.
 - **You cannot** write, answer or delete. Pictures and attachments are not shown. A button opens the web page of the providers above.
 - **Not possible:** Outlook.com and Microsoft 365. Microsoft only lets in programs that are registered with it.
 
-![The list of mails and an open mail, all made up](docs/images/fork-mail.webp)
-
 ### Phone
 
 An Android phone with the free app [KDE Connect](https://kdeconnect.kde.org) in the same network can work with Smooth. Switch on
@@ -150,8 +234,6 @@ An Android phone with the free app [KDE Connect](https://kdeconnect.kde.org) in 
 - Its charge shows with your other devices.
 - The pill says who is calling and can silence the ringing. It cannot answer or decline.
 - You can send the text you copied, and let the phone ring to find it. It rings until you stop it on the phone.
-
-![A made up phone in the settings, in dark and in light](docs/images/fork-phone.webp)
 
 ![The pill says who is calling on the phone, with the buttons Hide and Silence](docs/images/fork-ringing.webp)
 
@@ -166,8 +248,6 @@ Small tools for the home panel or the bar. Start finds the ones you have switche
 - **Subscriptions:** type `Music 9.99 EUR`. You see the cost per month and when each one renews, and can be reminded before.
 - **Mail**, as [above](#mail).
 
-![Notes, the calculator, habits and subscriptions with made up entries](docs/images/fork-tools.webp)
-
 ### Calls on this computer
 
 When an app on the list, such as Teams, Discord or Zoom, uses the microphone, the pill shows the app and the time. Its button mutes
@@ -180,8 +260,6 @@ the microphone in Windows, for all programs, and Smooth switches it on again aft
 The windows stand behind each other like cards. Point at one and it lifts, click it to switch, middle click to close it. Turn the
 wheel or pull the cards with the mouse to go through them. *Pull* sets how far they go, down to not at all. The chosen window has a
 thin outline, and the cards slide on a little when you move through them.
-
-![Animation: cards with made up windows slide past, the chosen one has an outline](docs/images/fork-cards.gif)
 
 ### Charge of wireless devices
 
@@ -207,8 +285,6 @@ other program and no administrator rights.
   the search field. They are off by default.
 - **Order:** your own files come before what programs brought along, unless you sort by size.
 - **First time:** Smooth reads each drive once. After that it follows what changes.
-
-![Start with made up results for garden *.png](docs/images/fork-search.webp)
 
 Measured on one computer with 3 million files and folders on two drives:
 
@@ -237,6 +313,9 @@ as Start. <kbd>Alt</kbd>+<kbd>Space</kbd> opens and closes it, and <kbd>Esc</kbd
 
 <kbd>Alt</kbd>+<kbd>Space</kbd> no longer opens the small window menu of Windows. A right click on the title bar still does.
 
+The [animation at the top](#launcher-on-altspace) is put together from views the program draws itself, with made up data. It is not a
+recording.
+
 ### Storage map
 
 The map shows what fills a drive: the bigger the block, the bigger the file or folder. Every main folder has its own colour.
@@ -245,8 +324,6 @@ The map shows what fills a drive: the bigger the block, the bigger the file or f
 - Click a file, or right click anything, to open it, show it in its folder or move it to the recycle bin.
 - Smooth always asks before it moves something there. Windows and other folders that must stay are locked.
 - Arrow keys, <kbd>Enter</kbd>, <kbd>Backspace</kbd> and <kbd>Delete</kbd> work too.
-
-![The storage map with a made up drive](docs/images/fork-storage.webp)
 
 ### Mute for one app
 
@@ -271,14 +348,13 @@ hairline of light runs around it. It is off by default.
 
 ![The same panel in dark and in light glass, two app windows shine through it and bend at its edge](docs/images/fork-glass.webp)
 
-The panels are captured from the running program and laid over the two made up windows that were behind them.
+The panels are captured from the running program and laid over the two made up windows that
+were behind them.
 
 The glass also moves like a liquid. A panel grows out of a drop, stretches a little, swings back once and settles. It gives way
 when you press it, and the mark on the chosen tab stretches on its way. Dark and light fade into each other.
 
-![Animation: a panel grows out of a drop, in dark and in light glass](docs/images/fork-morph.webp)
-
-This one is captured from the running program too, over a made up picture, and slowed down.
+The [animation at the top](#liquid-glass) is captured from the running program too, over a made up picture, and slowed down.
 
 ![Home panel with the Liquid look, dark on the left and light on the right](docs/images/fork-look.webp)
 
@@ -306,16 +382,14 @@ Windows are drawn into their icon on the bar when you minimise them, and come ou
 also plays it for a window that is open behind another. Choose *Genie* under *Settings → Appearance → Motion → Minimise effect*. A
 slider named *Genie* then sets its speed. It is off by default.
 
-![Animation: a window is drawn into its icon on the bar and comes out of it again](docs/images/fork-genie.gif)
-
-The animation is put together from pictures with made up windows. It is not a recording.
+The [animation at the top](#genie-effect) is put together from pictures with made up windows. It is not a recording.
 
 ### Tabs that blend
 
 Stash, To do and Notifications blend into each other in place. The panel is not built again. The same happens when you
 open the month. It takes about 250 ms.
 
-![Animation: the list changes from Stash to To do to Notifications](docs/images/fork-tabs.webp)
+![Animation: the list changes from Stash to To do to Notifications](docs/images/fork-tabs.gif)
 
 The animation is put together from still pictures. It is not a recording.
 
@@ -349,8 +423,6 @@ have it everywhere but in the programs you list.
 
 You can set the speed, the glide, the boost for quick turns and the soft start, for all programs or for one alone.
 
-![The Scrolling page in the settings](docs/images/fork-scroll.webp)
-
 Without it, one notch of the wheel is one jump of 120 units. With it, a notch becomes many small steps, one for each frame
 of the screen. At 165 Hz that is a step every 6.06 ms.
 
@@ -372,7 +444,7 @@ volume for that app, they change the volume of the computer.
 The card takes up to three colours from the album cover. You can switch this off with *Settings → Appearance → Colour from
 the album cover*.
 
-![The player with two made up album covers, each gives the card other colours](docs/images/fork-player.webp)
+![The four looks of the player with a made up song, three of them with lyrics](docs/images/fork-player.webp)
 
 *Settings → Home panel* has three more looks, *Waves*, *Picture* and *Compact*, and *Lyrics*, which move along with the song. Lyrics are
 off by default, because they are looked up [online](#privacy). Not every song has them.
@@ -407,7 +479,7 @@ There is also an island for the bar.
 
 Alarms and reminders work only while Smooth runs. They do not wake the computer.
 
-![Alarms, the reminder of an entry, and an alarm that rings in the pill](docs/images/fork-alarms.webp)
+![Alarms, and the reminder of an entry in the calendar](docs/images/fork-alarms.webp)
 
 ### To-dos for agents
 
@@ -457,7 +529,7 @@ show their effect when you pause or let go.
 *Motion* on the same page sets the speed of everything, or of Alt+Tab, panels, menus, the bar, notifications and previews alone, and how
 long Alt+Tab, the bar and the previews wait. The sliders show speeds in percent and waits in milliseconds.
 
-![The sliders for the speeds, with Genie chosen as the minimise effect](docs/images/fork-motion.webp)
+![The page Appearance with the minimise effect and the sliders for the speeds](docs/images/fork-motion.webp)
 
 *Settings → Bar → Islands → Settings* puts a gear on the bar. A click opens the settings, a second one closes them.
 
@@ -477,7 +549,7 @@ the hotspot is switched directly, the other three open what Windows has for them
 A settings page you have changed ends with *Reset this page*. *Settings → About* can reset all of them. Your name, pins,
 spaces, calendars and accounts stay, and *Undo* brings the old settings back until you change something else or leave the page.
 
-![The page Appearance with the sliders for tint, blur, edge and colour fringe, in dark and in light](docs/images/fork-adjust.webp)
+![The page Appearance with the sliders for tint, blur, edge and colour fringe](docs/images/fork-adjust.webp)
 
 ### Smaller changes
 
