@@ -81,9 +81,12 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | Own menu on the desktop | *Settings → Appearance → Desktop*. Off by default |
 | [Genie Animation](#genie-animation) | *Settings → Appearance → Motion → Minimise effect*. Off by default |
 | Settings button on the bar | *Settings → Bar → Islands → Settings*. Off by default |
+| Mute buttons on the bar | *Settings → Bar → Islands → Microphone and sound*. Off by default |
+| Islands that share one capsule | *Settings → Bar → Merge islands*. Off by default |
+| Keyboard language in the pill | *Settings → Notifications → Keyboard language*. Off by default |
 | Mouse pointers | *Settings → Appearance → Mouse pointer*: three sets in the colours of your theme. Off by default |
 | [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Bar* |
-| [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files* |
+| [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files*. *Filter buttons* there are off by default |
 | [Storage map](#storage-map) | type `storage` in Start, or *Free up space* in the disk widget |
 | [Mute for one app](#mute-for-one-app) | quick settings, *Sound* |
 | [Weather where you are](#weather-where-you-are) | *Settings → Weather and accounts*. Your location is off by default |
@@ -197,7 +200,10 @@ Start finds files and folders while you type, on every built in drive. Smooth ke
 other program and no administrator rights.
 
 - **What you can type:** several words in any order, `"exact words"`, and `*.png`. A word may also be the name of a folder above.
-- **Order:** your own files come before what programs brought along.
+- **Sort and narrow down:** by date, size, type, folder and drive. Type `type:picture changed:week sort:new`, `size:>1gb` or
+  `in:Documents not:backup`, with or without other words. *Settings → Start and search → Filter buttons* adds buttons for it under
+  the search field. They are off by default.
+- **Order:** your own files come before what programs brought along, unless you sort by size.
 - **First time:** Smooth reads each drive once. After that it follows what changes.
 
 ![Start with made up results for garden *.png](docs/images/fork-search.webp)
@@ -321,7 +327,8 @@ Choose between the weekday (`Fri 25`), day first (`25/12/26`) and month first (`
 ### Smooth scrolling
 
 Pages glide when you turn the mouse wheel. It is off by default. When you switch it on, it works in Chrome, Edge, Brave
-and Firefox. You can add other programs, or choose *All except these* to have it everywhere but in the programs you list.
+and Firefox, and on all pages of Smooth's own settings. You can add other programs, or choose *All except these* to
+have it everywhere but in the programs you list.
 
 You can set the speed, the glide, the boost for quick turns and the soft start, for all programs or for one alone.
 
@@ -377,8 +384,9 @@ of the screen, on the left, in the middle or on the right. Choose it under *Sett
 **Reminders** come 10 minutes before an event with a time. Change this under *Settings → Notifications*, or switch it off.
 Each entry you add yourself has a bell to give it a reminder of its own.
 
-**Alarms** open with the bell above the calendar. Type `7:30 weekdays gym` to add one. When it rings, the pill has buttons
-to snooze it for 10 minutes and to stop it. There is also an island for the bar.
+**Alarms** open with the bell above the calendar. Type `7:30 weekdays gym` to add one. Click an alarm to name or
+rename it above the days. When it rings, the pill has buttons to snooze it for 10 minutes and to stop it.
+There is also an island for the bar.
 
 Alarms and reminders work only while Smooth runs. They do not wake the computer.
 
@@ -437,6 +445,14 @@ long Alt+Tab, the bar and the previews wait. The sliders show speeds in percent 
 *Settings → Bar → Islands → Settings* puts a gear on the bar. A click opens the settings, a second one closes them.
 
 ![The bar with the gear, in dark and in light](docs/images/fork-gear.webp)
+
+*Settings → Bar → Islands → Microphone and sound* puts two buttons on the bar. One mutes every microphone, the other mutes the sound. A
+muted one is red and crossed out.
+
+With *Settings → Bar → Merge islands*, islands can share one capsule. Drop one onto another to join them, and drag it out to separate it.
+
+*Settings → Notifications → Keyboard language* lets the pill show the language of the keyboard for a moment when you switch it, with
+<kbd>Win</kbd>+<kbd>Space</kbd> or any other shortcut. All three are off by default.
 
 *Settings → Bar → Quick settings → Tiles* chooses the tiles. The hotspot, VPN, airplane mode and recording the screen can be added. Only
 the hotspot is switched directly, the other three open what Windows has for them.
