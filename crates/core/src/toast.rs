@@ -71,6 +71,14 @@ pub fn link(xml: &str) -> Option<String> {
     }
     attr(tag, "launch").filter(|l| is_link(l))
 }
+/// Where a click on a notification of Claude leads: to the session that `group` or `tag` names.
+pub fn session(sender: &str, group: &str, tag: &str) -> Option<String> {
+    let named = |s: &str| {
+        let id = &s[s.find("local_")?..];
+        id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).then(|| format!("claude://code/continue?session={id}"))
+    };
+    sender.starts_with("Claude_").then(|| named(group).or_else(|| named(tag))).flatten()
+}
 /// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
 fn is_link(s: &str) -> bool {
     let Some((scheme, _)) = s.split_once(':') else { return false };
@@ -163,6 +171,13 @@ mod tests {
         assert_eq!(face(r#"<toast><image placement="hero" src="C:\a.png"/><image placement="appLogoOverride" hint-crop="circle" src="C:\b &amp; c.png"/></toast>"#), f(r"C:\b & c.png", true));
         assert_eq!(face("<image src='file:///C%3A%5CTemp%5Cz%C4%85b.png' placement = 'appLogoOverride'/>"), f(r"C:\Temp\ząb.png", false));
         assert_eq!(face(r#"<image id="1" placement="appLogoOverride" src="C:\Temp/x"/>"#), f(r"C:\Temp\x", false));
+    }
+    #[test]
+    fn a_notification_leads_to_its_session() {
+        let to = |group: &str, tag: &str| session("Claude_x!Claude", group, tag);
+        let there = Some("claude://code/continue?session=local_1a-2b".to_string());
+        assert_eq!((to("session-local_1a-2b", ""), to("Notifications", "idle-local_1a-2b")), (there.clone(), there));
+        assert_eq!([to("Notifications", "scheduled-task-1"), to("session-local_1&x=2", ""), session("Mail_x!App", "session-local_1", "")], [None, None, None]);
     }
     #[test]
     fn finds_where_a_click_leads() {

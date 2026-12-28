@@ -9,14 +9,16 @@ use crate::tempo::Tempo;
 use crate::update::{Answer, Trouble};
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
+use smooth_compose::genie::Way;
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
-use smooth_core::charge::{Charge, Warner};
+use smooth_core::charge::{Charge, Kind, Warner};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Again, Agents, Area, Config, DiskShows, Edge, Feel, Glass, Hide, Island, Seat, Theme, Tile};
+use smooth_core::config::{Again, Agents, Area, Config, DiskShows, Edge, Feel, Glass, Hide, Island, Minimise, Seat, Theme, Tile};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::Town;
 use smooth_core::i18n::tr;
+use smooth_core::pace::Redress;
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -124,6 +126,7 @@ struct TrayMenu {
 
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+const REST: u64 = 150;
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
 const LOOKS: (u64, u64) = (50, 400);
@@ -208,6 +211,7 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    still: HashSet<isize>,
     charging: Charging,
     seating: Seating,
     tiler: Tiler,
@@ -225,7 +229,6 @@ pub struct App {
     pub guest: Option<(i32, i32)>,
     /// Cursor position when the switcher opened; hover selection waits until it moves.
     pub switch_cursor: Option<(i32, i32)>,
-    pub rest: Option<smooth_motion::Animated>,
     /// Parts of a wheel step not used yet.
     pub turned: i32,
     pub grab: crate::input::Grab,
@@ -350,6 +353,7 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            still: HashSet::new(),
             charging: Charging::default(),
             seating: Seating::default(),
             tiler: Tiler::default(),
@@ -362,7 +366,6 @@ impl App {
             last: (0, 0),
             guest: None,
             switch_cursor: None,
-            rest: None,
             key_used: false,
             turned: 0,
             grab: crate::input::Grab::None,
@@ -991,6 +994,37 @@ impl App {
         }
         still
     }
+    /// Bring a window to the front, out of its icon if it was minimised.
+    pub fn unfold(&mut self, h: isize) {
+        let out = wins::minimized(h) && wins::place_of(util::hwnd(h)).is_some_and(|seen| self.genie(h, seen, Way::Out));
+        if !out {
+            wins::activate(h);
+        }
+    }
+    /// The same for a click on the bar, where a window behind others comes out of its icon as well.
+    pub fn pull_up(&mut self, h: isize) {
+        let out = self.behind(h) && wins::place_of(util::hwnd(h)).is_some_and(|seen| self.genie(h, seen, Way::Out));
+        if !out {
+            self.unfold(h);
+        }
+    }
+    /// Whether another window lies over it.
+    fn behind(&self, h: isize) -> bool {
+        let place = |h: isize| wins::place_of(util::hwnd(h));
+        let Some(a) = place(h).filter(|_| h != self.st.active && !wins::minimized(h)) else { return false };
+        let over = |b: Rect| a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
+        self.st.wins.iter().take_while(|w| w.hwnd != h).any(|w| !w.minimized && place(w.hwnd).is_some_and(over))
+    }
+    /// Draw a window into its icon while it is minimised, or out of it. Whether there is anything to see.
+    pub fn genie(&mut self, h: isize, seen: Rect, way: Way) -> bool {
+        if self.st.cfg.look.minimise != Minimise::Genie || self.game {
+            return false;
+        }
+        let Some(app) = self.st.owner.get(&h) else { return false };
+        let time = self.motion.area(Area::Minimise).genie();
+        let on = util::monitor_at(seen.cx() as i32, seen.cy() as i32);
+        self.screens.iter_mut().find(|s| s.m.id == on).is_some_and(|s| s.genie(&self.st, time, h, seen, app, way))
+    }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
@@ -1035,6 +1069,7 @@ impl App {
             self.st.active = h;
             self.st.attention.remove(&h);
             self.dirty |= topic::APPS;
+            self.keep_look();
         }
         self.used.0 = self.st.owner.get(&h).cloned().unwrap_or_default();
     }
@@ -1132,6 +1167,11 @@ impl App {
                 self.stir();
                 self.after(Tick::Windows, 40);
             }
+            Msg::Windows(wins::Change::Gone(h, seen)) => {
+                self.genie(h, seen, Way::In);
+                self.stir();
+                self.after(Tick::Windows, 40);
+            }
             Msg::Windows(wins::Change::Dropped(h)) => {
                 self.dropped_window(h);
                 self.stir();
@@ -1203,6 +1243,7 @@ impl App {
                 self.mend_pins();
                 self.windows();
                 self.refresh_search();
+                crate::views::start::prepare(&self.st);
                 self.dirty |= topic::APPS | topic::SEARCH;
             }
             Msg::AppsChanged => {
@@ -1512,7 +1553,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.glass == Glass::Liquid, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.glass == Glass::Liquid || c.look.minimise == Minimise::Genie, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1550,10 +1591,34 @@ impl App {
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
+        let mut spaces = st.cfg.spaces.clone();
+        for a in spaces.list.iter_mut().flat_map(|s| &mut s.apps) {
+            a.app = mend(std::slice::from_ref(&a.app)).remove(0);
+        }
         st.taskbar_pins = mend(&st.taskbar_pins);
-        self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
+        self.set(|c| (c.bar.pins, c.bar.start_pins, c.spaces) = (bar, start, spaces));
     }
 
+    /// Windows draws no minimising of its own for the windows that Genie draws.
+    fn still(&mut self) {
+        let on = self.st.cfg.look.minimise == Minimise::Genie;
+        let now: HashSet<isize> = self.st.wins.iter().filter(|_| on).map(|w| w.hwnd).collect();
+        now.difference(&self.still).for_each(|h| wins::animates(*h, false));
+        self.still.difference(&now).for_each(|h| wins::animates(*h, true));
+        self.still = now;
+        let wins = &self.st.wins;
+        for s in &mut self.screens {
+            s.kept.retain(|h, _| on && wins.iter().any(|w| w.hwnd == *h && w.minimized));
+        }
+        self.keep_look();
+    }
+    fn keep_look(&mut self) {
+        let front = self.st.wins.iter().find(|w| w.hwnd == self.st.active && !w.minimized);
+        let front = front.filter(|_| self.st.cfg.look.minimise == Minimise::Genie && !self.game).map(|w| (w.hwnd, w.monitor));
+        for s in &mut self.screens {
+            s.watch(front.filter(|f| f.1 == s.m.id).map(|f| f.0));
+        }
+    }
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
         let list = self.lister.list();
@@ -1612,6 +1677,7 @@ impl App {
         self.seat_new();
         self.tile_new();
         self.windows_changed();
+        self.still();
     }
     fn is_game(&self, exe: &str) -> bool {
         exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(exe)
@@ -2419,10 +2485,19 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             self.look();
+            if was.look.minimise != now.look.minimise {
+                self.reserve();
+                self.still();
+            }
             if was.look.glass != now.look.glass {
                 self.wallpaper();
             }
-            self.after(Tick::Restyle, 25);
+            match was.look.redress(&now.look) {
+                _ if was.general.language != now.general.language => self.after(Tick::Restyle, 25),
+                Redress::Never => {}
+                Redress::AtRest => self.later(Tick::Restyle, REST),
+                Redress::Now => self.after(Tick::Restyle, 25),
+            }
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
@@ -2495,16 +2570,22 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
+        if was.bar.hidden_devices != now.bar.hidden_devices {
+            self.show_charges();
+        }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify {
             self.after(Tick::Restyle, 0);
+        } else if was.bar.icon_size != now.bar.icon_size {
+            self.later(Tick::Restyle, REST);
         }
-        self.dirty = topic::ALL;
+        let slid = was.look != now.look && was.look.redress(&now.look) != Redress::Now && was == (Config { look: was.look.clone(), ..now });
+        self.dirty |= if slid { topic::VIEW } else { topic::ALL };
     }
 
     pub fn save(&mut self) {
@@ -2544,6 +2625,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.still.drain().for_each(|h| wins::animates(h, true));
         self.screen_time();
         self.save();
         audio::stop_listening();

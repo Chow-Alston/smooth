@@ -8,6 +8,7 @@ use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
 use smooth_compose::desktop::{area, frames, pictures};
+use smooth_compose::genie::{Genie, Path, Picture, Watch, Way};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held};
 use smooth_compose::{Amount, Backdrop, Bitmap, Desktop, Gfx, GlassStyle, Layer};
@@ -18,6 +19,7 @@ use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
 use smooth_platform::util::Monitor;
 use smooth_platform::wins::{self, Landing};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -181,6 +183,10 @@ pub struct Overlay {
     leaving: Vec<(Surface, Option<Carrier>)>,
     /// Drag previews fading out after a drop, and when to remove them.
     fading_drags: Vec<(ContainerVisual, Instant)>,
+    genies: Vec<Genie>,
+    /// How the windows looked that were minimised here.
+    pub kept: HashMap<isize, Picture>,
+    watched: Option<Watch>,
     /// Only one screenshot can own the pill. Fading clipboard drags are independent.
     shot_flight: Option<ContainerVisual>,
     /// What is being dragged out of the stash.
@@ -252,6 +258,9 @@ impl Overlay {
             target: None,
             leaving: vec![],
             fading_drags: vec![],
+            genies: vec![],
+            kept: HashMap::new(),
+            watched: None,
             shot_flight: None,
             held: None,
             region: vec![],
@@ -904,6 +913,50 @@ impl Overlay {
         self.shot_flight = Some(v);
         Some(time)
     }
+    fn icon(&self, app: &str) -> Option<Rect> {
+        let s = self.surface(Slot::Bar(Island::Apps)).filter(|_| self.side.shows(Island::Apps))?;
+        s.page.out.sprites.iter().find(|p| p.key == app).map(|p| px(p.r.offset(s.rect.x, s.rect.y), self.scale))
+    }
+    /// Have a picture of this window ready for when it is minimised.
+    pub fn watch(&mut self, h: Option<isize>) {
+        if self.watched.as_ref().map(|w| w.source) != h {
+            self.watched = h.and_then(|h| Watch::new(&self.gfx, self.show, h, Instant::now()).ok());
+        }
+    }
+    /// Whether the window is on its way now.
+    pub fn genie(&mut self, st: &State, time: Duration, source: isize, seen: Rect, app: &str, way: Way) -> bool {
+        if time.is_zero() || self.side == Side::Gone {
+            return false;
+        }
+        if self.genies.iter().any(|g| g.source == source && g.way == way) {
+            return true;
+        }
+        let to = self.icon(app).unwrap_or_else(|| {
+            let size = st.cfg.bar.icon_size * self.scale;
+            let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 } else { -size };
+            rect((self.m.w as f32 - size) / 2.0, y, size, size)
+        });
+        let shadow = if wins::at(source).is_some_and(|a| a.1) { 0.0 } else { self.scale };
+        let path = Path { from: seen.offset(-self.m.x as f32, -self.m.y as f32), to, time, shadow };
+        let running = self.genies.iter().position(|g| g.source == source);
+        let last = match way {
+            Way::In => self.watched.as_ref().filter(|w| w.source == source).and_then(|w| w.picture(seen)),
+            Way::Out => running.and_then(|i| self.genies[i].picture()).or_else(|| self.kept.get(&source).cloned()),
+        };
+        let made = match (last.filter(|p| p.lasts(&self.gfx)), way) {
+            (Some(last), _) => Genie::painted(&self.gfx, source, last, path, way),
+            (None, _) => Genie::taken(&self.gfx, self.show, source, path, way),
+        };
+        let Some(mut g) = made.ok().filter(|g| self.windows.Children().and_then(|k| k.InsertAtBottom(&g.root)).is_ok()) else { return false };
+        if let Some(i) = running {
+            let old = self.genies.remove(i);
+            let _ = old.root.Parent().and_then(|p| p.Children()?.Remove(&old.root));
+        }
+        let seen = there(&g);
+        g.step(Instant::now(), seen);
+        self.genies.push(g);
+        true
+    }
     /// Something has landed in the pill or on the card: it gives way for a moment.
     pub fn land(&self, motion: Motion) {
         let pill = || self.surface(Slot::Bar(Island::Pill)).filter(|_| self.side.shows(Island::Pill));
@@ -948,13 +1001,43 @@ impl Overlay {
             now < *t
         });
         soon(self.fading_drags.iter().map(|f| f.1).min());
+        let mut busy = None;
+        self.genies.retain_mut(|g| {
+            let t = g.step(now, there(g));
+            if g.lands(now) || (t.is_none() && g.waits()) {
+                wins::activate(g.source);
+            }
+            busy = busy.max(t);
+            if t.is_none() {
+                if let Some(p) = g.picture().filter(|_| g.way == Way::In) {
+                    self.kept.insert(g.source, p);
+                }
+                let _ = g.root.Parent().and_then(|p| p.Children()?.Remove(&g.root));
+            }
+            t.is_some()
+        });
+        soon(busy);
+        let moving = busy.or_else(|| self.surfaces().any(|s| s.glass.moving(now)).then(|| now + Duration::from_millis(100)));
+        if let Some(w) = &mut self.watched {
+            if let Some(t) = moving {
+                w.wait(t);
+            }
+            match w.step(&self.gfx, self.show, !wins::minimized(w.source), now) {
+                Ok(t) => soon(Some(t)),
+                Err(_) => self.watched = None,
+            }
+        }
+        // New pictures behind the glass would take the frames Genie needs.
+        if busy.is_some() {
+            self.behind_at = self.behind_at.max(busy);
+        }
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
             self.stir();
             win::visible(self.show, false);
         }
         soon(self.hide_at);
-        if self.behind_at.is_some_and(|t| now >= t) || self.uncovered(now) {
+        if busy.is_none() && (self.behind_at.is_some_and(|t| now >= t) || self.uncovered(now)) {
             self.look_behind(now);
         }
         soon(self.behind_at);
@@ -972,11 +1055,20 @@ impl Overlay {
 
 impl Drop for Overlay {
     fn drop(&mut self) {
+        self.genies.iter().filter(|g| g.waits()).for_each(|g| wins::activate(g.source));
         self.strip = None;
         crate::uia::forget(self.input);
         crate::drop::refuse(self.input);
         win::destroy(self.input);
         win::destroy(self.show);
+    }
+}
+
+/// Whether the real window is where Genie starts from, or where it ends.
+fn there(g: &Genie) -> bool {
+    match g.way {
+        Way::In => !wins::minimized(g.source),
+        Way::Out => wins::in_front(g.source),
     }
 }
 

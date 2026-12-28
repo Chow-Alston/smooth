@@ -5,14 +5,7 @@ pub const RELAXED: f32 = 0.25;
 pub const NORMAL: f32 = 0.5;
 pub const SNAPPY: f32 = 0.75;
 pub const AT_ONCE: f32 = 1.0;
-const STOPS: [f32; 5] = [0.0, RELAXED, NORMAL, SNAPPY, AT_ONCE];
-const NAMES: [(f32, &str); 4] = [(0.375, "Relaxed"), (0.625, "Normal"), (AT_ONCE, "Snappy"), (f32::INFINITY, "At once")];
-const CATCH: f32 = 0.02;
 const WAIT_STEP: f32 = 10.0;
-
-pub fn name(place: f32) -> &'static str {
-    NAMES.iter().find(|n| place < n.0).map_or("", |n| n.1)
-}
 
 impl Area {
     pub fn lead(self) -> f32 {
@@ -32,7 +25,27 @@ impl Area {
     }
 }
 
+/// When the glass has to be made again after a change of the look. That takes longer than a frame,
+/// and a slider asks many times a second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Redress {
+    Never,
+    AtRest,
+    Now,
+}
 impl Look {
+    pub fn redress(&self, o: &Look) -> Redress {
+        let plain = Look { speed: o.speed, speeds: o.speeds.clone(), waits: o.waits.clone(), pull: o.pull, pointer_size: o.pointer_size, ..self.clone() };
+        if plain == *o {
+            return Redress::Never;
+        }
+        let slid = Look { tint: o.tint, blur: o.blur, bend: o.bend, fringe: o.fringe, flex: o.flex, ..plain };
+        if slid == *o {
+            Redress::AtRest
+        } else {
+            Redress::Now
+        }
+    }
     pub fn speed_of(&self, a: Area) -> f32 {
         self.speeds.get(&a).copied().unwrap_or(self.speed)
     }
@@ -65,11 +78,10 @@ impl Pace {
     }
     pub fn turn(self, c: &mut Config, place: f32) {
         let l = &mut c.look;
-        let caught = |to: f32| (place - to).abs() < CATCH;
-        let place = STOPS.into_iter().find(|s| caught(*s)).unwrap_or(place);
+        let shown = |v: f32| (v * 100.0).round();
         match self {
             Pace::All => l.speed = place,
-            Pace::Speed(a) if caught(l.speed) => {
+            Pace::Speed(a) if shown(place) == shown(l.speed) => {
                 l.speeds.remove(&a);
             }
             Pace::Speed(a) => {
@@ -115,15 +127,26 @@ mod tests {
         assert_eq!((l.wait_of(Area::AltTab), l.wait_of(Area::Menus)), (300, 0));
     }
     #[test]
+    fn a_slider_makes_new_glass_only_when_the_glass_changes_and_then_at_rest() {
+        let after = |f: fn(&mut Look)| {
+            let (was, mut now) = (Look::default(), Look::default());
+            f(&mut now);
+            was.redress(&now)
+        };
+        assert_eq!([after(|l| l.pull = 0.1), after(|l| l.speed = 0.1), after(|l| l.pointer_size = 2.0)], [Redress::Never; 3]);
+        assert_eq!([after(|l| l.tint = 0.1), after(|l| (l.blur, l.pull) = (0.1, 0.1))], [Redress::AtRest; 2]);
+        assert_eq!(after(|l| (l.tint, l.accent) = (0.1, "#ff0000".into())), Redress::Now);
+    }
+    #[test]
     fn a_part_follows_until_it_is_moved_and_again_when_put_back() {
         let mut c = Config::default();
         Pace::All.turn(&mut c, 0.74);
-        assert_eq!((c.look.speed, c.look.speed_of(Area::Menus)), (SNAPPY, SNAPPY));
+        assert_eq!((c.look.speed, c.look.speed_of(Area::Menus)), (0.74, 0.74));
         Pace::Speed(Area::Menus).turn(&mut c, 0.3);
         Pace::Wait(Area::Bar).turn(&mut c, 0.0);
-        assert_eq!((c.look.speed_of(Area::Menus), c.look.speed_of(Area::Panels), c.look.wait_of(Area::Bar)), (0.3, SNAPPY, 0));
+        assert_eq!((c.look.speed_of(Area::Menus), c.look.speed_of(Area::Panels), c.look.wait_of(Area::Bar)), (0.3, 0.74, 0));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
-        Pace::Speed(Area::Menus).turn(&mut c, SNAPPY);
+        Pace::Speed(Area::Menus).turn(&mut c, 0.742);
         for a in [Area::AltTab, Area::Previews, Area::Bar] {
             Pace::Wait(a).turn(&mut c, 1.0);
             let (usual, longest) = a.wait().unwrap();

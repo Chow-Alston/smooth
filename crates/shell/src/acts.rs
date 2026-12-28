@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, movable, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_compose::genie::Way;
 use smooth_core::alarm::Remind;
 use smooth_core::config::Alerts;
 use smooth_core::edit::TextBox;
@@ -138,7 +139,7 @@ impl App {
             }
             Act::Window(h) => {
                 self.close(false);
-                wins::activate(h);
+                self.pull_up(h);
             }
             Act::ShowDesktop => self.show_desktop(),
             Act::CloseWindow(h) => {
@@ -519,18 +520,21 @@ impl App {
             Some(i) if w.len() == 1 => {
                 self.close(false);
                 self.poke(id, Poke::Dip);
+                if let Some(seen) = wins::place_of(util::hwnd(w[i])) {
+                    self.genie(w[i], seen, Way::In);
+                }
                 wins::minimize(w[i]);
             }
             Some(_) => {
                 self.close(false);
                 self.poke(id, Poke::Hop(STEP));
                 // The one at the very back comes next, so clicking again goes through all of them.
-                wins::activate(*w.last().unwrap());
+                self.pull_up(*w.last().unwrap());
             }
             None => {
                 self.close(false);
                 self.poke(id, Poke::Hop(STEP));
-                wins::activate(first);
+                self.pull_up(first);
             }
         }
     }
@@ -543,7 +547,7 @@ impl App {
         };
         self.close(false);
         self.poke(id, Poke::Hop(STEP));
-        wins::activate(w);
+        self.pull_up(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();

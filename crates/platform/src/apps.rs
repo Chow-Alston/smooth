@@ -3,7 +3,7 @@ use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
 use smooth_core::removal::{self, Entries, Entry, Remove};
-use smooth_core::tasks::Shortcut;
+use smooth_core::tasks::{plain, Shortcut};
 use std::path::{Path, PathBuf};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -80,7 +80,7 @@ pub fn installed() -> Vec<App> {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
                 }
-                out.push((a, !get(&PKEY_Link_Arguments).is_empty()));
+                out.push((a, !plain(&get(&PKEY_Link_Arguments))));
             }
             Ok(out)
         }
@@ -408,7 +408,7 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
         if id.is_empty() {
             id = file.clone();
         }
-        let plain = prop(&i, &PKEY_Link_Arguments).is_empty();
+        let plain = plain(&prop(&i, &PKEY_Link_Arguments));
         (!id.is_empty()).then_some(Shortcut { id, program: if plain { target } else { String::new() }, file })
     }
 }

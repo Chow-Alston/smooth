@@ -1,6 +1,7 @@
 //! A second, tiny process that waits for the first one to end. However that happens, the
 //! Windows taskbar comes back.
-use smooth_platform::{pointer, taskbar, util};
+use smooth_core::config::{Config, Minimise};
+use smooth_platform::{pointer, taskbar, util, wins};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::Duration;
@@ -53,6 +54,9 @@ pub fn watch(pid: u32) {
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         restore();
+        if Config::load(&crate::app::file("config.toml")).look.minimise == Minimise::Genie {
+            wins::Lister::default().list().iter().for_each(|w| wins::animates(w.hwnd, true));
+        }
     }
     let second = Duration::from_secs(1);
     std::thread::sleep(second * 2);

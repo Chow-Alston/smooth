@@ -3,6 +3,7 @@
 pub mod deck;
 pub mod desktop;
 pub mod effect;
+pub mod genie;
 pub mod gfx;
 pub mod glass;
 mod ink;

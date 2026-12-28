@@ -16,7 +16,7 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
         Page::Look => c.look = usual.look,
         Page::Bar => {
             let b = c.bar;
-            c.bar = Bar { pins: b.pins, hidden_apps: b.hidden_apps, icons: b.icons, start_pins: b.start_pins, ..usual.bar };
+            c.bar = Bar { pins: b.pins, hidden_apps: b.hidden_apps, hidden_devices: b.hidden_devices, icons: b.icons, start_pins: b.start_pins, ..usual.bar };
             c.quick = usual.quick;
         }
         Page::Scroll => c.scroll = Scroll { own: c.scroll.own, ..usual.scroll },
@@ -61,6 +61,7 @@ mod tests {
         c.bar.start_pins = Some(vec!["b".into()]);
         c.bar.icons.insert("a".into(), "a.png".into());
         c.bar.hidden_apps = vec!["c".into()];
+        c.bar.hidden_devices.insert("d".into(), "Mouse".into());
         c.weather.town = Some(Town { name: "Oslo".into(), region: "NO".into(), lat: 59.9, lon: 10.7 });
         c.feeds.calendars = vec!["https://example.com/a.ics".into()];
         c.feeds.github = "ada".into();
@@ -102,6 +103,7 @@ mod tests {
                 accent: "#ffffff".into(),
                 font: "Arial".into(),
                 switcher: Switching::Cards,
+                minimise: Minimise::Genie,
                 pull: 0.5,
                 style: MotionStyle::Calm,
                 speed: 0.75,
@@ -155,7 +157,7 @@ mod tests {
     fn kept(c: &Config) -> impl PartialEq + std::fmt::Debug {
         let (g, b, c) = (c.general.clone(), c.bar.clone(), c.clone());
         (
-            (g.name, g.welcomed, b.pins, b.start_pins, b.icons, b.hidden_apps),
+            (g.name, g.welcomed, b.pins, b.start_pins, b.icons, b.hidden_apps, b.hidden_devices),
             (c.weather.town, c.feeds.calendars, c.feeds.github, c.ai.sources, c.ai.accounts, c.scroll.own, c.games.exes),
             (c.spaces, c.reopen.except, c.tiling.except, c.mail.accounts),
         )

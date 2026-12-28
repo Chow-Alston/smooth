@@ -86,6 +86,7 @@ thread_local! {
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static GUEST: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
+    static PLACING: Cell<bool> = const { Cell::new(false) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
 }
 
@@ -236,6 +237,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 if m == WM_KEYDOWN {
                     return LRESULT(0);
                 }
+            }
+            WM_WINDOWPOSCHANGING if !PLACING.get() => {
+                (*(l.0 as *mut WINDOWPOS)).flags |= SWP_NOMOVE | SWP_NOSIZE;
             }
             WM_SYSCOMMAND | WM_CLOSE => return LRESULT(0),
             WM_IME_SETCONTEXT => {
@@ -391,11 +395,14 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         Ok((id(show), id(input)))
     }
 }
-/// Move and resize a window without activating or redrawing it.
+/// Move and resize a window without activating or redrawing it. Nobody else may: Windows pushes windows out of a strip
+/// that is kept free at the edge, and ours belong there.
 pub fn place(h: isize, x: i32, y: i32, w: i32, h_px: i32) {
+    PLACING.set(true);
     unsafe {
         let _ = SetWindowPos(hwnd(h), None, x, y, w, h_px, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOOWNERZORDER);
     }
+    PLACING.set(false);
 }
 /// Let the window take clicks in these rounded boxes (`left, top, right, bottom, radius`) only.
 pub fn region(input: isize, origin: (i32, i32), boxes: &[(i32, i32, i32, i32, i32)]) {
@@ -567,6 +574,24 @@ mod tests {
     fn send(kind: usize, bytes: &[u8], size: usize) -> isize {
         let c = COPYDATASTRUCT { dwData: kind, cbData: size as u32, lpData: bytes.as_ptr() as _ };
         unsafe { proc(HWND::default(), WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize)) }.0
+    }
+    #[test]
+    fn only_we_move_the_window_that_takes_the_clicks() {
+        let _ = register();
+        let (show, input) = pair(0, 0, 400, 300).unwrap();
+        let at = || unsafe {
+            let mut r = RECT::default();
+            GetWindowRect(hwnd(input), &mut r).unwrap();
+            (r.left, r.top, r.right - r.left, r.bottom - r.top)
+        };
+        place(input, 40, 230, 300, 70);
+        assert_eq!(at(), (40, 230, 300, 70));
+        unsafe { SetWindowPos(hwnd(input), None, 40, 155, 200, 60, SWP_NOZORDER | SWP_NOACTIVATE).unwrap() };
+        assert_eq!(at(), (40, 230, 300, 70));
+        place(input, 20, 230, 340, 70);
+        assert_eq!(at(), (20, 230, 340, 70));
+        destroy(input);
+        destroy(show);
     }
     #[test]
     fn a_guest_is_where_the_pointer_is_not() {

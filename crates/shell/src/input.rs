@@ -16,7 +16,7 @@ use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
 use smooth_core::places::Places;
 use smooth_core::{rect, Rect};
-use smooth_motion::Animated;
+use smooth_motion::{Animated, Spring};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -68,7 +68,11 @@ const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 const CARD_DRAG: f32 = 6.0;
 const LOWERED: f32 = 0.25;
-const FLING: f32 = 0.12;
+const FLING: f32 = 0.2;
+const SLIDES: f32 = 4.0;
+const FASTEST: f32 = 40.0;
+const SLOWEST: f32 = 0.4;
+const ROLLS: f32 = 0.9;
 const PACE_OVER: f32 = 0.03;
 const STOPPED: Duration = Duration::from_millis(60);
 /// A click on a preview may be a hurried one.
@@ -1306,7 +1310,7 @@ impl App {
                 let to = self.st.aimed();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
-                    wins::activate(h);
+                    self.unfold(h);
                 }
             }
         }
@@ -1336,12 +1340,26 @@ impl App {
         });
     }
     fn choose(&mut self, by: isize) {
-        let n = self.st.switch.len();
+        let (n, now) = (self.st.switch.len(), Instant::now());
+        let (slid, pace) = self.st.slide.map_or((0.0, 0.0), |s| s.at(now));
+        let was = self.st.selected as f32 + slid;
         self.unpoint();
         if n > 0 {
             self.st.selected = (self.st.selected as isize + by).rem_euclid(n as isize) as usize;
+            let from = was - self.st.selected as f32;
+            if self.st.in_cards() && self.panel() == Some(&What::Switcher) && from.abs() <= SLIDES {
+                self.slide_home(from, pace, self.motion.of(&What::Switcher).coast());
+            }
             self.dirty |= topic::VIEW;
         }
+    }
+    /// Let the cards slide home from `from` cards away, at `pace` cards a second.
+    fn slide_home(&mut self, from: f32, pace: f32, on: Option<Spring>) {
+        let now = Instant::now();
+        let mut slide = Animated::new(from);
+        slide.push(pace);
+        slide.go(now, 0.0, on);
+        self.st.slide = Some(slide).filter(|s| !s.settled(now));
     }
     fn pulls(&self, n: usize, slot: Slot) -> bool {
         self.st.cfg.look.pull > 0.0 && self.st.in_cards() && self.screens[n].surface(slot).is_some_and(|s| s.what == What::Switcher)
@@ -1352,7 +1370,7 @@ impl App {
     }
     fn take_cards(&mut self, x: f32) {
         let now = Instant::now();
-        let at = self.st.selected as f32 + self.rest.take().map_or(0.0, |r| r.value(now));
+        let at = self.st.selected as f32 + self.st.slide.take().map_or(0.0, |s| s.value(now));
         self.switch_cursor = Some(self.pointer());
         self.st.swing = Swing { slid: 0.0, lift: 1.0, held: true };
         self.grab = Grab::Cards(Pull { from: x, at, last: (x, now), pace: 0.0 });
@@ -1386,14 +1404,19 @@ impl App {
         self.dirty |= topic::VIEW;
         let Some(per) = self.cards_per() else { return };
         let pace = if now - p.last.1 < STOPPED { p.pace } else { 0.0 };
-        let to = pulled(at, pace * FLING * per, self.st.switch.len()).0;
+        let far = (pace * FLING * per).clamp(-SLIDES, SLIDES);
+        let to = pulled(at, far, self.st.switch.len()).0;
         self.st.selected = to;
-        let mut rest = Animated::new(at - to as f32);
-        rest.go(now, 0.0, self.motion.of(&What::Switcher).follow());
-        self.rest = Some(rest);
+        let (from, pace) = (at - to as f32, -pace * per);
+        // Rolling out: the speed it has left decides how long it takes.
+        let on = self.motion.of(&What::Switcher).coast().map(|s| match pace * from < 0.0 {
+            true => Spring::new((pace / from).abs().clamp(s.omega * SLOWEST, s.omega), s.zeta.max(ROLLS)),
+            false => s,
+        });
+        self.slide_home(from, pace.clamp(-FASTEST, FASTEST), on);
     }
     fn unpoint(&mut self) {
-        self.rest = None;
+        self.st.slide = None;
         self.st.pointed = None;
         if self.st.in_cards() {
             self.switch_cursor = Some(self.pointer());
@@ -1415,7 +1438,7 @@ impl App {
         self.cancel(Tick::Switcher);
         keys::SWITCHING.store(false, Relaxed);
         self.st.switch = Places::default();
-        (self.st.pointed, self.st.swing, self.rest) = (None, Swing::default(), None);
+        (self.st.pointed, self.st.swing, self.st.slide) = (None, Swing::default(), None);
         self.switch_all.clear();
     }
     pub fn close_window(&mut self, h: isize) {
@@ -1435,6 +1458,7 @@ impl App {
             let now: Vec<isize> = here.chain(new.iter().filter(|h| self.fits(**h))).copied().collect();
             let was = self.st.switch.get(self.st.selected).copied();
             if self.st.switch.sync(&now) {
+                self.st.slide = None;
                 self.st.selected = self.st.switch.choice(was, self.st.selected);
                 self.hover = self.hover.filter(|_| !self.st.in_cards());
                 self.dirty |= topic::VIEW | topic::TURN;

@@ -6,7 +6,7 @@ use crate::desktop::Scene;
 use crate::effect::Effect;
 use crate::gfx::Gfx;
 use crate::ink::Ink;
-use crate::lens::{self, Refraction};
+use crate::lens::Refraction;
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -294,8 +294,7 @@ impl Glass {
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
             Backdrop::Desktop(d) => {
                 let unit = s.liquid.unwrap_or(1.0);
-                let patch = d.patch(c, lens::reach(unit, s.amount.bend), |e| self.expr(e))?;
-                let bent = Refraction::new(c, &self.props, patch, unit, s.amount)?;
+                let bent = Refraction::new(c, &self.props, d, unit, s.amount)?;
                 let stack = self.backdrop.Parent()?.Children()?;
                 stack.InsertAbove(&bent.visual, &self.backdrop)?;
                 d.veil(&bent.visual, &self.backdrop)?;

@@ -8,6 +8,8 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::LibraryLoader::*;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, GetWindowRect, IsIconic, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED};
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
 
@@ -21,13 +23,14 @@ pub(crate) fn shared() -> Option<Shared> {
     }
 }
 
-pub(crate) fn whole(w: i32, h: i32) -> DWM_THUMBNAIL_PROPERTIES {
+/// `from`: where the picture begins in the window, its invisible border included.
+fn part(from: POINT, size: SIZE) -> DWM_THUMBNAIL_PROPERTIES {
     const ENABLE_3D: u32 = 0x400_0000;
-    let all = RECT { left: 0, top: 0, right: w, bottom: h };
+    let at = |p: POINT| RECT { left: p.x, top: p.y, right: p.x + size.cx, bottom: p.y + size.cy };
     DWM_THUMBNAIL_PROPERTIES {
         dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
-        rcDestination: all,
-        rcSource: all,
+        rcDestination: at(POINT::default()),
+        rcSource: at(from),
         opacity: 255,
         fVisible: true.into(),
         ..Default::default()
@@ -40,11 +43,11 @@ pub struct Live {
 }
 
 impl Live {
-    pub(crate) fn new(gfx: &Gfx, win: HWND, source: isize, w: i32, h: i32) -> Result<Live> {
+    pub(crate) fn new(gfx: &Gfx, win: HWND, source: isize, from: POINT, size: SIZE) -> Result<Live> {
         let (Some(make), Some(device)) = (shared(), gfx.device()) else { return Err(E_NOINTERFACE.into()) };
         let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
         unsafe {
-            make(win, HWND(source as _), 2, &whole(w, h), device.as_raw(), &mut v, &mut id).ok()?;
+            make(win, HWND(source as _), 2, &part(from, size), device.as_raw(), &mut v, &mut id).ok()?;
             let visual = if v.is_null() { Err(E_NOINTERFACE.into()) } else { IUnknown::from_raw(v).cast::<Visual>() };
             if visual.is_err() {
                 let _ = DwmUnregisterThumbnail(id);
@@ -52,8 +55,8 @@ impl Live {
             Ok(Live { visual: visual?, id })
         }
     }
-    pub(crate) fn resize(&self, w: i32, h: i32) -> Result<()> {
-        unsafe { DwmUpdateThumbnailProperties(self.id, &whole(w, h)) }
+    pub(crate) fn resize(&self, from: POINT, size: SIZE) -> Result<()> {
+        unsafe { DwmUpdateThumbnailProperties(self.id, &part(from, size)) }
     }
 }
 impl Drop for Live {
@@ -64,12 +67,28 @@ impl Drop for Live {
     }
 }
 
-fn size_of(win: HWND, source: isize) -> Result<SIZE> {
+pub(crate) fn size_of(win: HWND, source: isize) -> Result<SIZE> {
     unsafe {
         let id = DwmRegisterThumbnail(win, HWND(source as _))?;
         let size = DwmQueryThumbnailSourceSize(id);
         let _ = DwmUnregisterThumbnail(id);
         size.and_then(|s| if s.cx > 0 && s.cy > 0 { Ok(s) } else { Err(E_FAIL.into()) })
+    }
+}
+
+/// Where the visible part of a window begins. Most have an invisible border to be resized by.
+pub(crate) fn start_of(source: isize) -> POINT {
+    let (h, mut all, mut seen) = (HWND(source as _), RECT::default(), RECT::default());
+    let mut place = WINDOWPLACEMENT { length: size_of_val(&WINDOWPLACEMENT::default()) as u32, ..Default::default() };
+    unsafe {
+        // Minimised, it no longer says that its border was off the screen.
+        if IsIconic(h).as_bool() && GetWindowPlacement(h, &mut place).is_ok() && place.flags.contains(WPF_RESTORETOMAXIMIZED) {
+            let dpi = GetDpiForWindow(h);
+            let side = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            return POINT { x: side, y: side };
+        }
+        let known = GetWindowRect(h, &mut all).and_then(|_| DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut seen as *mut _ as _, size_of_val(&seen) as u32));
+        known.map_or(POINT::default(), |_| POINT { x: (seen.left - all.left).max(0), y: (seen.top - all.top).max(0) })
     }
 }
 
@@ -90,7 +109,7 @@ impl Preview {
         let q = at.center((w * k).round(), (h * k).round());
         let fills = rect(q.x.round(), q.y.round(), q.w, q.h);
 
-        let live = Live::new(gfx, win, source, size.cx, size.cy)?;
+        let live = Live::new(gfx, win, source, start_of(source), size)?;
         live.visual.SetScale(Vector3 { X: k, Y: k, Z: 1.0 })?;
         let c = &gfx.compositor;
         let visual = c.CreateContainerVisual()?;
@@ -115,5 +134,18 @@ impl Preview {
     }
     fn put(&self, on: Option<Spring>) -> Result<()> {
         glide(&self.visual, self.fills.x, self.fills.y, on)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_leaves_out_the_invisible_border() {
+        let p = part(POINT { x: 8, y: 8 }, SIZE { cx: 2560, cy: 1392 });
+        let (source, drawn) = (p.rcSource, p.rcDestination);
+        assert_eq!(source, RECT { left: 8, top: 8, right: 2568, bottom: 1400 });
+        assert_eq!(drawn, RECT { left: 0, top: 0, right: 2560, bottom: 1392 });
     }
 }

@@ -183,7 +183,10 @@ pub struct Fan {
     pub centre: (f32, f32),
     pub cards: Vec<(isize, isize, Drawn)>,
     pub up: Option<isize>,
+    pub aimed: Option<isize>,
     pub swing: smooth_core::fan::Swing,
+    /// How far the cards still are from their places.
+    pub slide: Option<smooth_motion::Animated>,
 }
 
 /// Everything a view declares besides what it paints.

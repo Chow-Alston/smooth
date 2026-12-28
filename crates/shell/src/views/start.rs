@@ -7,6 +7,8 @@ use smooth_core::{rect, Rect};
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
 const TILE: f32 = 92.0;
+/// As many apps as are painted when it opens, seen or not.
+const AHEAD: usize = 12 * COLS;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
@@ -91,12 +93,21 @@ fn recent(st: &State) -> usize {
     }
 }
 
+fn face<'a>(st: &'a State, id: &'a str) -> &'a str {
+    st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str())
+}
+/// Ask for the pictures that Start begins with. Each one that arrives while it opens paints the list again.
+pub fn prepare(st: &State) {
+    let pins = pinned(st);
+    let apps = pins.iter().map(String::as_str).chain(listed(st).iter().take(AHEAD).map(|a| a.id.as_str()));
+    apps.map(|id| face(st, id)).chain(st.recent.iter().take(recent(st)).map(|r| r.1.as_str())).for_each(|k| drop(st.icon(k)));
+}
+
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
     ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
-    let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
-    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
+    ui.picture(&IconRef::App(face(ui.st, id).into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
 }
 

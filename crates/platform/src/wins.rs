@@ -307,6 +307,27 @@ fn resizable(w: HWND) -> bool {
 pub fn maximized(h: isize) -> bool {
     unsafe { IsZoomed(hwnd(h)).as_bool() }
 }
+/// What is, or was, seen of a window on the desktop.
+pub fn place_of(h: HWND) -> Option<Rect> {
+    let (seen, maximized) = at(id(h))?;
+    if !maximized {
+        return Some(seen);
+    }
+    let r = RECT { left: seen.x as i32, top: seen.y as i32, right: seen.right() as i32, bottom: seen.bottom() as i32 };
+    info(unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST) }).map(|i| from(i.rcWork))
+}
+pub fn minimized(h: isize) -> bool {
+    unsafe { IsIconic(hwnd(h)).as_bool() }
+}
+/// Whether it, or a dialog of its own, has the keyboard.
+pub fn in_front(h: isize) -> bool {
+    !minimized(h) && unsafe { GetLastActivePopup(hwnd(h)) } == hwnd(foreground())
+}
+/// Whether Windows moves this window when it is minimised or comes back.
+pub fn animates(h: isize, on: bool) {
+    let off = BOOL::from(!on);
+    let _ = unsafe { DwmSetWindowAttribute(hwnd(h), DWMWA_TRANSITIONS_FORCEDISABLED, &off as *const _ as _, size_of::<BOOL>() as u32) };
+}
 pub fn at(h: isize) -> Option<(Rect, bool)> {
     unsafe {
         let w = hwnd(h);
@@ -642,6 +663,8 @@ pub fn hide_bubble(h: isize) {
 pub enum Change {
     /// Something appeared, disappeared, moved between desktops or minimised.
     List,
+    /// A window was minimised; where it was seen last.
+    Gone(isize, Rect),
     Dropped(isize),
     /// Another process took the foreground.
     Foreground,
@@ -663,6 +686,8 @@ thread_local! {
     static FOLLOWED: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
     static MOVED: Cell<Option<Instant>> = const { Cell::new(None) };
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Windows forgets where a window was as soon as it is minimised.
+    static PLACE: Cell<Option<(isize, Rect)>> = const { Cell::new(None) };
 }
 
 /// Watch for what the shell hook does not report. Runs on its own thread; costs nothing while nothing happens.
@@ -674,10 +699,17 @@ pub fn watch(post: Post<Change>) {
         let what = match ev {
             EVENT_SYSTEM_FOREGROUND => {
                 follow(h);
+                keep(h);
                 Change::Foreground
             }
             EVENT_SYSTEM_MOVESIZEEND => Change::Dropped(id(h)),
+            EVENT_SYSTEM_MINIMIZESTART => {
+                let last = PLACE.take().filter(|p| p.0 == id(h)).map(|p| p.1);
+                let Some(seen) = last.or_else(|| place_of(h)) else { return tell(Change::List) };
+                Change::Gone(id(h), seen)
+            }
             EVENT_OBJECT_LOCATIONCHANGE => {
+                keep(h);
                 let now = Instant::now();
                 if unsafe { GetAncestor(h, GA_ROOT) } != h || MOVED.get().is_some_and(|t| now - t < MOVES) {
                     return;
@@ -709,6 +741,11 @@ pub fn watch(post: Post<Change>) {
                 p(what)
             }
         });
+    }
+    fn keep(h: HWND) {
+        if unsafe { GetForegroundWindow() == h && !IsIconic(h).as_bool() } {
+            PLACE.set(place_of(h).map(|r| (id(h), r)));
+        }
     }
     /// Places are reported for everything that moves, the pointer included, so listen to one thread only.
     fn follow(h: HWND) {

@@ -8,7 +8,7 @@ use smooth_core::config::*;
 use smooth_core::date::{minutes, Date};
 use smooth_core::i18n::{plural, tr};
 use smooth_core::knob::Knob;
-use smooth_core::pace::{self, Pace};
+use smooth_core::pace::Pace;
 use smooth_core::release::Version;
 use smooth_core::scroll::{file_name, is, Dial};
 use smooth_core::usage::seats;
@@ -303,17 +303,21 @@ impl<'u, 'a, 'p> List<'u, 'a, 'p> {
     fn pace(&mut self, title: &str, p: Pace) {
         let look = &self.ui.st.cfg.look;
         let place = p.place(look);
-        let sub = match p {
-            Pace::Wait(a) => tr("{} ms").replace("{}", &look.wait_of(a).to_string()),
-            Pace::Speed(a) if !look.speeds.contains_key(&a) => tr("Like the general speed").into(),
-            _ => tr(pace::name(place)).into(),
+        let (sub, shown) = match p {
+            Pace::Wait(a) => ("", tr("{} ms").replace("{}", &look.wait_of(a).to_string())),
+            Pace::Speed(a) if !look.speeds.contains_key(&a) => (tr("Like the general speed"), percent(place)),
+            Pace::Speed(_) => (tr("Speed"), percent(place)),
+            Pace::All => ("", percent(place)),
         };
-        self.slider(title, &sub, place, Slide::Pace(p));
+        self.bar(title, sub, place, &shown, Slide::Pace(p));
     }
     fn slider(&mut self, title: &str, sub: &str, place: f32, to: Slide) {
-        let shown = if matches!(to, Slide::Wheel(_) | Slide::Pace(_)) { String::new() } else { percent(place) };
+        let shown = if matches!(to, Slide::Wheel(_)) { String::new() } else { percent(place) };
+        self.bar(title, sub, place, &shown, to);
+    }
+    fn bar(&mut self, title: &str, sub: &str, place: f32, shown: &str, to: Slide) {
         if let Some(q) = self.row(title, sub, 230.0) {
-            self.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), place, None, &shown, title, to);
+            self.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), place, None, shown, title, to);
         }
     }
     fn reset(&mut self, title: &str, sub: &str, page: Option<Page>) {
@@ -444,6 +448,10 @@ fn rows(l: &mut List, p: Page) {
             if liquid {
                 l.knob(tr("Stretch"), tr("How far the glass stretches when it moves"), Knob::Flex);
             }
+            l.pick(tr("Minimise effect"), "", picks!(cfg.look.minimise, look.minimise; "Windows" => Minimise::Windows, tr("Genie") => Minimise::Genie));
+            if cfg.look.minimise == Minimise::Genie {
+                l.pace(tr("Genie"), Pace::Speed(Area::Minimise));
+            }
             for (title, a) in [
                 ("Alt+Tab", Area::AltTab),
                 (tr("Start and panels"), Area::Panels),
@@ -494,6 +502,10 @@ fn rows(l: &mut List, p: Page) {
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            }
+            for (id, name) in &cfg.bar.hidden_devices {
+                let k = id.clone();
+                l.button(name, tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| drop(c.bar.hidden_devices.remove(&k)))));
             }
             l.section(tr("Quick settings"));
             l.button(tr("Tiles"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tiles)));

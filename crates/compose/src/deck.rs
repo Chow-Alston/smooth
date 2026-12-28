@@ -1,9 +1,10 @@
 use crate::gfx::{Gfx, Layer};
-use crate::glass::{go, ui_color};
+use crate::glass::{go, span, ui_color};
+use crate::parts::Frame;
 use crate::thumbs::Preview;
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
-use smooth_shapes::rect;
+use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -46,6 +47,9 @@ pub struct Pose {
 pub struct Card {
     visual: ContainerVisual,
     shade: SpriteVisual,
+    outline: Frame,
+    fills: Rect,
+    radius: f32,
     pub back: Layer,
     size: (f32, f32),
     free: Cell<bool>,
@@ -53,7 +57,7 @@ pub struct Card {
 }
 
 impl Card {
-    pub fn new(gfx: &Rc<Gfx>, win: isize, source: isize, size: (f32, f32), radius: f32) -> Result<Card> {
+    pub fn new(gfx: &Rc<Gfx>, win: isize, source: isize, size: (f32, f32), radius: f32, line: (f32, Color)) -> Result<Card> {
         let c = &gfx.compositor;
         let whole = Vector2 { X: size.0, Y: size.1 };
         let round = Vector2 { X: radius, Y: radius };
@@ -74,7 +78,9 @@ impl Card {
         shade.SetSize(whole)?;
         shade.SetBrush(&c.CreateColorBrushWithColor(ui_color(Color::BLACK))?)?;
         kids.InsertAtTop(&shade)?;
-        Ok(Card { visual, shade, back, size, free: Cell::new(false), _live: live })
+        let outline = Frame::new(gfx, size, line.0, line.1)?;
+        kids.InsertAtTop(&outline.visual)?;
+        Ok(Card { visual, shade, outline, fills: r, radius, back, size, free: Cell::new(false), _live: live })
     }
     pub fn go(&self, p: Pose, on: Option<Spring>) -> Result<()> {
         if on.is_none() {
@@ -100,6 +106,34 @@ impl Card {
         self.visual.SetRotationAngleInDegrees(p.turn)?;
         self.visual.SetOpacity(p.alpha)?;
         self.shade.SetOpacity(p.shade)
+    }
+    pub fn mark(&self, on: bool, time: Duration) -> Result<()> {
+        if on {
+            self.outline.go(self.fills, self.radius, None, time)
+        } else {
+            self.outline.hide(time)
+        }
+    }
+    /// Go through all of these at an even pace.
+    pub fn slide(&self, way: &[Pose], time: Duration) -> Result<()> {
+        self.free.set(false);
+        let c = self.visual.Compositor()?;
+        let (even, last) = (c.CreateLinearEasingFunction()?, way.len().saturating_sub(1).max(1) as f32);
+        let along = |o: &CompositionObject, name: &HSTRING, of: &dyn Fn(&Pose) -> f32| -> Result<()> {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            for (i, p) in way.iter().enumerate() {
+                a.InsertKeyFrameWithEasingFunction(i as f32 / last, of(p), &even)?;
+            }
+            a.SetDuration(span(time))?;
+            o.StartAnimation(name, &a)
+        };
+        let v: CompositionObject = self.visual.cast()?;
+        along(&v, h!("Offset.X"), &|p| p.at.0 - self.size.0 / 2.0)?;
+        along(&v, h!("Offset.Y"), &|p| p.at.1 - self.size.1 / 2.0)?;
+        along(&v, h!("Offset.Z"), &|p| p.z)?;
+        along(&v, h!("RotationAngleInDegrees"), &|p| p.turn)?;
+        along(&v, h!("Opacity"), &|p| p.alpha)?;
+        along(&self.shade.cast()?, h!("Opacity"), &|p| p.shade)
     }
     pub fn fade(&self, on: Option<Spring>) -> Result<()> {
         self.free.set(false);

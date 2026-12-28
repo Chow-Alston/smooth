@@ -142,6 +142,13 @@ pub struct Shortcut {
     pub file: String,
 }
 
+const NOTE: &str = "--source-shortcut-location=";
+
+/// Whether a shortcut only starts its program. Browsers note in theirs where the shortcut lies.
+pub fn plain(args: &str) -> bool {
+    args.split_whitespace().all(|a| a.starts_with(NOTE))
+}
+
 /// The pins, with those that cannot be started exchanged for the app they stand for. That is a helper pinned
 /// from its window, or a name that only the shortcut on the taskbar uses. If the program is in no list of apps, it
 /// goes by its path, and if there is more to it than the program, by the shortcut. A pin that nobody recognises
@@ -150,8 +157,9 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)]) -> V
     let mut out: Vec<String> = vec![];
     for p in pins {
         let known = apps.iter().any(|a| a.0 == p);
-        let shortcut = shortcuts.iter().find(|s| s.id == *p);
-        let exe = if p.contains(":\\") { p } else { shortcut.map_or("", |s| &s.program) };
+        let shortcut = shortcuts.iter().find(|s| s.id == *p || s.file == *p);
+        let program = shortcut.map(|s| s.program.as_str()).filter(|s| !s.is_empty());
+        let exe = program.unwrap_or(if p.contains(":\\") { p } else { "" });
         let app = if known { None } else { match_app("", exe, apps) };
         let id = match app {
             Some(i) => apps[i].0,
@@ -269,6 +277,15 @@ mod tests {
         assert_eq!(own_shortcut("Browser", &shortcuts, &apps), None, "an app of its own");
         assert_eq!(own_shortcut("", &shortcuts, &apps), None);
         assert_eq!(own_shortcut("Browser.UserData.Profile3", &shortcuts, &apps), None);
+    }
+    #[test]
+    fn a_note_in_a_shortcut_makes_no_app_of_its_own() {
+        assert!(plain("") && plain("--source-shortcut-location=taskbar"));
+        assert!(!plain("--profile-directory=Work --source-shortcut-location=taskbar"));
+        let apps = [("Browser.App", r"C:\B\browser.exe")];
+        let shortcuts = [Shortcut { id: "Browser".into(), program: r"C:\B\browser.exe".into(), file: r"C:\Pins\Browser.lnk".into() }];
+        assert_eq!(own_shortcut("Browser", &shortcuts, &apps), None);
+        assert_eq!(mend(&s(&[r"C:\Pins\Browser.lnk"]), &shortcuts, &apps), s(&["Browser.App"]));
     }
     #[test]
     fn pins_that_come_late_still_lead() {

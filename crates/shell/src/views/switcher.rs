@@ -110,10 +110,13 @@ fn cards(ui: &mut Ui, a: Rect) {
     let ((w, h), _) = fanned(st.switch.room(), ui.ctx);
     let centre = (a.cx(), a.y + h / 2.0);
     let (mut cards, aimed) = (vec![], st.aimed());
+    let slid = st.slide.map_or(0.0, |s| s.value(std::time::Instant::now()));
+    let (first, last) = (slid.min(0.0).floor() as isize, slid.max(0.0).ceil() as isize);
+    let more = fan::SIDE as isize + (st.swing.held || st.slide.is_some()) as isize;
     for (i, hwnd) in st.switch.iter().enumerate() {
         let away = i as isize - st.selected as isize;
         let n = away.unsigned_abs();
-        let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd).filter(|_| n <= fan::SIDE + st.swing.held as usize) else { continue };
+        let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd).filter(|_| (first - more..=last + more).contains(&away)) else { continue };
         let id = st.owner.get(hwnd).cloned().unwrap_or_default();
         cards.push((*hwnd, away, st.icon(&id).map_or_else(|| Drawn::Letter(st.app_name(&id)), |b| Drawn::Icon(b, 1.0))));
         if n > fan::SIDE {
@@ -133,7 +136,7 @@ fn cards(ui: &mut Ui, a: Rect) {
             ui.text(&win.title, t, 14.0, 600, c.text);
         }
     }
-    ui.out.fan = Some(Fan { card: (w, h), centre, cards, up: st.pointed, swing: st.swing });
+    ui.out.fan = Some(Fan { card: (w, h), centre, cards, up: st.pointed, aimed, swing: st.swing, slide: st.slide });
     let foot = rect(a.x, a.y + h + 44.0, a.w, 18.0);
     let (n, room) = (st.switch.len(), st.switch.room());
     if room > DOTS {

@@ -133,10 +133,6 @@ impl App {
         }
         self.dirty |= topic::NOTES | topic::TURN;
     }
-    fn phone_charge(&mut self) {
-        let others = self.st.charges.iter().filter(|c| c.kind != Kind::Phone).cloned().collect();
-        self.charged(others);
-    }
 
     pub fn phone(&mut self, e: Event) {
         if self.to.phone.is_none() {

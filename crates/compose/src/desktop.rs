@@ -5,14 +5,14 @@ use crate::lens;
 use crate::thumbs::Live;
 use smooth_shapes::color::{Color, Haze};
 use smooth_shapes::{rect, Rect};
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use windows::core::*;
-use windows::Graphics::Effects::IGraphicsEffectSource;
+use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource};
 use windows::Graphics::SizeInt32;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, POINT, SIZE};
 use windows::Win32::Graphics::DirectComposition::{DCompositionGetFrameId, COMPOSITION_FRAME_ID_COMPLETED};
 use windows::UI::Composition::*;
 use windows_future::{AsyncStatus, IAsyncOperation};
@@ -27,6 +27,8 @@ const MARGIN: f32 = 24.0;
 const SWING: f32 = 0.15;
 const EVEN: f32 = 9.0;
 const PATIENCE: Duration = Duration::from_millis(400);
+/// How far glass may grow before there is a picture of more.
+const SLACK: f32 = 192.0;
 
 static PICTURES: AtomicU64 = AtomicU64::new(0);
 
@@ -90,6 +92,7 @@ struct Picture {
 struct Sight {
     nothing: ICompositionSurface,
     picture: Option<Picture>,
+    changes: u64,
     brushes: Vec<CompositionSurfaceBrush>,
     waits: bool,
     veiled: Vec<(ContainerVisual, SpriteVisual)>,
@@ -104,6 +107,7 @@ impl Sight {
     }
     fn change(&mut self, picture: Option<Picture>) -> Result<()> {
         self.picture = picture;
+        self.changes += 1;
         let done = self.brushes.iter().try_for_each(|b| self.put(b));
         self.unveil().and(done)
     }
@@ -124,17 +128,98 @@ impl Drop for Seen {
     }
 }
 
+type Kind = (f32, [f32; 2]);
+type Known = Vec<(Kind, Weak<Sheet>)>;
+type Baking = (IAsyncOperation<ICompositionSurface>, u64, Rect);
+type Half = (SpriteVisual, Vec<CompositionSurfaceBrush>);
+
 #[derive(Clone)]
 pub struct Scene {
     sight: Rc<RefCell<Sight>>,
     ground: Option<Ground>,
     size: Vector2,
     looks: Looks,
+    sheets: Rc<RefCell<Known>>,
 }
 
+/// The whole screen as the glass sees it, sharp and below that blurred, made once for all
+/// pieces of glass. The compositor would blur it again for each of them, so they get a finished
+/// picture as soon as there is one.
+pub(crate) struct Sheet {
+    /// Where the corners of the sharp and the blurred one are on the screen, in pixels.
+    pub place: CompositionPropertySet,
+    stage: ContainerVisual,
+    halves: [Half; 2],
+    whole: Rect,
+    live: ICompositionSurface,
+    shown: RefCell<ICompositionSurface>,
+    users: RefCell<Vec<Weak<Vec<CompositionSurfaceBrush>>>>,
+    next: RefCell<Option<Baking>>,
+    done: Cell<Option<(u64, Rect)>>,
+    _seen: Vec<Seen>,
+}
+
+impl Sheet {
+    pub fn surface(&self) -> ICompositionSurface {
+        self.shown.borrow().clone()
+    }
+    /// Give these brushes every later picture, for as long as the result lives.
+    pub fn serve(&self, brushes: Vec<CompositionSurfaceBrush>) -> Rc<Vec<CompositionSurfaceBrush>> {
+        let brushes = Rc::new(brushes);
+        self.users.borrow_mut().push(Rc::downgrade(&brushes));
+        brushes
+    }
+    fn put(&self, surface: ICompositionSurface, part: Rect) -> Result<()> {
+        for (name, y) in [(SHARP, part.y), (BLURRED, part.y - part.h)] {
+            self.place.InsertVector2(name, Vector2 { X: part.x * SHRINK, Y: y * SHRINK })?;
+        }
+        self.users.borrow_mut().retain(|u| u.strong_count() > 0);
+        let done = self.users.borrow().iter().filter_map(Weak::upgrade).try_for_each(|u| u.iter().try_for_each(|b| b.SetSurface(&surface)));
+        self.shown.replace(surface);
+        done
+    }
+    fn bake(&self, gfx: &Gfx, change: u64, part: Option<Rect>) -> Result<bool> {
+        let at = part.map_or(self.whole, |p| small(p, self.whole));
+        let next = self.next.take();
+        if let Some((op, of, will)) = next {
+            match op.Status()? {
+                AsyncStatus::Started if within(at, will) => {
+                    self.next.replace(Some((op, of, will)));
+                    return Ok(true);
+                }
+                AsyncStatus::Started => {}
+                AsyncStatus::Completed => {
+                    self.put(op.GetResults()?, will)?;
+                    self.done.set(Some((of, will)));
+                }
+                _ => return Err(op.ErrorCode()?.into()),
+            }
+        }
+        if self.done.get().is_some_and(|(of, has)| of == change && within(at, has)) {
+            return Ok(false);
+        }
+        for ((sprite, parts), y) in self.halves.iter().zip([0.0, at.h]) {
+            sprite.SetOffset(Vector3 { X: 0.0, Y: y, Z: 0.0 })?;
+            sprite.SetSize(Vector2 { X: at.w, Y: at.h })?;
+            parts.iter().try_for_each(|b| b.SetOffset(Vector2 { X: -at.x, Y: -at.y }))?;
+        }
+        self.stage.SetSize(Vector2 { X: at.w, Y: at.h * 2.0 })?;
+        let size = SizeInt32 { Width: at.w as i32, Height: at.h as i32 * 2 };
+        self.next.replace(Some((gfx.capture(&self.stage, size)?, change, at)));
+        PICTURES.fetch_add(1, Ordering::Relaxed);
+        Ok(true)
+    }
+}
+
+/// A part of the screen in pixels of a sheet, never more than all of it.
+fn small(part: Rect, whole: Rect) -> Rect {
+    let r = part.inset(-SLACK, -SLACK);
+    let (x, y) = ((r.x / SHRINK).floor().max(whole.x), (r.y / SHRINK).floor().max(whole.y));
+    rect(x, y, (r.right() / SHRINK).ceil().min(whole.right()) - x, (r.bottom() / SHRINK).ceil().min(whole.bottom()) - y)
+}
 #[derive(Clone)]
 struct Looks {
-    clear: CompositionEffectFactory,
+    clear: IGraphicsEffect,
     inks: Option<Inks>,
 }
 #[derive(Clone)]
@@ -151,6 +236,8 @@ pub struct Patch {
     pub(crate) seen: Seen,
 }
 
+pub(crate) const SHARP: &HSTRING = h!("sharp");
+pub(crate) const BLURRED: &HSTRING = h!("blurred");
 const WINDOWS: &HSTRING = h!("windows");
 const GROUND: &HSTRING = h!("ground");
 
@@ -171,7 +258,7 @@ fn look(c: &Compositor, plain: Option<Color>, haze: Haze) -> Result<Looks> {
         let [bright, dark] = ink::masks(c, turns)?;
         Ok(Inks { even: c.CreateEffectFactory(&Effect::blur(clear.cast()?, EVEN))?, bright, dark })
     };
-    Ok(Looks { inks: haze.turns.map(inks).transpose()?, clear: c.CreateEffectFactory(&clear)? })
+    Ok(Looks { inks: haze.turns.map(inks).transpose()?, clear })
 }
 
 fn floor(wall: Option<&CompositionBrush>, small: Vector2) -> Result<Option<Ground>> {
@@ -191,8 +278,53 @@ impl Scene {
         sight.veiled.push((glass.clone(), before.clone()));
         Ok(())
     }
-    pub fn patch(&self, c: &Compositor, reach: f32, shape: impl Fn(&HSTRING) -> Result<ExpressionAnimation>) -> Result<Patch> {
-        self.part(c, &self.looks.clear, reach, shape)
+    pub(crate) fn sheet(&self, c: &Compositor, reach: f32, blur: [f32; 2]) -> Result<Rc<Sheet>> {
+        let margin = (reach / SHRINK).ceil() + 1.0;
+        let mut sheets = self.sheets.borrow_mut();
+        sheets.retain(|s| s.1.strong_count() > 0);
+        if let Some(s) = sheets.iter().find(|s| s.0 == (margin, blur)).and_then(|s| s.1.upgrade()) {
+            return Ok(s);
+        }
+        let whole = rect(0.0, 0.0, self.size.X, self.size.Y).inset(-margin, -margin);
+        let (all, stage) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
+        let mut seen = vec![];
+        let mut half = |blur: f32, y: f32| -> Result<Half> {
+            let look = c.CreateEffectFactory(&Effect::blur(self.looks.clear.cast()?, blur))?;
+            let mut sprite = |onto: &ContainerVisual| -> Result<Half> {
+                let parts = RefCell::new(vec![]);
+                let (brush, s) = self.brush(c, &look, |b| {
+                    parts.borrow_mut().push(b.clone());
+                    b.SetOffset(Vector2 { X: margin, Y: margin })
+                })?;
+                seen.push(s);
+                let v = c.CreateSpriteVisual()?;
+                v.SetBrush(&brush)?;
+                v.SetSize(Vector2 { X: whole.w, Y: whole.h })?;
+                v.SetOffset(Vector3 { X: 0.0, Y: y, Z: 0.0 })?;
+                onto.Children()?.InsertAtTop(&v)?;
+                Ok((v, parts.into_inner()))
+            };
+            sprite(&all)?;
+            sprite(&stage)
+        };
+        let halves = [half(blur[0], 0.0)?, half(blur[1], whole.h)?];
+        let live = c.CreateVisualSurface()?;
+        live.SetSourceVisual(&all)?;
+        live.SetSourceSize(Vector2 { X: whole.w, Y: whole.h * 2.0 })?;
+        let live: ICompositionSurface = live.cast()?;
+        let shown = RefCell::new(live.clone());
+        let sheet =
+            Rc::new(Sheet { place: c.CreatePropertySet()?, stage, halves, whole, shown, live: live.clone(), users: RefCell::default(), next: RefCell::default(), done: Cell::new(None), _seen: seen });
+        sheet.put(live, whole)?;
+        sheets.push(((margin, blur), Rc::downgrade(&sheet)));
+        Ok(sheet)
+    }
+    fn sheets(&self) -> Vec<Rc<Sheet>> {
+        self.sheets.borrow().iter().filter_map(|s| s.1.upgrade()).collect()
+    }
+    fn bake(&self, gfx: &Gfx, part: Option<Rect>) -> Result<bool> {
+        let change = self.sight.borrow().changes;
+        self.sheets().iter().try_fold(false, |waits, s| Ok(s.bake(gfx, change, part)? || waits))
     }
     pub(crate) fn inks(&self) -> Option<&Inks> {
         self.looks.inks.as_ref()
@@ -207,10 +339,12 @@ impl Scene {
         let origin = [0, 1].map(|i| format!("(Floor({} / {SHRINK}) - {margin})", near(i)));
         let whole = sides.map(|(_, side, ..)| format!("(Ceil(g.{side} / {SHRINK} / {STEP}) * {STEP} + {})", margin * 2.0 + 1.0));
 
-        let aim = |b: &CompositionSurfaceBrush| -> Result<()> {
-            crate::gfx::lay(b)?;
-            b.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector2(-{}, -{})", origin[0], origin[1])))?)
-        };
+        let aim = |b: &CompositionSurfaceBrush| b.StartAnimation(h!("Offset"), &shape(&HSTRING::from(format!("Vector2(-{}, -{})", origin[0], origin[1])))?);
+        let (clear, seen) = self.brush(c, look, aim)?;
+        Ok(Patch { clear, origin, size: whole, seen })
+    }
+    fn brush(&self, c: &Compositor, look: &CompositionEffectFactory, place: impl Fn(&CompositionSurfaceBrush) -> Result<()>) -> Result<(CompositionEffectBrush, Seen)> {
+        let aim = |b: &CompositionSurfaceBrush| crate::gfx::lay(b).and_then(|_| place(b));
         let clear = look.CreateBrush()?;
         let windows = c.CreateSurfaceBrush()?;
         aim(&windows)?;
@@ -225,7 +359,7 @@ impl Scene {
         sight.put(&windows)?;
         sight.brushes.push(windows.clone());
         let seen = Seen { sight: self.sight.clone(), brush: windows };
-        Ok(Patch { clear, origin, size: whole, seen })
+        Ok((clear, seen))
     }
 }
 
@@ -274,7 +408,13 @@ impl Desktop {
             win: HWND(win as _),
             windows,
             flat: Some(flat),
-            scene: Scene { sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, brushes: vec![], waits: true, veiled: vec![] })), ground, size: small, looks },
+            scene: Scene {
+                sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, changes: 0, brushes: vec![], waits: true, veiled: vec![] })),
+                ground,
+                size: small,
+                looks,
+                sheets: Rc::default(),
+            },
             worn: (bare, haze),
             device: gfx.generation(),
             since: None,
@@ -297,6 +437,7 @@ impl Desktop {
             self.worn = worn;
         }
         self.scene.ground = ground;
+        self.scene.sheets = Rc::default();
         Ok(())
     }
     pub fn rest(&mut self) {
@@ -329,7 +470,9 @@ impl Desktop {
     }
     pub fn look(&mut self, again: bool, need: Rect, moving: bool) -> bool {
         let again = again && !self.views.is_empty();
-        match self.flat.as_mut().map(|f| f.look(&self.gfx, &self.windows, &self.scene.sight, again.then(|| next(f.last, need, moving)))) {
+        let looked = self.flat.as_mut().map(|f| f.look(&self.gfx, &self.windows, &self.scene.sight, again.then(|| next(f.last, need, moving))));
+        let part = self.flat.as_ref().and_then(|f| f.last).filter(|_| !moving);
+        match looked.map(|l| l.and_then(|waits| Ok(self.scene.bake(&self.gfx, part)? || waits))) {
             Some(Ok(waits)) => waits,
             Some(Err(_)) => self.direct().is_err(),
             None => false,
@@ -346,6 +489,7 @@ impl Desktop {
         whole.Children()?.InsertAtTop(&self.windows)?;
         live.SetSourceVisual(&whole)?;
         live.SetSourceSize(self.scene.size)?;
+        self.scene.sheets().iter().try_for_each(|s| s.put(s.live.clone(), s.whole))?;
         self.scene.sight.borrow_mut().change(Some(Picture { surface: live.cast()?, scale: 1.0, from: (0.0, 0.0) }))
     }
 
@@ -395,7 +539,7 @@ impl Desktop {
     }
 
     fn open(&self, source: isize, at: Rect) -> Result<View> {
-        let live = Live::new(&self.gfx, self.win, source, at.w as i32, at.h as i32)?;
+        let live = Live::new(&self.gfx, self.win, source, POINT::default(), whole(at))?;
         live.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })?;
         Ok(View { source, at, live })
     }
@@ -423,11 +567,15 @@ impl Flat {
     }
 }
 
+fn whole(at: Rect) -> SIZE {
+    SIZE { cx: at.w as i32, cy: at.h as i32 }
+}
+
 impl View {
     fn go(&mut self, at: Rect) -> Result<()> {
         let was = std::mem::replace(&mut self.at, at);
         if (was.w, was.h) != (at.w, at.h) {
-            self.live.resize(at.w as i32, at.h as i32)?;
+            self.live.resize(POINT::default(), whole(at))?;
         }
         self.live.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })
     }
@@ -528,7 +676,7 @@ pub(crate) mod tests {
         }
         let patch = d
             .scene
-            .patch(c, 20.0, |e| {
+            .part(c, &c.CreateEffectFactory(&d.scene.looks.clear).unwrap(), 20.0, |e| {
                 let x = c.CreateExpressionAnimationWithExpression(e)?;
                 x.SetReferenceParameter(h!("g"), &shape)?;
                 Ok(x)
@@ -623,7 +771,7 @@ pub(crate) mod tests {
         let shown = |d: &Desktop, color: usize| {
             let patch = d
                 .scene()
-                .patch(c, 20.0, |e| {
+                .part(c, &c.CreateEffectFactory(&d.scene.looks.clear).unwrap(), 20.0, |e| {
                     let x = c.CreateExpressionAnimationWithExpression(e)?;
                     x.SetReferenceParameter(h!("g"), &shape)?;
                     Ok(x)
@@ -645,6 +793,52 @@ pub(crate) mod tests {
         d.dress(Some(&green), rgb(0x00ff00), Haze::full(true)).unwrap();
         d.bare();
         shown(&d, GREEN);
+    }
+    #[test]
+    fn a_part_of_a_sheet_has_room_to_grow_and_ends_with_the_sheet() {
+        let whole = rect(-30.0, -30.0, 914.0, 540.0);
+        let strip = small(rect(0.0, 1216.0, 2560.0, 224.0), whole);
+        assert_eq!((strip.x, strip.right(), strip.bottom()), (whole.x, whole.right(), whole.bottom()));
+        assert!(strip.y * SHRINK <= 1216.0 - SLACK && strip.y > whole.y);
+        assert_eq!(small(rect(0.0, 0.0, 2560.0, 1440.0), whole), whole);
+    }
+    #[test]
+    fn the_blurred_picture_follows_what_is_behind() {
+        let (_queue, gfx) = stage();
+        let c = &gfx.compositor;
+        let mut d = Desktop::new(&gfx, 0, SIZE, None, rgb(0x0000ff), Haze::full(true)).unwrap();
+        let sheet_of = |d: &Desktop| {
+            let s = d.scene().sheet(c, 20.0, [0.2, 1.0]).unwrap();
+            let v = c.CreateSpriteVisual().unwrap();
+            v.SetSize(Vector2 { X: 90.0, Y: 300.0 }).unwrap();
+            let b = c.CreateSurfaceBrushWithSurface(&s.surface()).unwrap();
+            crate::gfx::lay(&b).unwrap();
+            v.SetBrush(&b).unwrap();
+            (v, s.serve(vec![b]), s)
+        };
+        let baked = |d: &Desktop, (v, _, s): &(SpriteVisual, Rc<Vec<CompositionSurfaceBrush>>, Rc<Sheet>), color: usize| {
+            assert!(d.scene.bake(&gfx, Some(rect(0.0, 0.0, 90.0, 50.0))).unwrap());
+            until(&s.next.borrow().as_ref().unwrap().0);
+            assert!(!d.scene.bake(&gfx, Some(rect(0.0, 0.0, 90.0, 50.0))).unwrap() && s.surface() != s.live);
+            for y in [25, 125] {
+                let px = pixel(&gfx, &v.cast().unwrap(), 45, y);
+                assert!(is(px, color), "{y} {px:?}");
+            }
+        };
+        let seen = sheet_of(&d);
+        baked(&d, &seen, BLUE);
+        for (color, wanted) in [(0xff0000, RED), (0x00ff00, GREEN)] {
+            behind(&d, &sheet(&gfx, color));
+            picture(&mut d);
+            baked(&d, &seen, wanted);
+        }
+        d.dress(None, rgb(0x0000ff), Haze::full(false)).unwrap();
+        let fresh = sheet_of(&d);
+        assert!(!Rc::ptr_eq(&seen.2, &fresh.2));
+        baked(&d, &fresh, GREEN);
+        d.bare();
+        baked(&d, &fresh, BLUE);
+        assert!(d.scene.bake(&gfx, None).unwrap());
     }
     #[test]
     fn glass_keeps_what_was_behind_it_until_something_better_comes() {

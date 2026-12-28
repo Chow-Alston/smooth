@@ -5,8 +5,26 @@ those who use Smooth: what they will notice, in plain words.
 
 ## Next
 
+### New
+
+- Windows can be drawn into the bar like a genie when you minimise them, and come out of it again when you open them. Choose *Genie* under *Settings, Appearance, Motion, Minimise effect*, with a speed of its own. Off until you do. A click on the bar also plays it for a window that is open behind another.
 - A gear on the bar opens the settings and closes them again. Turn on *Settings* under *Settings, Bar, Islands*.
+- Devices can be left out of the device charge: click the crossed out eye beside one. *Show again* under *Settings, Bar, Islands* brings it back.
+- A click on a notification of Claude opens the session it is about.
+- The 3D cards of Alt+Tab have a thin outline around the chosen window, and slide on a little when you move through them.
+
+### Better
+
+- Panels open and close more smoothly with the *Liquid* background, because the glass is blurred once for all of them.
+- Sliders in the settings follow the mouse without a stutter. *Tint*, *Blur*, *Edge*, *Colour fringe*, *Stretch* and the icon size show their effect when you pause or let go.
+- The speeds are plain sliders with their value in percent, and the waits show their milliseconds. They no longer stick at certain places.
+
+### Fixed
+
 - The bar no longer closes and opens over and over while *Keep space for the bar* is on.
+- The bar no longer stops taking clicks now and then.
+- An app that Windows knows by two shortcuts, as some browsers do, no longer gets two icons on the bar.
+- Window previews no longer show a strip of the invisible border.
 
 ## 0.7.0
 

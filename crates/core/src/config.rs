@@ -58,7 +58,8 @@ choice!(Glass { Live, Wallpaper, Solid, Liquid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(Switching { Grid, Cards });
-choice!(Area { AltTab, Panels, Menus, Bar, Notices, Previews });
+choice!(Area { AltTab, Panels, Menus, Bar, Notices, Previews, Minimise });
+choice!(Minimise { Windows, Genie });
 choice!(Pointer { Windows, Round, Blade, Ring });
 choice!(Clock { Auto, H24, H12 });
 choice!(DateStyle { Weekday, DayMonth, MonthDay });
@@ -307,6 +308,7 @@ pub struct Look {
     pub accent: String,
     pub font: String,
     pub switcher: Switching,
+    pub minimise: Minimise,
     pub pull: f32,
     pub style: MotionStyle,
     #[serde(deserialize_with = "crate::pace::read")]
@@ -342,6 +344,8 @@ pub struct Bar {
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
+    /// Devices left out of the charge, with their names.
+    pub hidden_devices: BTreeMap<String, String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
@@ -586,6 +590,7 @@ impl Default for Look {
             accent: "#0091ff".into(),
             font: String::new(),
             switcher: Switching::Grid,
+            minimise: Minimise::Windows,
             pull: 1.0,
             style: MotionStyle::Springy,
             speed: crate::pace::NORMAL,
@@ -626,6 +631,7 @@ impl Default for Bar {
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
+            hidden_devices: BTreeMap::new(),
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
