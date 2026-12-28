@@ -651,7 +651,7 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
-                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
+                (true, true, _) => (Claude::Code, tr("Connected")),
                 (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
                 (false, _, true) => (Claude::Off, tr("Nothing is read")),
                 _ => (Claude::Off, tr("Reads your limits from Claude Code, never your account")),

@@ -494,7 +494,8 @@ remove Smooth.
 What you copy, your notes, your notifications and login codes stay on your computer, unless you send something to your phone
 yourself. What password managers mark as private is left out of the list. For opening apps again after a restart, Smooth writes
 down which apps are open and where their windows are, not their titles. Switch it off and that file is deleted. AI limits are read
-from files that other programs keep on your computer. Smooth never signs in anywhere for them. [A file or address of your
+from files that other programs keep on your computer. If you connect Claude Code, Smooth also asks that program, which gets them from
+Anthropic with its own sign-in. Smooth never signs in anywhere for them. [A file or address of your
 own](docs/limits.md) works too.
 
 ## Known limits

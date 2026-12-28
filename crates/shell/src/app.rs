@@ -127,6 +127,9 @@ struct TrayMenu {
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
 const REST: u64 = 150;
+/// How old the numbers of Claude Code may be before it is asked again, in seconds.
+const ASK: i64 = 600;
+const ASK_OPEN: i64 = 60;
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
 const LOOKS: (u64, u64) = (50, 400);
@@ -787,6 +790,10 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
+                let open = self.panel() == Some(&What::Widget(Island::Ai));
+                if self.st.cfg.ai.claude && self.st.claude_ready && (open || self.st.cfg.bar.order.contains(&Island::Ai)) {
+                    jobs::ask_claude(&self.link, &self.st.cfg.ai, if open { ASK_OPEN } else { ASK });
+                }
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {

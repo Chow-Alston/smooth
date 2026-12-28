@@ -202,14 +202,54 @@ pub fn newest_codex<T>(files: &[(i64, T)], signed_in: Option<i64>, read: impl Fn
     }
     best
 }
-/// The history the Claude app keeps of the limits of the plan. It does not say when they start over, so a limit counts as over once all
-/// of its time has gone by since.
+/// `Dec 28, 5:20am`, `Jan 2, 2027, 10am` or `5:20am`, in local time.
+fn written(s: &str, now: i64, to_local: &dyn Fn(i64) -> i64) -> Option<i64> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let parts: Vec<&str> = s.split([' ', ',']).filter(|p| !p.is_empty()).collect();
+    let (clock, day) = parts.split_last()?;
+    let digits = clock.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let (h, m) = digits.split_once(':').unwrap_or((digits, "0"));
+    let (h, m) = (h.parse::<i64>().ok().filter(|h| *h < 24)?, m.parse::<i64>().ok().filter(|m| *m < 60)?);
+    let h = match &clock[digits.len()..] {
+        "am" => h % 12,
+        "pm" => h % 12 + 12,
+        _ => h,
+    };
+    let here = to_local(now);
+    let today = here.div_euclid(DAY);
+    let on = |y: i32, m: &str, d: &str| Some(Date::new(y, MONTHS.iter().position(|x| *x == m)? as u8 + 1, d.parse().ok()?).days());
+    let y = Date::from_days(today).y;
+    let time = h * 3600 + m * 60;
+    let days = match day {
+        [] => today + (today * DAY + time < here) as i64,
+        [m, d] => on(y, m, d).filter(|x| *x >= today - 1).or_else(|| on(y + 1, m, d))?,
+        [m, d, y] => on(y.parse().ok()?, m, d)?,
+        _ => return None,
+    };
+    let at = days * DAY + time;
+    let guess = at - (here - now);
+    Some(guess - (to_local(guess) - at))
+}
+/// What Claude Code answers to `/usage`, as it would hand it to its status line.
+pub fn told(text: &str, now: i64, to_local: &dyn Fn(i64) -> i64) -> Option<String> {
+    let win = |name: &str| {
+        let l = text.lines().find_map(|l| l.trim().strip_prefix(name))?;
+        let used = l.split_once('%')?.0.trim().parse::<f64>().ok()?;
+        let at = l.split_once("resets ").and_then(|r| written(r.1.split('(').next()?, now, to_local));
+        Some(serde_json::json!({ "used_percentage": used, "resets_at": at.unwrap_or(0) }))
+    };
+    let limits: serde_json::Map<_, _> =
+        [("five_hour", "Current session:"), ("seven_day", "Current week (all models):")].into_iter().filter_map(|(k, name)| Some((k.to_string(), win(name)?))).collect();
+    (!limits.is_empty()).then(|| serde_json::json!({ "rate_limits": limits }).to_string())
+}
+/// The history the Claude app keeps of the limits of the plan. It does not say when they start over, so nothing is known of a limit once
+/// all of its time has gone by since.
 pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
     let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
     let win = |k: &str, length: i64| {
         let used = num(last, &[k])?.clamp(0.0, 100.0) as f32;
-        Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length })
+        (now - seen < length).then(|| Window { label: String::new(), used, resets_at: 0, length })
     };
     let windows: Vec<_> = [win("fh", 5 * 3600), win("sd", 7 * DAY)].into_iter().flatten().collect();
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
@@ -328,14 +368,25 @@ mod tests {
         assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
         assert_eq!(claude("nope", 0), None);
     }
+    #[test]
+    fn reads_the_answer_of_claude_code() {
+        let now = 1_798_421_103;
+        let ask = |text: &str| claude(&told(text, now, &|t| t + 3 * 3600)?, now).map(|p| p.windows);
+        let text = "Your plan\n\nCurrent session: 10% used · resets Dec 28, 5:20am (Europe/Istanbul)\nCurrent week (all models): 38% used · resets Jan 2, 2027, 10am (Europe/Istanbul)\nCurrent week (Fable): 0% used";
+        let both = vec![win(10.0, 1_798_424_400, 18000), win(38.0, 1_798_873_200, 7 * DAY)];
+        assert_eq!(ask(text), Some(both.clone()));
+        assert_eq!(ask(&text.replace("Dec 28, ", "").replace("2, 2027,", "2,")), Some(both));
+        assert_eq!(ask("Current session: 0% used\nCurrent week (all models): x"), Some(vec![win(0.0, 0, 18000)]));
+        assert_eq!((ask(""), ask("Please log in"), ask("Current session: soon")), (None, None, None));
+    }
     const APP: &str = r#"{"version":2,"samples":[{"t":100000000,"org":"a","u":{"fh":9,"sd":28}},{"t":101000000,"org":"a","u":{"fh":12,"sd":28}},{"t":99000000,"u":{}}]}"#;
     #[test]
     fn reads_the_claude_app() {
-        let used = |now| claude_app(APP, now).unwrap().windows.iter().map(|w| w.used).collect::<Vec<_>>();
+        let used = |now| claude_app(APP, now).into_iter().flat_map(|p| p.windows).map(|w| w.used).collect::<Vec<_>>();
         let p = claude_app(APP, 101_000).unwrap();
         assert_eq!((p.id.as_str(), p.seen), ("claude", 101_000));
         assert_eq!(p.windows, [win(12.0, 0, 18000), win(28.0, 0, 7 * DAY)]);
-        assert_eq!((used(101_000 + 17_999), used(101_000 + 18_000), used(101_000 + 7 * DAY)), (vec![12.0, 28.0], vec![0.0, 28.0], vec![0.0, 0.0]));
+        assert_eq!((used(101_000 + 17_999), used(101_000 + 18_000), used(101_000 + 7 * DAY)), (vec![12.0, 28.0], vec![28.0], vec![]));
         for bad in ["", "[]", "{}", r#"{"samples":[]}"#, r#"{"samples":[{"t":1,"u":{}}]}"#, r#"{"samples":[{"t":"x","u":{"fh":1}}]}"#] {
             assert_eq!(claude_app(bad, 0), None, "{bad}");
         }

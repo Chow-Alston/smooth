@@ -470,7 +470,7 @@ impl App {
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
                 match &done {
-                    Ok(()) if to == Claude::Code => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
+                    Ok(()) if to == Claude::Code => self.say("Claude Code", tr("Connected")),
                     Ok(()) => {}
                     Err(e) => self.say(tr("That did not work"), e),
                 }

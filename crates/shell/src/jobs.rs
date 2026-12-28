@@ -7,17 +7,21 @@ use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, Picture, StashKind};
+use smooth_core::store::write_atomic;
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
@@ -448,6 +452,27 @@ pub fn agents(link: &Link) {
     thread("agents", move || {
         let rows = os::agents::root().and_then(|r| os::agents::read(&r));
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
+    });
+}
+/// Claude Code only tells its status line in a terminal. Asked like this it answers from the account it is signed in with, without
+/// using anything up. `patience`: how old the numbers may be, in seconds.
+pub fn ask_claude(link: &Link, cfg: &smooth_core::config::Ai, patience: i64) {
+    static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+    let young = age(&claude_file()).is_some_and(|t| os::util::now() - t < patience);
+    let mut asked = ASKED.lock().unwrap();
+    if young || asked.is_some_and(|t| (t.elapsed().as_secs() as i64) < patience) {
+        return;
+    }
+    *asked = Some(Instant::now());
+    let (link, cfg) = (link.clone(), cfg.clone());
+    thread("claude", move || {
+        let mut c = std::process::Command::new("cmd.exe");
+        c.args(["/c", "claude", "-p", "/usage", "--safe-mode", "--no-session-persistence"]).current_dir(data_dir());
+        let out = c.stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output();
+        let told = out.ok().and_then(|o| usage::told(&String::from_utf8_lossy(&o.stdout), os::util::now(), &to_local));
+        if told.is_some_and(|t| write_atomic(&claude_file(), t.as_bytes()).is_ok()) {
+            limits(&link, &cfg);
+        }
     });
 }
 /// Reads the limits the tools left on this computer, and whatever else the settings name.

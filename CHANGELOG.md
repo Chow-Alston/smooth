@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+- The limits of Claude are right again. Once *Claude Code* is chosen under *Settings, AI limits*, Smooth asks it for them every ten minutes, and again when you open the panel. That uses nothing of your plan. Before, the numbers could be hours old.
+- A session of Claude is no longer shown as full only because the last known number is old.
+
 ## 0.8.0
 
 ### New
