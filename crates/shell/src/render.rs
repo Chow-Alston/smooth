@@ -191,6 +191,16 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
+        "launcher" | "command" => {
+            st.launcher = true;
+            st.field = Some(Field::Search);
+            if name == "command" {
+                st.commands = vec!["git status".into(), "ipconfig /all".into(), "ping 1.1.1.1".into()];
+                st.drafts.insert(Field::Search, TextBox::new("> ip"));
+                st.results = crate::search::results(st, "> ip");
+            }
+            What::Launcher
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);

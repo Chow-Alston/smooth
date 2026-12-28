@@ -34,6 +34,8 @@ pub enum What {
     Island(Island),
     Home,
     Start,
+    /// The search alone, in the middle of the screen, with commands to run.
+    Launcher,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -146,6 +148,7 @@ pub enum Field {
     Limits,
     Program,
     CallApp,
+    BusyApp,
     App(AppList),
     SpaceName,
     Name,
@@ -226,6 +229,13 @@ pub enum Act {
     Windows(String),
     Launch(String),
     Admin(String),
+    /// A command in a terminal; true as administrator.
+    Shell(String, bool),
+    /// A program or path, its arguments; true as administrator.
+    Run(String, String, bool),
+    /// Put a command back into the launcher.
+    Recall(String),
+    Forget(String),
     NewWindow(String),
     Pin(String),
     Unpin(String),
@@ -623,6 +633,11 @@ pub struct State {
     pub files_found: usize,
     /// What the buttons under the search field are set to, as it could be typed.
     pub sieve: [String; 5],
+    /// The search is that of the launcher, not of Start.
+    pub launcher: bool,
+    /// Commands that were run there, the last one first.
+    pub commands: Vec<String>,
+    pub programs: HashMap<String, String>,
     pub index: os::index::Status,
     pub storage: Storage,
     pub seeking: bool,
@@ -757,6 +772,9 @@ impl State {
             results: vec![],
             files_found: 0,
             sieve: Default::default(),
+            launcher: false,
+            commands: vec![],
+            programs: HashMap::new(),
             index: Default::default(),
             storage: Default::default(),
             seeking: false,
@@ -817,7 +835,14 @@ impl State {
     }
     pub fn files_wanted(&self) -> Option<String> {
         let q = self.query();
+        if self.command().is_some() {
+            return None;
+        }
         (self.cfg.search.files && (q.chars().count() >= 2 && !smooth_core::sieve::plain(&q).is_empty() || self.sifts())).then_some(q)
+    }
+    /// What is typed behind `>` in the launcher.
+    pub fn command(&self) -> Option<&str> {
+        self.draft(Field::Search).trim().strip_prefix('>').filter(|_| self.launcher).map(str::trim)
     }
     pub fn sieve_on(&self) -> bool {
         self.cfg.search.sieve && self.cfg.search.files

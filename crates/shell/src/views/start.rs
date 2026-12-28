@@ -47,6 +47,9 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE + if h.info.is_empty() { 0.0 } else { INFO }).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), top(st) + list + 12.0 + 20.0 + PAD);
     }
+    if st.launcher {
+        return (640.0f32.min(ctx.w - 24.0), top(st) - 12.0 + PAD);
+    }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
@@ -59,7 +62,7 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let top = a.cut_top(48.0);
-    ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    ui.field(top, Field::Search, if st.launcher { tr("Search, or > and a command") } else { tr("Search apps, files and the web") }, Some(g::SEARCH), 15.0);
     a.cut_top(12.0);
     if st.sieve_on() {
         for (k, r) in a.cut_top(SIEVE).columns(st.sieve.len(), 8.0).into_iter().enumerate() {
@@ -78,6 +81,9 @@ pub fn draw(ui: &mut Ui) {
     }
     if searching(st) {
         return results(ui, a);
+    }
+    if st.launcher {
+        return;
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
@@ -220,7 +226,8 @@ fn results(ui: &mut Ui, mut a: Rect) {
     a.cut_bottom(12.0);
     if st.results.is_empty() {
         if !st.seeking {
-            ui.empty(a, g::SEARCH, tr("Nothing found"));
+            let (glyph, text) = if st.command().is_some() { (g::CODE, tr("Type a command")) } else { (g::SEARCH, tr("Nothing found")) };
+            ui.empty(a, glyph, text);
         }
         return;
     }
@@ -243,7 +250,17 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.center(&h.info, side.cut_top(INFO), 12.0, 400, c.dim);
     }
     side.cut_top(12.0);
-    ui.button(side.cut_top(36.0), None, tr("Open"), Kind::Primary, Act::Result(st.selected));
+    ui.button(
+        side.cut_top(36.0),
+        None,
+        match h.act {
+            Act::Shell(..) => tr("Run"),
+            Act::Recall(_) => tr("Edit"),
+            _ => tr("Open"),
+        },
+        Kind::Primary,
+        Act::Result(st.selected),
+    );
     for (gl, l, act) in &h.more {
         if side.h < LINE {
             break;

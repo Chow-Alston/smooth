@@ -745,3 +745,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = 마이크 및 소리
 Mute the sound = 소리 음소거
 Unmute the sound = 소리 음소거 해제
+Launcher = 실행기
+Search, or > and a command = 검색 또는 > 다음에 명령
+Runs in a terminal = 터미널에서 실행
+Used before = 이전에 사용함
+Forget it = 기록에서 지우기
+Type a command = 명령을 입력하세요
+Run = 실행
+Opens with = 여는 단축키
+Apps, files and commands from one field in the middle of the screen = 화면 가운데 입력란에서 앱, 파일, 명령을 엽니다
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = 다른 프로그램도 이 단축키를 사용합니다. Smooth가 실행되는 동안에는 실행기가 열립니다.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = “> ipconfig”는 터미널에서 명령을 실행하고, Ctrl+Enter는 관리자 권한으로 실행하며, ↑는 이전 명령을 불러옵니다. 기록은 이 PC에 저장됩니다. “regedit”이나 “%appdata%” 같은 이름과 경로도 열립니다. 게임에서는 단축키가 꺼집니다.
+Programs that keep Ctrl+Space = Ctrl+Space를 그대로 쓰는 프로그램

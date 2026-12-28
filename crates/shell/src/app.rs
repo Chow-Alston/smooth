@@ -14,7 +14,7 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::charge::{Charge, Kind, Warner};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Again, Agents, Area, Config, DiskShows, Edge, Feel, Glass, Hide, Island, Minimise, Seat, Theme, Tile};
+use smooth_core::config::{Again, Agents, Area, Config, DiskShows, Edge, Feel, Glass, Hide, Island, LaunchKey, Minimise, Seat, Theme, Tile};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::Town;
 use smooth_core::i18n::tr;
@@ -145,6 +145,7 @@ pub struct Unsaved {
     pub alarms: bool,
     pub stash: bool,
     pub screen: bool,
+    pub commands: bool,
     pub session: bool,
     pub notes: bool,
     pub habits: bool,
@@ -324,6 +325,7 @@ impl App {
         st.alarms = store::load(&file("alarms.json"));
         st.tools.load(file);
         st.stash = store::load(&file("stash.json"));
+        st.commands = store::load(&file("commands.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
@@ -700,6 +702,7 @@ impl App {
             Tick::Windows => {
                 self.windows();
                 self.look_around();
+                self.launch_key();
             }
             Tick::Passing => {
                 if let Some(p) = self.passing.take() {
@@ -1192,6 +1195,7 @@ impl App {
                 self.after(Tick::Windows, 40);
             }
             Msg::Windows(wins::Change::Foreground) => {
+                self.launch_key();
                 self.tray_foreground(false);
                 if self.game {
                     self.after(Tick::Windows, 40);
@@ -1294,6 +1298,12 @@ impl App {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
             }
+            Msg::Programs(v) => {
+                st.programs = v;
+                self.refresh_search();
+                self.dirty |= topic::SEARCH;
+            }
+            Msg::Stuck(what) => self.say(&what, tr("That did not work")),
             Msg::Recent(v) => {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
@@ -1521,9 +1531,24 @@ impl App {
             self.volume_shown();
         }
     }
+    /// The launcher leaves its keys to games, and Ctrl+Space to the programs that need it.
+    fn launch_key(&self) {
+        let c = &self.st.cfg.search;
+        let front = wins::foreground();
+        let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
+        let busy = c.launcher == LaunchKey::CtrlSpace && c.launcher_except.iter().any(|a| exe.rsplit('\\').next() == Some(&a.to_lowercase()));
+        let key = match c.launcher {
+            _ if self.run.trial || self.game || busy || self.is_game(&exe) => 0,
+            LaunchKey::Off => 0,
+            LaunchKey::CtrlSpace => keys::CTRL,
+            LaunchKey::AltSpace => keys::ALT,
+        };
+        keys::LAUNCH.store(key, Relaxed);
+    }
     fn take_keys(&self) {
         let g = &self.st.cfg.general;
         let on = !self.run.trial && !self.game;
+        self.launch_key();
         let win_only = !self.run.trial && self.game && g.win_key;
         keys::WIN_ONLY.store(win_only, Relaxed);
         keys::WIN.store(on && g.win_key, Relaxed);
@@ -1537,7 +1562,7 @@ impl App {
         let (spaces, tile) = (self.st.cfg.spaces.keys(), self.st.cfg.tiling.key);
         keys::SPACES.store(if on { spaces } else { 0 }, Relaxed);
         keys::TILE.store(on && tile, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || tile || spaces != 0) {
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || tile || spaces != 0 || self.st.cfg.search.launcher != LaunchKey::Off) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1588,8 +1613,11 @@ impl App {
         self.apps_again = vec![10_000, 4000];
         self.later(Tick::Apps, ms);
     }
+    pub fn searches(&self) -> bool {
+        matches!(self.panel(), Some(What::Start | What::Launcher))
+    }
     fn refresh_search(&mut self) {
-        if self.panel() != Some(&What::Start) {
+        if !self.searches() {
             return;
         }
         let q = self.st.query();
@@ -2007,7 +2035,8 @@ impl App {
         }
         match w {
             What::Storage => self.open_storage(),
-            What::Start => {
+            What::Start | What::Launcher => {
+                self.st.launcher = *w == What::Launcher;
                 if self.st.cfg.search.files {
                     self.to.index.send(index::Cmd::Look);
                 }
@@ -2017,7 +2046,9 @@ impl App {
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
-                if self.st.cfg.search.recent {
+                if self.st.launcher {
+                    jobs::programs(&self.link);
+                } else if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }
             }
@@ -2524,11 +2555,24 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, (c.spaces.keys(), c.tiling.key))
+            (
+                g.replace_taskbar,
+                g.win_key,
+                g.alt_tab,
+                g.media_keys,
+                g.clips_key && c.feeds.clipboard,
+                c.home.notifications,
+                c.bar.reserve_space,
+                c.bar.hide,
+                (c.spaces.keys(), c.tiling.key, c.search.launcher),
+            )
         };
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        if was.search.launcher_except != now.search.launcher_except {
+            self.launch_key();
         }
         if was.reopen.mode != now.reopen.mode {
             self.keep_windows();
@@ -2625,6 +2669,9 @@ impl App {
         }
         if u.stash {
             ok &= store::save(&file("stash.json"), &st.stash).is_ok();
+        }
+        if u.commands {
+            ok &= store::save(&file("commands.json"), &st.commands).is_ok();
         }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();

@@ -744,3 +744,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = Mikrofon und Ton
 Mute the sound = Ton stummschalten
 Unmute the sound = Ton einschalten
+Launcher = Schnellstarter
+Search, or > and a command = Suchen, oder > und ein Befehl
+Runs in a terminal = Läuft in einem Terminal
+Used before = Früher benutzt
+Forget it = Vergessen
+Type a command = Befehl eingeben
+Run = Ausführen
+Opens with = Öffnet mit
+Apps, files and commands from one field in the middle of the screen = Apps, Dateien und Befehle aus einem Feld in der Mitte des Bildschirms
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = Ein anderes Programm benutzt dieses Kürzel auch. Solange Smooth läuft, öffnet es den Schnellstarter.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = „> ipconfig“ führt einen Befehl in einem Terminal aus, mit Strg+Enter als Administrator, und ↑ holt frühere zurück. Sie bleiben auf diesem PC. Auch Namen und Pfade wie „regedit“ oder „%appdata%“ öffnen sich. In Spielen ist das Kürzel aus.
+Programs that keep Ctrl+Space = Programme, die Strg+Leertaste behalten

@@ -746,3 +746,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = マイクと音声
 Mute the sound = 音声をミュート
 Unmute the sound = 音声のミュートを解除
+Launcher = ランチャー
+Search, or > and a command = 検索、または > とコマンド
+Runs in a terminal = ターミナルで実行
+Used before = 以前に使用
+Forget it = 履歴から削除
+Type a command = コマンドを入力
+Run = 実行
+Opens with = 開くキー
+Apps, files and commands from one field in the middle of the screen = 画面中央の入力欄からアプリ、ファイル、コマンドを開きます
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = このショートカットは別のプログラムも使っています。Smooth の実行中はランチャーが開きます。
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = 「> ipconfig」はターミナルでコマンドを実行し、Ctrl+Enter では管理者として実行します。↑ で以前のコマンドを呼び出せます。履歴はこの PC に保存されます。「regedit」や「%appdata%」のような名前やパスも開けます。ゲーム中はショートカットがオフになります。
+Programs that keep Ctrl+Space = Ctrl+Space を使い続けるプログラム

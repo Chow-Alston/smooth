@@ -154,8 +154,54 @@ pub fn choices(st: &State, k: usize) -> Vec<(String, String)> {
     v.iter().map(|(a, b)| (a.to_string(), b.to_string())).chain(drives).collect()
 }
 
+/// The command that is typed, and those from before that it is a part of.
+fn commands(st: &State, typed: &str) -> Vec<Hit> {
+    let mut v = vec![];
+    if !typed.is_empty() {
+        let mut h = hit(typed, tr("Runs in a terminal"), IconRef::Glyph(g::CODE), tr("Command"), Act::Shell(typed.into(), false), 0);
+        h.more = vec![(g::SHIELD, tr("Run as administrator"), Act::Shell(typed.into(), true))];
+        v.push(h);
+    }
+    let low = typed.to_lowercase();
+    v.extend(st.commands.iter().filter(|c| *c != typed && c.to_lowercase().contains(&low)).map(|c| {
+        let mut h = hit(c, tr("Used before"), IconRef::Glyph(g::CLOCK), tr("Command"), Act::Recall(c.clone()), 0);
+        h.more = vec![(g::DELETE, tr("Forget it"), Act::Forget(c.clone()))];
+        h
+    }));
+    v
+}
+/// The command before the one that is typed.
+pub fn earlier(st: &State) -> Option<String> {
+    let at = st.commands.iter().position(|c| Some(c.as_str()) == st.command()).map_or(0, |i| i + 1);
+    st.commands.get(at).cloned()
+}
+pub const MOST_COMMANDS: usize = 50;
+const BY_NAME: i32 = 600;
+/// What Windows could start under that name, as in its own box *Run*.
+fn runnable(st: &State, q: &str) -> Option<Hit> {
+    let full = smooth_platform::util::expand(q);
+    let full = full.trim_matches('"');
+    let drive = matches!(full.as_bytes(), [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic());
+    let (glyph, target, args) = if drive || full.starts_with(r"\\") && full.len() > 2 {
+        (g::FOLDER, full, "")
+    } else {
+        let (name, args) = full.split_once(' ').unwrap_or((full, ""));
+        (g::BOLT, st.programs.get(&name.to_lowercase())?.as_str(), args.trim())
+    };
+    if args.is_empty() && st.apps.iter().any(|a| a.target.eq_ignore_ascii_case(target) && search::score(q, &a.name) > Some(BY_NAME)) {
+        return None;
+    }
+    let sub = if glyph == g::FOLDER { "" } else { target };
+    let mut h = hit(if glyph == g::FOLDER { full } else { q }, sub, IconRef::Glyph(glyph), tr("Command"), Act::Run(target.into(), args.into(), false), BY_NAME);
+    h.more = vec![(g::SHIELD, tr("Run as administrator"), Act::Run(target.into(), args.into(), true))];
+    Some(h)
+}
+
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
+    if let Some(c) = st.command() {
+        return commands(st, c);
+    }
     let q = query.trim();
     if q.is_empty() || st.cfg.search.files && sieve::read(q, 0, 0).1.active() {
         return vec![];
@@ -165,6 +211,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         let s = calc::show(x);
         v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
     }
+    v.extend(runnable(st, q).filter(|_| st.launcher));
     let words: Vec<&str> = q.split_whitespace().collect();
     if let Some(s) = quickadd::timer(q) {
         v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
@@ -296,6 +343,31 @@ mod tests {
         assert_eq!(first("shut"), "Shut down");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+    }
+    #[test]
+    fn the_launcher_runs_only_what_is_behind_the_sign() {
+        let mut st = state();
+        st.programs.insert("regedit".into(), r"C:\Windows\regedit.exe".into());
+        st.commands = vec!["git status".into(), "ipconfig /all".into()];
+        let ask = |st: &mut State, q: &str| {
+            st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new(q));
+            results(st, q)
+        };
+        let runs = |v: &[Hit]| v.iter().any(|h| matches!(h.act, Act::Shell(..) | Act::Run(..)));
+        assert!(!runs(&ask(&mut st, "> ipconfig")) && !runs(&ask(&mut st, "regedit")), "Start runs nothing");
+        st.launcher = true;
+        let v = ask(&mut st, "> ipconfig");
+        assert!(matches!(&v[0].act, Act::Shell(c, false) if c == "ipconfig") && matches!(&v[1].act, Act::Recall(_)) && v.len() == 2);
+        assert!(st.files_wanted().is_none());
+        assert_eq!(earlier(&st).as_deref(), Some("git status"));
+        assert_eq!((ask(&mut st, ">").len(), earlier(&st).as_deref()), (2, Some("git status")));
+        ask(&mut st, "> git status");
+        assert_eq!(earlier(&st).as_deref(), Some("ipconfig /all"));
+        assert!(!runs(&ask(&mut st, "ipconfig")));
+        st.apps.push(smooth_platform::apps::App { id: "r".into(), name: "Registry Editor".into(), target: r"C:\Windows\regedit.exe".into(), ..Default::default() });
+        assert!(runs(&ask(&mut st, "regedit")), "the app goes by another name");
+        assert!(matches!(&ask(&mut st, "Regedit /m")[0].act, Act::Run(p, a, false) if p.ends_with("regedit.exe") && a == "/m"));
+        assert!(matches!(&ask(&mut st, r"D:\Games")[0].act, Act::Run(p, _, false) if p == r"D:\Games"));
     }
     #[test]
     fn found_files_join_without_moving_the_choice() {

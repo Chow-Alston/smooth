@@ -61,7 +61,7 @@ impl App {
         self.run.hands_off || self.run.trial
     }
     fn uncover(&mut self) {
-        if matches!(self.panel(), Some(What::Start | What::Clips | What::Code | What::Update)) {
+        if matches!(self.panel(), Some(What::Start | What::Launcher | What::Clips | What::Code | What::Update)) {
             self.close(true);
         }
         self.show_urgent();

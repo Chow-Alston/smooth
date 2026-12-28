@@ -129,7 +129,7 @@ mod tests {
             },
             home: Home { media: false, focus_minutes: 90, agents: true, player: Player::Waves, lyrics: true, ..own.home },
             weather: WeatherCfg { units: Units::Fahrenheit, here: true, found: Some(Town::around(1.0, 2.0)), ..own.weather },
-            search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false, sieve: true },
+            search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false, sieve: true, launcher: LaunchKey::CtrlSpace, launcher_except: vec!["e.exe".into()] },
             alerts: Alerts {
                 do_not_disturb: true,
                 in_pill: false,

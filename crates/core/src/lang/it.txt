@@ -743,3 +743,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = Microfono e audio
 Mute the sound = Disattiva l’audio
 Unmute the sound = Riattiva l’audio
+Launcher = Avvio rapido
+Search, or > and a command = Cerca, oppure > e un comando
+Runs in a terminal = Si esegue in un terminale
+Used before = Già usato
+Forget it = Dimentica
+Type a command = Scrivi un comando
+Run = Esegui
+Opens with = Si apre con
+Apps, files and commands from one field in the middle of the screen = App, file e comandi da un campo al centro dello schermo
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = Anche un altro programma usa questa scorciatoia. Finché Smooth è attivo, apre l’avvio rapido.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = “> ipconfig” esegue un comando in un terminale, con Ctrl+Invio come amministratore, e ↑ richiama i precedenti. Restano su questo PC. Si aprono anche nomi e percorsi come “regedit” o “%appdata%”. Nei giochi la scorciatoia è disattivata.
+Programs that keep Ctrl+Space = Programmi che tengono Ctrl+Spazio

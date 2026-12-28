@@ -744,3 +744,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = Mikrofon a zvuk
 Mute the sound = Ztlumit zvuk
 Unmute the sound = Zapnout zvuk
+Launcher = Spouštěč
+Search, or > and a command = Hledat, nebo > a příkaz
+Runs in a terminal = Spustí se v terminálu
+Used before = Použito dříve
+Forget it = Zapomenout
+Type a command = Napište příkaz
+Run = Spustit
+Opens with = Otevírá se pomocí
+Apps, files and commands from one field in the middle of the screen = Aplikace, soubory a příkazy z jednoho pole uprostřed obrazovky
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = Tuto zkratku používá i jiný program. Dokud Smooth běží, otevírá spouštěč.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = „> ipconfig“ spustí příkaz v terminálu, s Ctrl+Enter jako správce, a ↑ vrátí dřívější příkazy. Zůstávají v tomto počítači. Otevřou se i názvy a cesty jako „regedit“ nebo „%appdata%“. Ve hrách je zkratka vypnutá.
+Programs that keep Ctrl+Space = Programy, které si nechají Ctrl+Space

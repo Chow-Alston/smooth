@@ -26,6 +26,10 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    /// What the launcher can start by name.
+    Programs(std::collections::HashMap<String, String>),
+    /// It could not be started.
+    Stuck(String),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
@@ -316,6 +320,10 @@ pub fn describe(link: &Link, exe: String) {
 pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+}
+pub fn programs(link: &Link) {
+    let link = link.clone();
+    thread("programs", move || link.send(Msg::Programs(os::util::programs())));
 }
 pub fn wallpapers(link: &Link) {
     let link = link.clone();

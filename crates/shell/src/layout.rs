@@ -143,6 +143,10 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
+/// Its upper edge stays where it is while it grows.
+pub fn high(ctx: Ctx, s: (f32, f32)) -> Rect {
+    rect(((ctx.w - s.0) / 2.0).round(), (ctx.h * 0.2).min(ctx.h - s.1 - MARGIN).max(MARGIN).round(), s.0, s.1)
+}
 pub fn shifted(ctx: Ctx, s: (f32, f32), by: (f32, f32)) -> Rect {
     let r = middle(ctx, s);
     let within = |at: f32, all: f32, own: f32| at.clamp(MARGIN, (all - own - MARGIN).max(MARGIN));

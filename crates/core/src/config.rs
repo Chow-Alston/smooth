@@ -438,6 +438,16 @@ impl WeatherCfg {
     }
 }
 
+/// The keys of the launcher.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LaunchKey {
+    Off,
+    #[default]
+    AltSpace,
+    CtrlSpace,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchCfg {
@@ -449,6 +459,9 @@ pub struct SearchCfg {
     pub all_apps: bool,
     /// Buttons that sort and narrow down files.
     pub sieve: bool,
+    pub launcher: LaunchKey,
+    /// Programs that need Ctrl+Space themselves.
+    pub launcher_except: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -698,9 +711,10 @@ impl Default for WeatherCfg {
         Self { town: None, here: false, found: None, units: Units::Celsius }
     }
 }
+const BUSY_KEYS: [&str; 7] = ["UnrealEditor.exe", "blender.exe", "Code.exe", "devenv.exe", "rider64.exe", "idea64.exe", "EXCEL.EXE"];
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { web: false, engine: Engine::Google, files: true, recent: true, all_apps: true, sieve: false }
+        Self { web: false, engine: Engine::Google, files: true, recent: true, all_apps: true, sieve: false, launcher: LaunchKey::AltSpace, launcher_except: BUSY_KEYS.map(String::from).to_vec() }
     }
 }
 impl Default for Alerts {

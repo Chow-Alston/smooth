@@ -697,7 +697,7 @@ impl App {
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
-        self.shown.held = Some((i, x));
+        self.shown.held = Some((i, x, self.screens[n].m.id));
         self.dirty |= topic::VIEW;
         // The first island to the right of the pointer comes after it.
         let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
@@ -803,7 +803,7 @@ impl App {
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
-            What::Start => Some(Field::Search),
+            What::Start | What::Launcher => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Widget(i) => self.st.tools.field(*i).map(Field::Tool),
             _ => None,
@@ -999,9 +999,10 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
-        let searching = self.panel() == Some(&What::Start) && !self.st.query().is_empty();
+        let searching = self.searches() && !self.st.query().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if self.panel() == Some(&What::Launcher) => return self.shut(true),
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Settings) => {
@@ -1030,6 +1031,12 @@ impl App {
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
+            VK_UP if searching && !menu && self.focus.is_none() && self.st.selected == 0 && self.st.command().is_some() => {
+                if let Some(c) = crate::search::earlier(&self.st) {
+                    self.recall(&c);
+                }
+                return;
+            }
             VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if searching && self.focus.is_none() => {
                 let (n, at) = (self.st.results.len(), self.st.selected);
                 if n > 0 {
@@ -1057,7 +1064,7 @@ impl App {
                 if searching {
                     let hit = self.st.results.get(self.st.selected).cloned();
                     if let Some(h) = hit {
-                        let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
+                        let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_) | Act::Shell(_, true) | Act::Run(_, _, true))).map(|m| m.2.clone());
                         self.act(admin.unwrap_or(h.act), self.keyboard());
                     }
                 } else if let Some(f) = self.st.field {
@@ -1283,6 +1290,7 @@ impl App {
         match k {
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
+            Key::Launch => toggle(self, What::Launcher, false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Space(n) => self.open_space_of(n as u8 + 1),
             Key::Tile => self.tile_here(),

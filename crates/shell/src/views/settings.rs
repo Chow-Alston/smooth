@@ -354,6 +354,7 @@ macro_rules! picks {
 
 mod calls;
 mod desktop;
+mod launcher;
 mod mail;
 mod phone;
 mod scroll;
@@ -621,6 +622,7 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
+            launcher::section(l);
             l.section(tr("All shortcuts"));
             for (k, t) in [
                 ("Win", tr("Start and search")),

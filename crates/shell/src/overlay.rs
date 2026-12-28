@@ -72,7 +72,7 @@ pub fn panel_owner(st: &State, w: &What) -> Option<Island> {
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Storage)
+    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Storage | What::Launcher)
 }
 pub fn movable(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Storage)
@@ -129,7 +129,8 @@ pub struct Shown {
     /// The colour preview outlives hover and the bar itself.
     pub picker: Option<Panel>,
     /// An island under the pointer while it is being dragged, and the pointer's place.
-    pub held: Option<(Island, f32)>,
+    /// With the monitor it is dragged on: it stays in its row on the others.
+    pub held: Option<(Island, f32, isize)>,
     pub cargo: Option<Cargo>,
     pub shift: (f32, f32),
 }
@@ -407,8 +408,9 @@ impl Overlay {
             }
         }
         let capsules = layout::capsules(st, &places);
-        self.loose = shown.held.map(|h| h.0);
-        if let Some((i, x)) = shown.held {
+        let held = shown.held.filter(|h| h.2 == self.m.id);
+        self.loose = held.map(|h| h.0);
+        if let Some((i, x, _)) = held {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 p.1.x = x - p.1.w / 2.0;
             }
@@ -426,7 +428,7 @@ impl Overlay {
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
-                    let held = shown.held.is_some_and(|h| h.0 == *i);
+                    let held = held.is_some_and(|h| h.0 == *i);
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     let motion = tempo.between(&s.what, &what);
                     // Growing swings a little, going back does not.
@@ -488,6 +490,7 @@ impl Overlay {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 w if movable(w) => layout::shifted(cx.ctx, s, shown.shift),
+                What::Launcher => layout::high(cx.ctx, s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Shot | What::Code if st.apart() => layout::notice(st, cx.ctx, s, None),
                 What::Menu(_) => layout::at(st, cx.ctx, if p.from.w > 0.0 { p.from.right() - s.0 } else { p.from.x }, p.from.bottom(), s),

@@ -743,3 +743,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = Микрофон и звук
 Mute the sound = Выключить звук
 Unmute the sound = Включить звук
+Launcher = Панель запуска
+Search, or > and a command = Поиск, или > и команда
+Runs in a terminal = Выполняется в терминале
+Used before = Использовалось ранее
+Forget it = Забыть
+Type a command = Введите команду
+Run = Выполнить
+Opens with = Открывается по
+Apps, files and commands from one field in the middle of the screen = Приложения, файлы и команды из одного поля в центре экрана
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = Это сочетание использует и другая программа. Пока Smooth работает, оно открывает панель запуска.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = «> ipconfig» выполняет команду в терминале, с Ctrl+Enter от имени администратора, а ↑ возвращает прежние. Они хранятся на этом компьютере. Открываются также имена и пути, например «regedit» или «%appdata%». В играх сочетание отключено.
+Programs that keep Ctrl+Space = Программы, которым остаётся Ctrl+Space

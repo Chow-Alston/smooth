@@ -746,3 +746,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = Mikrofon ve ses
 Mute the sound = Sesi kapat
 Unmute the sound = Sesi aç
+Launcher = Başlatıcı
+Search, or > and a command = Ara ya da > ve bir komut
+Runs in a terminal = Terminalde çalışır
+Used before = Daha önce kullanıldı
+Forget it = Unut
+Type a command = Bir komut yazın
+Run = Çalıştır
+Opens with = Açma kısayolu
+Apps, files and commands from one field in the middle of the screen = Ekranın ortasındaki tek alandan uygulamalar, dosyalar ve komutlar
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = Bu kısayolu başka bir program da kullanıyor. Smooth çalışırken başlatıcıyı açar.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = “> ipconfig” bir komutu terminalde çalıştırır, Ctrl+Enter ile yönetici olarak; ↑ öncekileri geri getirir. Bunlar bu bilgisayarda kalır. “regedit” veya “%appdata%” gibi adlar ve yollar da açılır. Oyunlarda kısayol kapalıdır.
+Programs that keep Ctrl+Space = Ctrl+Space kısayolunu koruyan programlar

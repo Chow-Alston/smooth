@@ -747,3 +747,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = Microfone e som
 Mute the sound = Silenciar o som
 Unmute the sound = Ativar o som
+Launcher = Lançador
+Search, or > and a command = Pesquisar, ou > e um comando
+Runs in a terminal = Executa em um terminal
+Used before = Usado antes
+Forget it = Esquecer
+Type a command = Digite um comando
+Run = Executar
+Opens with = Abre com
+Apps, files and commands from one field in the middle of the screen = Apps, arquivos e comandos em um campo no meio da tela
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = Outro programa também usa este atalho. Enquanto o Smooth estiver aberto, ele abre o lançador.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = “> ipconfig” executa um comando em um terminal, com Ctrl+Enter como administrador, e ↑ traz de volta os anteriores. Eles ficam neste PC. Nomes e caminhos como “regedit” ou “%appdata%” também abrem. Nos jogos o atalho fica desligado.
+Programs that keep Ctrl+Space = Programas que mantêm Ctrl+Space

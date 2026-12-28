@@ -747,3 +747,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = Micrô và âm thanh
 Mute the sound = Tắt âm thanh
 Unmute the sound = Bật âm thanh
+Launcher = Trình khởi chạy
+Search, or > and a command = Tìm kiếm, hoặc > và một lệnh
+Runs in a terminal = Chạy trong terminal
+Used before = Đã dùng trước đây
+Forget it = Quên đi
+Type a command = Nhập một lệnh
+Run = Chạy
+Opens with = Mở bằng
+Apps, files and commands from one field in the middle of the screen = Ứng dụng, tệp và lệnh từ một ô ở giữa màn hình
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = Một chương trình khác cũng dùng phím tắt này. Khi Smooth chạy, phím tắt mở trình khởi chạy.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = “> ipconfig” chạy lệnh trong terminal, với Ctrl+Enter là quyền quản trị viên, và ↑ gọi lại các lệnh trước. Chúng được giữ trên máy này. Tên và đường dẫn như “regedit” hoặc “%appdata%” cũng mở được. Trong trò chơi, phím tắt bị tắt.
+Programs that keep Ctrl+Space = Chương trình giữ Ctrl+Space

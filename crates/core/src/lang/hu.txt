@@ -744,3 +744,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = Mikrofon és hang
 Mute the sound = Hang némítása
 Unmute the sound = Hang bekapcsolása
+Launcher = Indító
+Search, or > and a command = Keresés, vagy > és egy parancs
+Runs in a terminal = Terminálban fut
+Used before = Korábban használt
+Forget it = Elfelejtés
+Type a command = Írj be egy parancsot
+Run = Futtatás
+Opens with = Megnyitás ezzel
+Apps, files and commands from one field in the middle of the screen = Alkalmazások, fájlok és parancsok egy mezőből a képernyő közepén
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = Egy másik program is használja ezt a billentyűparancsot. Amíg a Smooth fut, az indítót nyitja meg.
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = A „> ipconfig” terminálban futtat egy parancsot, Ctrl+Enterrel rendszergazdaként, a ↑ pedig visszahozza a korábbiakat. Ezek ezen a gépen maradnak. Nevek és útvonalak is megnyílnak, például „regedit” vagy „%appdata%”. Játékokban a billentyűparancs ki van kapcsolva.
+Programs that keep Ctrl+Space = Programok, amelyek megtartják a Ctrl+Space-t

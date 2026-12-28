@@ -80,6 +80,18 @@ impl App {
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
+            Act::Shell(command, admin) => {
+                self.forget(&command);
+                self.st.commands.insert(0, command.clone());
+                self.st.commands.truncate(crate::search::MOST_COMMANDS);
+                self.begins(command.clone(), admin, move || util::shell(&command, admin));
+            }
+            Act::Run(target, args, admin) => self.begins(target.clone(), admin, move || util::run(&target, &args, admin)),
+            Act::Recall(command) => self.recall(&command),
+            Act::Forget(command) => {
+                self.forget(&command);
+                self.edited(Field::Search);
+            }
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
@@ -556,6 +568,27 @@ impl App {
         self.poke(id, Poke::Hop(STEP));
         self.pull_up(w);
     }
+    /// Whoever says no to Windows' question knows why nothing opens.
+    fn begins(&mut self, name: String, admin: bool, go: impl FnOnce() -> bool + Send + 'static) {
+        self.expect();
+        self.close(false);
+        let link = self.link.clone();
+        util::thread("run", move || {
+            if !go() && !admin {
+                link.send(crate::jobs::Msg::Stuck(name));
+            }
+        });
+    }
+    fn forget(&mut self, command: &str) {
+        self.st.commands.retain(|c| c != command);
+        self.unsaved.commands = true;
+        self.after(Tick::Save, 500);
+    }
+    pub fn recall(&mut self, command: &str) {
+        self.st.drafts.insert(Field::Search, TextBox::new(&format!("> {command}")));
+        self.dirty |= topic::EDIT;
+        self.edited(Field::Search);
+    }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
         self.close(false);
@@ -582,7 +615,7 @@ impl App {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
-        if self.panel() == Some(&What::Start) {
+        if self.searches() {
             self.close(true);
         }
     }
@@ -745,12 +778,12 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.scroll.list(&text));
             }
-            Field::CallApp => {
+            Field::CallApp | Field::BusyApp => {
                 clear(self);
                 self.set_field(None);
                 let app = text.trim_matches('"').to_string();
                 self.set(|c| {
-                    let apps = &mut c.alerts.call_apps;
+                    let apps = if f == Field::CallApp { &mut c.alerts.call_apps } else { &mut c.search.launcher_except };
                     if !app.is_empty() && !apps.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
                         apps.push(app);
                     }

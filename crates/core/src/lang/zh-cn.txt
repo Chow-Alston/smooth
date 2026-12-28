@@ -746,3 +746,15 @@ You can also type it: “type:picture”, “changed:week”, “size:>1gb”, �
 Microphone and sound = 麦克风和声音
 Mute the sound = 将声音静音
 Unmute the sound = 取消声音静音
+Launcher = 启动器
+Search, or > and a command = 搜索，或输入 > 和命令
+Runs in a terminal = 在终端中运行
+Used before = 以前用过
+Forget it = 忘记
+Type a command = 输入命令
+Run = 运行
+Opens with = 打开快捷键
+Apps, files and commands from one field in the middle of the screen = 在屏幕中央的一个输入框中打开应用、文件和命令
+Another program uses this shortcut too. While Smooth runs, it opens the launcher. = 另一个程序也使用此快捷键。Smooth 运行时，它会打开启动器。
+“> ipconfig” runs a command in a terminal, with Ctrl+Enter as administrator, and ↑ brings back earlier ones. They are kept on this PC. Names and paths such as “regedit” or “%appdata%” open too. In games the shortcut is off. = “> ipconfig”在终端中运行命令，按 Ctrl+Enter 以管理员身份运行，↑ 找回以前的命令。命令保存在这台电脑上。“regedit”或“%appdata%”之类的名称和路径也能打开。游戏中该快捷键关闭。
+Programs that keep Ctrl+Space = 保留 Ctrl+Space 的程序

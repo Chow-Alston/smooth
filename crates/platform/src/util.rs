@@ -306,6 +306,61 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
         r.0 as isize > 32
     }
 }
+/// `%name%` replaced by what the environment has for it.
+pub fn expand(s: &str) -> String {
+    let (mut out, mut rest) = (String::new(), s);
+    while let Some((before, after)) = rest.split_once('%') {
+        out.push_str(before);
+        match after.split_once('%').and_then(|(name, tail)| Some((std::env::var(name).ok()?, tail))) {
+            Some((value, tail)) => {
+                out.push_str(&value);
+                rest = tail;
+            }
+            None => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out + rest
+}
+/// One argument, however many spaces, quotes and backslashes are in it.
+fn quoted(s: &str) -> String {
+    let (mut out, mut slashes) = (String::from("\""), 0);
+    for c in s.chars() {
+        if c == '"' {
+            out.push_str(&"\\".repeat(slashes + 1));
+        }
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
+        out.push(c);
+    }
+    out + &"\\".repeat(slashes) + "\""
+}
+fn in_path(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).symlink_metadata().is_ok()))
+}
+/// Run a command in a terminal that stays open.
+pub fn shell(command: &str, admin: bool) -> bool {
+    let program = if in_path("pwsh.exe") { "pwsh.exe" } else { "powershell.exe" };
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let args = format!("-NoExit -Command {}", quoted(command));
+    unsafe { ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(program), &HSTRING::from(args), &HSTRING::from(home), SW_SHOWNORMAL).0 as isize > 32 }
+}
+/// What can be started by its name alone, in small letters, with and without its ending.
+pub fn programs() -> std::collections::HashMap<String, String> {
+    const ENDS: [&str; 5] = [".exe", ".msc", ".cpl", ".bat", ".cmd"];
+    let mut all = std::collections::HashMap::new();
+    let dirs: Vec<_> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let names: Vec<(String, String)> =
+        dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten()).map(|f| (f.file_name().to_string_lossy().to_lowercase(), f.path().to_string_lossy().into_owned())).collect();
+    for end in ENDS {
+        for (name, path) in names.iter().filter(|n| n.0.ends_with(end)) {
+            all.entry(name.trim_end_matches(end).to_string()).or_insert_with(|| path.clone());
+            all.entry(name.clone()).or_insert_with(|| path.clone());
+        }
+    }
+    all
+}
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
@@ -482,6 +537,14 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn commands_reach_the_shell_as_they_were_typed() {
+        use super::{expand, quoted};
+        assert_eq!(quoted("ping 1.1.1.1"), "\"ping 1.1.1.1\"");
+        assert_eq!(quoted(r#"echo "a b" c\"#), r#""echo \"a b\" c\\""#);
+        std::env::set_var("SMOOTH_WORD", "x y");
+        assert_eq!(expand(r"%smooth_word%\a 5% %no_such_word% b"), r"x y\a 5% %no_such_word% b");
+    }
     #[test]
     fn knows_the_language_of_windows() {
         let name = super::ui_language();
