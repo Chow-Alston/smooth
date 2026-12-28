@@ -36,7 +36,7 @@ mod tools;
 use scenes::*;
 
 const SCREEN: (f32, f32) = (1920.0, 1080.0);
-/// `what out.png [light] [en|pl|ru|…] [scale=1.5] [screen=1366x768] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [en|pl|ru|…] [scale=1.5] [scroll=300] [type=words] [chosen=2] [order=apps,pill,status] [join=status] [pill=language] [mic=off] [tab=todo] [screen=1366x768] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -49,6 +49,7 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let screen = val("screen").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or(SCREEN);
+        let scroll = val("scroll").and_then(|s| s.parse().ok()).unwrap_or(0.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         st.cfg.general.date = match val("date") {
             Some("day-month") => DateStyle::DayMonth,
@@ -63,6 +64,27 @@ pub fn run(args: &[String]) -> Result<()> {
             st.pal = Palette::liquid(st.pal.dark, st.accent, st.cfg.look.tint);
         }
         st.cfg.look.pointer = val("pointer").and_then(|s| smooth_core::config::Pointer::ALL.iter().copied().find(|x| format!("{x:?}").eq_ignore_ascii_case(s))).unwrap_or_default();
+        let arrange = |st: &mut State| {
+            let islands = |f: &str| val(f).map(|s| s.split(',').filter_map(island).collect::<Vec<_>>());
+            if let Some(order) = islands("order") {
+                st.cfg.bar.order = order;
+            }
+            if let Some(joined) = islands("join") {
+                (st.cfg.bar.merge, st.cfg.bar.joined) = (true, joined);
+            }
+            if let Some(mode) = val("pill") {
+                pick(st, &format!("pill-{mode}"), screen);
+            }
+            match val("tab") {
+                Some("todo") => st.tab = Tab::Todo,
+                Some("notes") => st.tab = Tab::Notes,
+                _ => {}
+            }
+            if let Some(mic) = val("mic") {
+                st.sound.deaf = Some(mic == "off");
+            }
+        };
+        arrange(&mut st);
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -78,6 +100,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
                     st.cover = Some(cover(p));
                 }
+                arrange(&mut st);
                 st
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
@@ -89,11 +112,18 @@ pub fn run(args: &[String]) -> Result<()> {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
         };
+        if let Some(typed) = val("type") {
+            st.drafts.insert(Field::Search, TextBox::new(typed));
+            if !matches!(name, "found" | "launcher-files") {
+                st.results = crate::search::results(&st, typed);
+            }
+            st.selected = val("chosen").and_then(|s| s.parse().ok()).unwrap_or(0);
+        }
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale, screen)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, screen, scroll)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -113,9 +143,12 @@ fn cover(p: Pixels) -> (Arc<Pixels>, Rc<Bitmap>, Vec<Color>) {
     (Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), tones)
 }
 
+fn island(s: &str) -> Option<Island> {
+    Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s)
+}
+
 fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
-    let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     if let Some(w) = tools::pick(st, name) {
         return Some(w.into_iter().collect());
     }
@@ -207,7 +240,8 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             st.results = crate::search::results(st, "no");
             What::Start
         }
-        "found" => {
+        "found" | "launcher-files" => {
+            st.launcher = name != "found";
             st.drafts.insert(Field::Search, TextBox::new("garden *.png"));
             st.field = Some(Field::Search);
             st.files_found = 214;
@@ -220,7 +254,11 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             }
             st.selected = 0;
             st.results = files.iter().map(|f| crate::search::found(f, false)).collect();
-            What::Start
+            if st.launcher {
+                What::Launcher
+            } else {
+                What::Start
+            }
         }
         "code" => What::Code,
         "update" | "updating" | "updated" | "stuck" => {
@@ -583,7 +621,7 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 }
 
 /// One view the way the compositor would show it.
-pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
+fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f32) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
         let mut ui = Ui::new(p, st, &st.pal, ctx);
@@ -619,7 +657,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| {
+            p.inner(rect(r.x, r.y - scroll.clamp(0.0, (h - r.h).max(0.0)), r.w, h), |p| {
                 let mut ui = Ui::new(p, st, &st.pal, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
@@ -635,7 +673,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32)) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32), scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: screen.0, h: screen.1, flat: true };
     let (w, h) = match list.first() {
@@ -664,13 +702,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32
                     if !capsules.iter().any(|c| c.0.contains(&i)) {
                         glass(p, st, r, views::radius(&what, r.h));
                     }
-                    view(p, st, ctx, &what, r);
+                    view(p, st, ctx, &what, r, 0.0);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
                 glass(p, st, r, views::radius(x, r.h));
-                view(p, st, ctx, x, r);
+                view(p, st, ctx, x, r, scroll);
             }
         }
     })?;
