@@ -3,7 +3,7 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## Next
+## 0.10.0
 
 - New launcher: one field in the middle of the screen for apps, files, settings and sums. Alt+Space opens it. `> ipconfig` runs a command in a terminal, Ctrl+Enter runs it as administrator, and the up arrow brings back earlier ones. Names and paths such as `regedit` or `%appdata%` open too. Under *Settings, Shortcuts, Launcher* you can switch it off or take Ctrl+Space, which programs that need it themselves keep. The shortcut is off in games.
 - With several monitors, dragging a widget on one bar no longer moves the same widget on the others.
