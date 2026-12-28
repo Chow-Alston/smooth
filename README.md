@@ -50,6 +50,7 @@ Your settings and lists are in `%LOCALAPPDATA%\Smooth`. They are only deleted if
 | Keys | |
 |---|---|
 | <kbd>Win</kbd> or <kbd>Ctrl</kbd>+<kbd>Esc</kbd> | Start and search |
+| <kbd>Alt</kbd>+<kbd>Space</kbd> | open or close the [launcher](#launcher) |
 | <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | that app on the bar; with <kbd>Shift</kbd> a new window |
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
 | <kbd>Win</kbd>+<kbd>N</kbd> | notifications in the home panel |
@@ -87,6 +88,7 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | Mouse pointers | *Settings → Appearance → Mouse pointer*: three sets in the colours of your theme. Off by default |
 | [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Bar* |
 | [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files*. *Filter buttons* there are off by default |
+| [Launcher](#launcher) | <kbd>Alt</kbd>+<kbd>Space</kbd>. *Settings → Shortcuts → Launcher*. On by default |
 | [Storage map](#storage-map) | type `storage` in Start, or *Free up space* in the disk widget |
 | [Mute for one app](#mute-for-one-app) | quick settings, *Sound* |
 | [Weather where you are](#weather-where-you-are) | *Settings → Weather and accounts*. Your location is off by default |
@@ -219,6 +221,21 @@ Measured on one computer with 3 million files and folders on two drives:
 
 The list holds names, sizes and dates, never what is inside a file. It stays on your computer in `%LOCALAPPDATA%\Smooth\index`.
 Switch *Find files* off and it is deleted. USB sticks and network drives are not searched.
+
+### Launcher
+
+One field in the middle of the screen where your pointer is, for apps, files, settings and sums. It knows the same typed filters
+as Start. <kbd>Alt</kbd>+<kbd>Space</kbd> opens and closes it, and <kbd>Esc</kbd> closes it too.
+
+- **Commands:** type `> ipconfig` and press <kbd>Enter</kbd> to run it in a PowerShell terminal that stays open.
+  <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs it as administrator. Without `>` nothing runs as a command in a terminal.
+- **Earlier commands:** the up arrow brings back the last 50. *Forget it* removes one.
+- **Names and paths:** `regedit`, `services.msc`, `%appdata%` or `D:\Games` open directly.
+- **Shortcut:** choose <kbd>Alt</kbd>+<kbd>Space</kbd>, <kbd>Ctrl</kbd>+<kbd>Space</kbd> or off under
+  *Settings → Shortcuts → Launcher*. With <kbd>Ctrl</kbd>+<kbd>Space</kbd>, programs on a list keep the key for themselves, by
+  default Unreal, Blender, VS Code and others. The shortcut is off while a game is in front.
+
+<kbd>Alt</kbd>+<kbd>Space</kbd> no longer opens the small window menu of Windows. A right click on the title bar still does.
 
 ### Storage map
 
@@ -547,7 +564,8 @@ text go to it only when you send them. The key of the connection is kept by Wind
 remove Smooth.
 
 What you copy, your notes, your notifications and login codes stay on your computer, unless you send something to your phone
-yourself. What password managers mark as private is left out of the list. For opening apps again after a restart, Smooth writes
+yourself. What password managers mark as private is left out of the list. The last 50 commands you ran in the
+launcher are kept on this computer as plain text in the file `commands.json`, and *Forget it* removes one. For opening apps again after a restart, Smooth writes
 down which apps are open and where their windows are, not their titles. Switch it off and that file is deleted. AI limits are read
 from files that other programs keep on your computer. If you connect Claude Code, Smooth also asks that program, which gets them from
 Anthropic with its own sign-in. Smooth never signs in anywhere for them. [A file or address of your
