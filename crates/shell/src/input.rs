@@ -1105,6 +1105,15 @@ impl App {
     }
     fn wheel(&mut self, h: isize, turn: win::Wheel, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
+        if self.st.in_cards() && self.panel() == Some(&What::Switcher) {
+            self.turned -= turn.delta;
+            let steps = self.turned / WHEEL_DELTA as i32;
+            self.turned -= steps * WHEEL_DELTA as i32;
+            if steps != 0 {
+                self.choose(steps as isize);
+            }
+            return;
+        }
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
         if !self.modal_allows(slot) {
@@ -1165,15 +1174,6 @@ impl App {
             self.turned -= steps * 60;
             if steps != 0 {
                 self.volume(steps);
-            }
-            return;
-        }
-        if self.st.in_cards() && self.screens[n].surface(slot).is_some_and(|s| s.what == What::Switcher) {
-            self.turned -= turn.delta;
-            let steps = self.turned / WHEEL_DELTA as i32;
-            self.turned -= steps * WHEEL_DELTA as i32;
-            if steps != 0 {
-                self.choose(steps as isize);
             }
             return;
         }
@@ -1944,6 +1944,7 @@ impl App {
         use smooth_core::tasks::{begin, by_use, nearby};
         self.windows();
         self.switch_on = self.here();
+        self.turned = 0;
         let st = &mut self.st;
         let everywhere = wins::all_desktops().1;
         let stacked: Vec<isize> = st.wins.iter().map(|w| w.hwnd).filter(|h| everywhere || !wins::elsewhere(*h)).collect();
