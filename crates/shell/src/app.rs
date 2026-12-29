@@ -40,7 +40,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant, SystemTime};
-use windows::core::Result;
+use windows::core::{Error, Result};
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -143,6 +143,7 @@ struct TrayMenu {
 
 const PAINT_AGAIN: u32 = 8;
 const GIVE_BACK: u32 = 3;
+const GIVE_UP: Duration = Duration::from_secs(4);
 const REST: u64 = 150;
 const ASK: i64 = 600;
 const ASK_OPEN: i64 = 60;
@@ -309,6 +310,8 @@ pub struct App {
     said: (String, Instant),
     failed: u32,
     unpainted: u32,
+    blank: Option<Instant>,
+    broken: Option<Error>,
     told: Option<String>,
     pub tray_click: Option<(usize, Instant)>,
     pub tray_hover: tray::Hover,
@@ -480,6 +483,8 @@ impl App {
             said: (String::new(), Instant::now()),
             failed: 0,
             unpainted: 0,
+            blank: Some(Instant::now()),
+            broken: None,
             told: None,
             tray_click: None,
             tray_hover: Default::default(),
@@ -644,26 +649,33 @@ impl App {
         }
     }
 
-    fn refresh(&mut self, dirty: u64) {
-        let mut failed = false;
-        let mut whole = dirty == topic::ALL;
+    fn paint(&mut self, dirty: u64) -> Option<Error> {
+        let mut failed = None;
         for s in &mut self.screens {
-            failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
+            failed = s.refresh(&self.st, self.motion, &self.shown, dirty).err().or(failed);
         }
-        if failed && self.gfx.recover() {
+        failed
+    }
+    fn refresh(&mut self, dirty: u64) {
+        let mut whole = dirty == topic::ALL;
+        let mut failed = self.paint(dirty);
+        if failed.is_some() && self.gfx.recover() {
             self.restyle();
-            (failed, whole) = (false, true);
-            for s in &mut self.screens {
-                failed |= s.refresh(&self.st, self.motion, &self.shown, topic::ALL).is_err();
-            }
+            (failed, whole) = (self.paint(topic::ALL), true);
         }
-        if !failed {
-            if whole {
-                self.unpainted = 0;
+        self.blank = self.blank.filter(|_| failed.is_some() && self.screens.iter().all(|s| s.bar.is_empty()));
+        match failed {
+            None if whole => self.unpainted = 0,
+            Some(e) if self.blank.is_some_and(|since| since.elapsed() > GIVE_UP) => {
+                self.broken = Some(e);
+                self.quit();
             }
-        } else if self.unpainted < PAINT_AGAIN {
-            self.after(Tick::Restyle, 250 << self.unpainted);
-            self.unpainted += 1;
+            Some(_) if self.blank.is_some() => self.after(Tick::Restyle, 250),
+            Some(_) if self.unpainted < PAINT_AGAIN => {
+                self.after(Tick::Restyle, 250 << self.unpainted);
+                self.unpainted += 1;
+            }
+            _ => {}
         }
         self.take_off();
         if std::mem::take(&mut self.reveal) {
@@ -3641,8 +3653,9 @@ pub fn start(run: Run) -> Result<()> {
     let _queue =
         unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
-    App::new(run)?.main_loop();
-    Ok(())
+    let mut a = App::new(run)?;
+    a.main_loop();
+    a.broken.map_or(Ok(()), Err)
 }
 
 fn in_sight<'a>(wins: &'a [wins::Win], behind: &'a [isize]) -> impl Iterator<Item = &'a wins::Win> {
