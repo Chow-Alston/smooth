@@ -7,6 +7,8 @@
 
 <p align="center"><sub>One 7 MB file · no account · no browser inside · free and open source · your Windows taskbar comes back when you quit</sub></p>
 
+<p align="center"><a href="https://youtu.be/dNYw9PMTtBI"><img src="docs/images/film.webp" width="100%" alt="Play the film on YouTube: This is a taskbar, over the bar on a wallpaper of red and blue light"></a></p>
+
 ## Features
 
 ### Launcher on Alt+Space
