@@ -97,7 +97,7 @@ fn note(ui: &mut Ui, mut a: Rect, n: &Note) {
     a.cut_bottom(10.0);
     match n.remind {
         Some(at) => {
-            ui.p.fill(foot, 14.0, c.well);
+            ui.plate(foot, 14.0, c.well);
             let coming = at > st.now;
             ui.icon_button(foot.cut_right(40.0).center(28.0, 28.0), g::CLOSE, tr("No reminder"), Act::Tool(ToolAct::NoteForget));
             foot.cut_left(14.0);
@@ -126,7 +126,7 @@ pub fn body(ui: &mut Ui, mut a: Rect) {
             ui.icon_button(x.r, g::ADD, tr("New notebook"), Act::Tool(x.act)).tip = Some(tr("New notebook").into());
             continue;
         }
-        ui.p.fill(x.r, CHIP / 2.0, if x.on { c.accent } else { c.track });
+        ui.plate(x.r, CHIP / 2.0, if x.on { c.accent } else { c.track });
         ui.center(&x.label, x.r.inset(10.0, 0.0), 12.5, if x.on { 600 } else { 400 }, if x.on { c.on_accent } else { c.text });
         ui.spot(x.r, &x.label, CHIP / 2.0, Act::Tool(x.act)).role = Role::Radio(x.on);
     }

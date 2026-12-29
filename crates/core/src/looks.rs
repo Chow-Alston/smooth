@@ -27,9 +27,6 @@ impl<M: PartialEq> Looks<M> {
         self.skipped = 0;
         true
     }
-    pub fn quiet(&self) -> bool {
-        self.more == 0
-    }
     pub fn again(&mut self) {
         self.more = self.more.max(1);
     }
@@ -95,9 +92,7 @@ mod tests {
     fn nothing_new_is_not_looked_at() {
         let mut l = Looks::default();
         assert!(l.due(Some(1)), "the first time there is always something to see");
-        assert!(!l.quiet());
         assert_eq!(turns(&mut l, Some(1), 40), AFTER as usize);
-        assert!(l.quiet());
         assert!(l.due(Some(2)), "a change is seen in the same turn");
     }
     #[test]

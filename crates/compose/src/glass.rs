@@ -52,45 +52,44 @@ impl Default for Amount {
 
 pub struct GlassStyle {
     pub backdrop: Backdrop,
-    pub shadow: CompositionNineGridBrush,
-    pub shadow_reach: f32,
+    shadow: Option<CompositionNineGridBrush>,
+    shadow_reach: f32,
     pub liquid: Option<f32>,
     pub amount: Amount,
     pub fade: Duration,
-    shadow_drop: f32,
+    shadow_drop: (f32, f32),
 }
 
 pub(crate) const LIGHT: [(f32, f32); 5] = [(0.0, 1.0), (0.24, 0.42), (0.5, 0.20), (0.76, 0.34), (1.0, 0.80)];
 
-fn rounded(c: &Compositor, expr: impl Fn(&HSTRING) -> Result<ExpressionAnimation>, (x, y): (&str, &str), inset: f32) -> Result<RectangleClip> {
-    let clip = c.CreateRectangleClip()?;
-    let run = |name: String, e: String| clip.StartAnimation(&HSTRING::from(name), &expr(&HSTRING::from(e))?);
-    run("Left".into(), format!("{x} + {inset}"))?;
-    run("Top".into(), format!("{y} + {inset}"))?;
-    run("Right".into(), format!("{x} + Max(g.w - {inset}, {inset})"))?;
-    run("Bottom".into(), format!("{y} + Max(g.h - {inset}, {inset})"))?;
-    for corner in ["TopLeft", "TopRight", "BottomLeft", "BottomRight"] {
-        for axis in ["X", "Y"] {
-            run(format!("{corner}Radius{axis}"), format!("Max(Min(g.r, g.h / 2) - {inset}, 0)"))?;
-        }
-    }
-    Ok(clip)
+fn rounded(c: &Compositor, expr: impl Fn(&HSTRING) -> Result<ExpressionAnimation>, (x, y): (&str, &str), inset: f32) -> Result<CompositionGeometricClip> {
+    let geo = c.CreateRoundedRectangleGeometry()?;
+    let run = |name: &HSTRING, e: String| geo.StartAnimation(name, &expr(&HSTRING::from(e))?);
+    let (both, radius) = (inset * 2.0, format!("Max(Min(g.r, Min(g.w, g.h) / 2) - {inset}, 0)"));
+    run(h!("Offset"), format!("Vector2({x} + {inset}, {y} + {inset})"))?;
+    run(h!("Size"), format!("Vector2(Max(g.w - {both}, 0), Max(g.h - {both}, 0))"))?;
+    run(h!("CornerRadius"), format!("Vector2({radius}, {radius})"))?;
+    c.CreateGeometricClipWithGeometry(&geo)
 }
 
 impl GlassStyle {
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, up: bool) -> Result<GlassStyle> {
-        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
-        let inset = reach + corner;
-        let n = (inset * 2.0) as u32 + 2;
-        let px = shadow_pixels(n, reach, corner, strength);
-        let layer = gfx.layer()?;
-        layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
-        layer.stretch()?;
-        let nine = gfx.compositor.CreateNineGridBrush()?;
-        nine.SetInsets(inset)?;
-        nine.SetSource(layer.brush())?;
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, (strength, round): (f32, f32), way: (f32, f32)) -> Result<GlassStyle> {
+        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale * round).round());
+        let make = || -> Result<CompositionNineGridBrush> {
+            let inset = reach + corner;
+            let n = (inset * 2.0) as u32 + 2;
+            let px = shadow_pixels(n, reach, corner, strength);
+            let layer = gfx.layer()?;
+            layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
+            layer.stretch()?;
+            let nine = gfx.compositor.CreateNineGridBrush()?;
+            nine.SetInsets(inset)?;
+            nine.SetSource(layer.brush())?;
+            Ok(nine)
+        };
+        let shadow = if strength > 0.0 { Some(make()?) } else { None };
         let drop = (reach * 0.18).round();
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: None, amount: Amount::default(), fade: Duration::ZERO, shadow_drop: if up { -drop } else { drop } })
+        Ok(GlassStyle { backdrop, shadow, shadow_reach: reach, liquid: None, amount: Amount::default(), fade: Duration::ZERO, shadow_drop: (way.0 * drop, way.1 * drop) })
     }
 }
 
@@ -148,7 +147,7 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     bare: Cell<bool>,
-    lifted: Cell<f32>,
+    lifted: Cell<(f32, f32)>,
     fade_until: Cell<Option<Instant>>,
     frost: RefCell<Option<SpriteVisual>>,
     bent: RefCell<Option<Refraction>>,
@@ -179,7 +178,6 @@ impl Glass {
         };
         let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
         let size = expr(h!("Vector2(g.w, g.h)"))?;
-
         let root = c.CreateContainerVisual()?;
         let shadow = c.CreateSpriteVisual()?;
         let body = c.CreateContainerVisual()?;
@@ -202,7 +200,7 @@ impl Glass {
         let line = c.CreateRoundedRectangleGeometry()?;
         line.SetOffset(Vector2 { X: 0.5, Y: 0.5 })?;
         line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
-        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Max(Min(g.r, g.h / 2) - 0.5, 0), Max(Min(g.r, g.h / 2) - 0.5, 0))"))?)?;
+        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0), Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0))"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
         rim.Shapes()?.Append(&shape)?;
@@ -235,7 +233,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             bare: Cell::new(false),
-            lifted: Cell::new(0.0),
+            lifted: Cell::new((0.0, 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
             bent: RefCell::new(None),
@@ -342,14 +340,17 @@ impl Glass {
         self.tint.SetBrush(&tint)?;
 
         let rim = match s.liquid {
-            Some(_) => self.light(p.rim, &LIGHT, 1.0)?,
-            None => self.light(p.rim, &[(0.0, 1.0), (1.0, 0.3)], 0.0)?,
+            Some(_) => self.light(&LIGHT.map(|(at, k)| (at, p.rim.0.alpha(p.rim.0.a * k))), 1.0)?,
+            None => self.light(&[(0.0, p.rim.0), (1.0, p.rim.1)], 0.0)?,
         };
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        let line = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?;
+        line.SetStrokeBrush(&rim)?;
+        line.SetStrokeThickness(if p.edge.is_some() { 2.0 } else { 1.0 })?;
 
-        self.shadow.SetBrush(&s.shadow)?;
-        let r = s.shadow_reach;
-        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {}, 0)", r - s.shadow_drop)))?)?;
+        let Some(shadow) = &s.shadow else { return self.shadow.SetBrush(None::<&CompositionBrush>) };
+        self.shadow.SetBrush(shadow)?;
+        let (r, (dx, dy)) = (s.shadow_reach, s.shadow_drop);
+        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {}, g.py - g.h * g.ay - {}, 0)", r - dx, r - dy)))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
     }
 
@@ -502,11 +503,15 @@ impl Glass {
         }
         fade(&self.rim, None, to, time, Duration::ZERO)
     }
-    pub fn lift(&self, dy: f32, on: Option<Spring>) -> Result<()> {
-        if self.lifted.replace(dy) == dy {
-            return Ok(());
+    pub fn lift(&self, by: (f32, f32), on: Option<Spring>) -> Result<()> {
+        let was = self.lifted.replace(by);
+        if was.0 != by.0 {
+            go(&self.root, h!("Offset.X"), None, by.0, on, Duration::ZERO)?;
         }
-        go(&self.root, h!("Offset.Y"), None, dy, on, Duration::ZERO)
+        if was.1 != by.1 {
+            go(&self.root, h!("Offset.Y"), None, by.1, on, Duration::ZERO)?;
+        }
+        Ok(())
     }
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(h!("Vector3(g.px, g.py, 0)"))?;
@@ -644,6 +649,9 @@ pub fn put(o: &impl Interface, name: &HSTRING, v: f32) -> Result<()> {
 }
 
 pub fn go(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on: Option<Spring>, after: Duration) -> Result<()> {
+    go_at(o, name, from, to, on, after, None)
+}
+pub fn go_at(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on: Option<Spring>, after: Duration, speed: Option<f32>) -> Result<()> {
     let o: CompositionObject = o.cast()?;
     let c = o.Compositor()?;
     let Some(s) = on.filter(|_| from != Some(to)) else {
@@ -655,6 +663,9 @@ pub fn go(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on: Op
     a.SetFinalValue(&single(to)?)?;
     if let Some(f) = from {
         a.SetInitialValue(&single(f)?)?;
+    }
+    if let Some(v) = speed {
+        a.SetInitialVelocity(v)?;
     }
     if !after.is_zero() {
         a.SetDelayTime(span(after))?;

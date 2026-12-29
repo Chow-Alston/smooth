@@ -1,6 +1,27 @@
 use crate::config::Agents;
 use serde_json::Value;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Maker {
+    #[default]
+    T3,
+    Copilot,
+    OpenCode,
+}
+impl Maker {
+    pub const ALL: [Maker; 3] = [Maker::T3, Maker::Copilot, Maker::OpenCode];
+    pub fn name(self) -> &'static str {
+        self.apps()[0]
+    }
+    pub fn apps(self) -> &'static [&'static str] {
+        match self {
+            Maker::T3 => &["T3 Code"],
+            Maker::Copilot => &["GitHub Copilot"],
+            Maker::OpenCode => &["OpenCode", "OpenChamber"],
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub id: String,
@@ -43,6 +64,8 @@ pub struct Agent {
     pub project: String,
     pub run: String,
     pub phase: Phase,
+    pub by: Maker,
+    pub within: Vec<u32>,
 }
 
 fn phase(r: &Row) -> Phase {
@@ -67,9 +90,9 @@ fn phase(r: &Row) -> Phase {
     }
 }
 
-pub fn agents(rows: &[Row]) -> Vec<Agent> {
-    let mut out: Vec<Agent> =
-        rows.iter().filter(|r| r.parent.is_empty()).map(|r| Agent { id: r.id.clone(), title: r.title.trim().into(), project: r.project.clone(), run: r.run.clone(), phase: phase(r) }).collect();
+pub fn agents(rows: &[Row], by: Maker) -> Vec<Agent> {
+    let agent = |r: &Row| Agent { id: r.id.clone(), title: r.title.trim().into(), project: r.project.clone(), run: r.run.clone(), phase: phase(r), by, within: vec![] };
+    let mut out: Vec<Agent> = rows.iter().filter(|r| r.parent.is_empty()).map(agent).collect();
     for r in rows.iter().filter(|r| !r.parent.is_empty()) {
         let asks = phase(r);
         if !asks.waits() {
@@ -121,7 +144,7 @@ mod tests {
         Row { id: id.into(), title: format!("{id} "), run: "1".into(), status: status.into(), ..Default::default() }
     }
     fn one(r: Row) -> Phase {
-        agents(&[r])[0].phase
+        agents(&[r], Maker::T3)[0].phase
     }
     #[test]
     fn each_state_has_its_meaning() {
@@ -146,9 +169,9 @@ mod tests {
     #[test]
     fn a_helper_speaks_through_its_thread() {
         let asks = Row { parent: "b".into(), request: "command".into(), ..row("c", "running") };
-        let v = agents(&[row("a", "running"), Row { parent: "a".into(), ..row("b", "running") }, asks.clone()]);
+        let v = agents(&[row("a", "running"), Row { parent: "a".into(), ..row("b", "running") }, asks.clone()], Maker::T3);
         assert_eq!((v.len(), v[0].phase, v[0].title.as_str()), (1, Phase::Approval, "a"));
-        assert!(agents(&[Row { parent: "c".into(), ..row("b", "running") }, asks]).is_empty());
+        assert!(agents(&[Row { parent: "c".into(), ..row("b", "running") }, asks], Maker::T3).is_empty());
     }
     #[test]
     fn it_can_work_in_a_distribution() {
@@ -161,14 +184,14 @@ mod tests {
     }
     #[test]
     fn only_changes_are_news() {
-        let v = |s: &str, run: &str| agents(&[Row { run: run.into(), ..row("a", s) }]);
+        let v = |s: &str, run: &str| agents(&[Row { run: run.into(), ..row("a", s) }], Maker::T3);
         let phases = |was: &[Agent], now: &[Agent]| news(was, now).iter().map(|a| a.phase).collect::<Vec<_>>();
         assert_eq!(phases(&v("running", "1"), &v("completed", "1")), [Phase::Done]);
         assert_eq!(phases(&v("completed", "1"), &v("completed", "2")), [Phase::Done], "it was over before the next look");
         assert_eq!(phases(&v("completed", "1"), &v("completed", "1")), []);
         assert_eq!(phases(&[], &v("completed", "1")), []);
         assert_eq!(phases(&v("running", "1"), &v("interrupted", "1")), []);
-        let asks = agents(&[Row { request: "user_input".into(), ..row("a", "running") }]);
+        let asks = agents(&[Row { request: "user_input".into(), ..row("a", "running") }], Maker::T3);
         assert_eq!(phases(&v("running", "1"), &asks), [Phase::Question]);
         assert_eq!(phases(&[], &asks), [Phase::Question], "it began and asked between two looks");
         assert_eq!(phases(&asks, &asks), []);

@@ -34,7 +34,7 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
             let r = r.inset(0.0, 3.0);
             let kind = if k.is_ascii_digit() || k == '.' { Kind::Normal } else { Kind::Quiet };
             if kind == Kind::Quiet {
-                ui.p.fill(r, 14.0, c.well);
+                ui.plate(r, 14.0, c.well);
             }
             match k {
                 'C' => ui.button(r, None, "C", kind, Act::Tool(ToolAct::KeyClear)).label = tr("Clear everything").into(),

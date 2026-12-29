@@ -1,8 +1,10 @@
 use crate::util::data_dir;
+use smooth_core::config::Edge;
+use smooth_core::layout::Sides;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -33,6 +35,10 @@ pub fn explorer_bars() -> Vec<HWND> {
     out
 }
 
+pub fn main_bar() -> isize {
+    explorer_bars().first().map_or(0, |h| h.0 as isize)
+}
+
 const RUN: usize = 401;
 const SHOW_DESKTOP: usize = 407;
 
@@ -45,6 +51,17 @@ pub fn toggle_desktop() -> bool {
 pub fn close_start() {
     if let Some(b) = explorer_bars().first() {
         let _ = unsafe { PostMessageW(Some(*b), WM_SYSCOMMAND, WPARAM(SC_TASKLIST as usize), LPARAM(0)) };
+    }
+}
+pub fn open_start() {
+    if !crate::keys::busy() && crate::keys::ctrl_esc() {
+        return;
+    }
+    if let Some(b) = explorer_bars().first() {
+        let mut explorer = 0;
+        unsafe { GetWindowThreadProcessId(*b, Some(&mut explorer)) };
+        let _ = unsafe { AllowSetForegroundWindow(explorer) };
+        close_start();
     }
 }
 pub fn run_dialog() -> bool {
@@ -96,10 +113,22 @@ fn ask(what: impl FnOnce() + Send + 'static) {
     static ASKER: OnceLock<Sender<Job>> = OnceLock::new();
     let asker = ASKER.get_or_init(|| {
         let (tx, rx) = channel::<Job>();
-        crate::util::thread("taskbar", move || rx.into_iter().for_each(|job| job()));
+        crate::util::thread("taskbar", move || {
+            for job in rx {
+                job();
+                let mut open = OPEN.lock().unwrap();
+                *open = (open.0 - 1, Some(Instant::now()));
+            }
+        });
         tx
     });
+    OPEN.lock().unwrap().0 += 1;
     let _ = asker.send(Box::new(what));
+}
+static OPEN: Mutex<(usize, Option<Instant>)> = Mutex::new((0, None));
+pub fn calm(time: Duration) -> bool {
+    let open = OPEN.lock().unwrap();
+    open.0 == 0 && open.1.is_none_or(|t| t.elapsed() >= time)
 }
 pub fn finish(time: Duration) -> bool {
     let (tx, rx) = channel();
@@ -231,6 +260,7 @@ pub fn give_back(time: Duration) {
     }
 }
 pub fn restore() {
+    crate::tray::return_tasks();
     let Ok(t) = std::fs::read_to_string(note()) else { return };
     let bars = explorer_bars();
     if bars.is_empty() {
@@ -271,21 +301,25 @@ pub fn settle() {
     }
 }
 
-pub fn strip_rect(m: &crate::util::Monitor, top: bool, height: i32) -> RECT {
-    let h = height.max(0);
-    let (from, to) = if top { (m.y, m.y + h) } else { (m.y + m.h - h, m.y + m.h) };
-    RECT { left: m.x, top: from, right: m.x + m.w, bottom: to }
+pub fn strip_rect(m: &crate::util::Monitor, edge: Edge, deep: i32) -> RECT {
+    let (d, all) = (deep.max(0), RECT { left: m.x, top: m.y, right: m.x + m.w, bottom: m.y + m.h });
+    match edge {
+        Edge::Bottom => RECT { top: all.bottom - d, ..all },
+        Edge::Top => RECT { bottom: all.top + d, ..all },
+        Edge::Left => RECT { right: all.left + d, ..all },
+        Edge::Right => RECT { left: all.right - d, ..all },
+    }
 }
 
-pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, top: bool, height: i32) -> bool {
-    if height <= 0 {
-        return false;
-    }
-    if top {
-        work.1 < m.y + height
-    } else {
-        work.3 > m.y + m.h - height
-    }
+pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, edge: Edge, deep: i32) -> bool {
+    let s = strip_rect(m, edge, deep);
+    deep > 0
+        && match edge {
+            Edge::Bottom => work.3 > s.top,
+            Edge::Top => work.1 < s.bottom,
+            Edge::Left => work.0 < s.right,
+            Edge::Right => work.2 > s.left,
+        }
 }
 
 pub fn work_area(monitor: isize) -> Option<(i32, i32, i32, i32)> {
@@ -294,6 +328,32 @@ pub fn work_area(monitor: isize) -> Option<(i32, i32, i32, i32)> {
         let r = info.rcWork;
         (r.left, r.top, r.right, r.bottom)
     })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rooms(Vec<(isize, Sides)>);
+impl Rooms {
+    pub fn now() -> Rooms {
+        Rooms(crate::util::monitors().iter().filter_map(|m| work_area(m.id).map(|(l, t, r, b)| (m.id, [l, t, r, b]))).collect())
+    }
+    pub fn follow(&mut self) {
+        let old = std::mem::replace(self, Rooms::now());
+        let was = |m: isize| old.0.iter().find(|x| x.0 == m);
+        crate::wins::follow(&self.0.iter().filter_map(|(m, new)| Some((*m, was(*m)?.1, *new))).collect::<Vec<_>>());
+    }
+    pub fn follow_soon(mut self) {
+        let since = Instant::now();
+        while Rooms::now() == self {
+            if since.elapsed() > Duration::from_millis(600) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        for _ in 0..3 {
+            self.follow();
+            std::thread::sleep(Duration::from_millis(60));
+        }
+    }
 }
 
 pub struct Strip {
@@ -308,9 +368,14 @@ impl Strip {
         });
         Strip { hwnd }
     }
-    pub fn set(&self, m: &crate::util::Monitor, top: bool, height: i32) {
-        let rc = strip_rect(m, top, height);
-        let edge = if top { ABE_TOP } else { ABE_BOTTOM };
+    pub fn set(&self, m: &crate::util::Monitor, edge: Edge, deep: i32) {
+        let rc = strip_rect(m, edge, deep);
+        let edge = match edge {
+            Edge::Bottom => ABE_BOTTOM,
+            Edge::Top => ABE_TOP,
+            Edge::Left => ABE_LEFT,
+            Edge::Right => ABE_RIGHT,
+        };
         let hwnd = self.hwnd;
         ask(move || {
             let mut d = data(crate::util::hwnd(hwnd));
@@ -359,6 +424,23 @@ mod tests {
     }
 
     #[test]
+    fn it_is_not_calm_before_every_question_has_its_answer() {
+        let (go, wait) = channel::<()>();
+        for _ in 0..2 {
+            ask(|| {});
+        }
+        ask(move || _ = wait.recv());
+        assert!(!finish(Duration::from_millis(30)) && !calm(Duration::ZERO));
+        go.send(()).unwrap();
+        assert!(finish(Duration::from_secs(5)));
+        let until = Instant::now() + Duration::from_secs(5);
+        while !calm(Duration::ZERO) {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!calm(Duration::from_secs(600)), "only just");
+    }
+    #[test]
     fn a_window_made_clear_can_be_put_back() {
         unsafe {
             for ex in [WS_EX_TOOLWINDOW, WS_EX_TOOLWINDOW | WS_EX_LAYERED] {
@@ -376,20 +458,22 @@ mod tests {
         }
     }
     #[test]
-    fn strip_rect_and_work_area_check_top_and_bottom() {
+    fn a_strip_lies_along_its_edge_and_is_known_when_it_is_lost() {
         let m = crate::util::Monitor { id: 1, name: String::new(), x: -1920, y: 120, w: 1920, h: 1200, scale: 1.0, primary: false, work: Default::default() };
-        let bottom = strip_rect(&m, false, 60);
-        assert_eq!((bottom.left, bottom.top, bottom.right, bottom.bottom), (-1920, 1260, 0, 1320));
-        let top = strip_rect(&m, true, 60);
-        assert_eq!((top.left, top.top, top.right, top.bottom), (-1920, 120, 0, 180));
-
-        assert!(strip_uncovered((-1920, 120, 0, 1320), &m, false, 60));
-        assert!(strip_uncovered((-1920, 120, 0, 1320), &m, true, 60));
-        assert!(!strip_uncovered((-1920, 120, 0, 1260), &m, false, 60));
-        assert!(!strip_uncovered((-1920, 120, 0, 1200), &m, false, 60));
-        assert!(!strip_uncovered((-1920, 180, 0, 1320), &m, true, 60));
-        assert!(!strip_uncovered((-1920, 220, 0, 1320), &m, true, 60));
-        assert!(!strip_uncovered((-1920, 120, 0, 1320), &m, false, 0));
+        let all = (-1920, 120, 0, 1320);
+        for (edge, strip, exact, more) in [
+            (Edge::Bottom, (-1920, 1260, 0, 1320), (-1920, 120, 0, 1260), (-1920, 120, 0, 1200)),
+            (Edge::Top, (-1920, 120, 0, 180), (-1920, 180, 0, 1320), (-1920, 220, 0, 1320)),
+            (Edge::Left, (-1920, 120, -1860, 1320), (-1860, 120, 0, 1320), (-1800, 120, 0, 1320)),
+            (Edge::Right, (-60, 120, 0, 1320), (-1920, 120, -60, 1320), (-1920, 120, -100, 1320)),
+        ] {
+            let r = strip_rect(&m, edge, 60);
+            assert_eq!((r.left, r.top, r.right, r.bottom), strip, "{edge:?}");
+            assert_eq!([all, exact, more].map(|w| strip_uncovered(w, &m, edge, 60)), [true, false, false], "{edge:?}");
+            assert!(!strip_uncovered(all, &m, edge, 0), "nothing was asked for");
+            let other = if edge.upright() { (all.0, 200, all.2, 1300) } else { (-1800, all.1, -100, all.3) };
+            assert!(strip_uncovered(other, &m, edge, 60), "{edge:?}");
+        }
     }
     #[test]
     #[ignore = "opens a window of Windows for a moment"]

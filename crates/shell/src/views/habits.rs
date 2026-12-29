@@ -77,9 +77,9 @@ pub fn rows(ui: &mut Ui, mut a: Rect) {
             ui.icon_button(top.cut_right(36.0).center(30.0, 30.0), g::DELETE, tr("Delete"), Act::Tool(ToolAct::HabitDelete(h.id))).tip = Some(tr("Delete").into());
             ui.field(top, Field::Tool(ToolField::HabitName), tr("Name"), None, 13.0);
             more.cut_top(6.0);
-            for (d, r) in week(st.cfg.general.week_starts_monday).zip(more.cut_top(32.0).columns(DAYS as usize, 4.0)) {
+            for (d, r) in week(st.first_day()).zip(more.cut_top(32.0).columns(DAYS as usize, 4.0)) {
                 let on = h.days >> d & 1 == 1;
-                ui.p.fill(r, 11.0, if on { c.accent } else { c.track });
+                ui.plate(r, 11.0, if on { c.accent } else { c.track });
                 ui.center(weekday_short(d).trim_end_matches('.'), r, 11.0, 600, if on { c.on_accent } else { c.dim });
                 ui.spot(r, weekday(d), 11.0, Act::Tool(ToolAct::HabitDay(h.id, d as u8))).role = Role::Toggle(on);
             }

@@ -1,11 +1,12 @@
 use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, text};
 use crate::Post;
-use std::cell::RefCell;
+use smooth_core::config::tray_key;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
@@ -52,18 +53,33 @@ fn pin_key(r: &Request, by_guid: bool) -> String {
     }
     let h = hwnd(r.hwnd);
     if let Some(path) = crate::util::process_path(crate::wins::pid(h)) {
-        return format!("app:{}:{}", crate::util::file_stem(&path).to_lowercase(), r.uid);
+        return tray_key(&format!("app:{}", crate::util::file_stem(&path).to_lowercase()), r.uid);
     }
     let mut name = [0u16; 256];
     let len = unsafe { GetClassNameW(h, &mut name) };
-    format!("class:{}:{}", String::from_utf16_lossy(&name[..len as usize]), r.uid)
+    tray_key(&format!("class:{}", String::from_utf16_lossy(&name[..len as usize])), r.uid)
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Icons(Vec<Icon>),
-    Badge { hwnd: isize, image: Option<std::sync::Arc<Pixels>> },
+    Badges(Badges),
+    Progress(HashMap<isize, Progress>),
     Balloon { hwnd: isize, title: String, body: String, icon: Option<Icon> },
+}
+
+pub type Badges = HashMap<isize, Arc<Pixels>>;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Progress {
+    pub percent: u8,
+    pub pace: Pace,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pace {
+    Going,
+    Paused,
+    Failed,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -258,7 +274,7 @@ fn without_icon(windows: impl IntoIterator<Item = isize>, icons: &[Icon], pid: i
 
 #[derive(Default)]
 struct Asked(HashMap<isize, u8>);
-const TRIES: u8 = 5;
+const TRIES: u8 = 8;
 impl Asked {
     fn again(&mut self, w: isize) -> bool {
         let n = self.0.entry(w).or_default();
@@ -273,8 +289,37 @@ impl Asked {
     }
 }
 
+fn put_badge(all: &mut Badges, window: isize, image: Option<Pixels>) -> bool {
+    match image {
+        Some(p) if all.get(&window).is_some_and(|old| **old == p) => false,
+        Some(p) => {
+            all.insert(window, p.into());
+            true
+        }
+        None => all.remove(&window).is_some(),
+    }
+}
+
+fn put_progress(all: &mut HashMap<isize, Progress>, window: isize, m: u32, l: isize) -> bool {
+    let was = all.get(&window).copied();
+    let now = match (m, TBPFLAG(l as i32)) {
+        (DONE, _) => Some(Progress { percent: (l.clamp(0, WHOLE) * 100 / WHOLE) as u8, pace: was.map_or(Pace::Going, |p| p.pace) }),
+        (_, TBPF_NORMAL) => Some(Progress { percent: was.map_or(0, |p| p.percent), pace: Pace::Going }),
+        (_, TBPF_PAUSED) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Paused }),
+        (_, TBPF_ERROR) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Failed }),
+        _ => None,
+    };
+    match now {
+        Some(p) => all.insert(window, p),
+        None => all.remove(&window),
+    };
+    was != now
+}
+
 struct Host {
     icons: Vec<Icon>,
+    badges: Badges,
+    progress: HashMap<isize, Progress>,
     post: Post<Event>,
     restart: Restart,
     asked: Asked,
@@ -293,45 +338,14 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         let _ = unsafe { PostMessageW(Some(h), m, w, l) };
         return LRESULT(0);
     }
+    pass(h, m, w, l)
+}
+fn pass(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let mut out = 0usize;
     unsafe {
         SendMessageTimeoutW(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 1500, Some(&mut out));
     }
     LRESULT(out as isize)
-}
-
-const TASKBAND: PCWSTR = w!("TaskbandHWND");
-const BADGES: PCWSTR = w!("SmoothBadges");
-const SET_BADGE: u32 = WM_USER + 79;
-
-unsafe extern "system" fn badges(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    unsafe {
-        if m == SET_BADGE {
-            let image = if l.0 == 0 { None } else { image::from_hicon(HICON(l.0 as _)).map(Into::into) };
-            let post = HOST.with_borrow(|host| host.as_ref().map(|host| host.post.clone()));
-            if let Some(post) = post {
-                post(Event::Badge { hwnd: w.0 as isize, image });
-            }
-            let band = explorer().map(|e| HWND(GetPropW(e, TASKBAND).0)).filter(|b| !b.is_invalid());
-            if let Some(band) = band {
-                SendMessageTimeoutW(band, m, w, l, SMTO_ABORTIFHUNG, 200, None);
-            }
-        }
-        if m >= WM_USER {
-            return LRESULT(0);
-        }
-        DefWindowProcW(h, m, w, l)
-    }
-}
-
-unsafe fn take_badges(tray: HWND, hi: HINSTANCE) {
-    unsafe {
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(badges), hInstance: hi, lpszClassName: BADGES, ..Default::default() });
-        if let Ok(b) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, BADGES, None, WS_POPUP, 0, 0, 0, 0, Some(tray), None, Some(hi), None) {
-            let _ = ChangeWindowMessageFilterEx(b, SET_BADGE, MSGFLT_ALLOW, None);
-            let _ = SetPropW(tray, TASKBAND, Some(HANDLE(b.0)));
-        }
-    }
 }
 
 #[repr(C)]
@@ -386,6 +400,21 @@ fn appbar_needs_remarshal(cb_data: u32, msg: &AppBarMsg) -> bool {
     cb_data as usize == size_of::<AppBarMsg>() && msg.data.size as usize == size_of::<AppBarDataV2>() && msg.shared != 0 && msg.source_pid != 0
 }
 
+unsafe fn answer_appbar(w: WPARAM, c: &COPYDATASTRUCT) -> LRESULT {
+    let answer = unsafe { forward_appbar(w, c) };
+    let about_hiding = !c.lpData.is_null() && c.cbData as usize == size_of::<AppBarMsg>() && {
+        let msg = unsafe { std::ptr::read_unaligned(c.lpData as *const AppBarMsg) };
+        matches!(msg.message, ABM_GETAUTOHIDEBAR | ABM_GETAUTOHIDEBAREX)
+    };
+    if about_hiding && answer.0 != 0 && crate::taskbar::hidden() && names(answer, &crate::taskbar::explorer_bars()) {
+        return LRESULT(0);
+    }
+    answer
+}
+fn names(answer: LRESULT, bars: &[HWND]) -> bool {
+    bars.iter().any(|b| id(*b) as u32 == answer.0 as u32)
+}
+
 unsafe fn forward_appbar(w: WPARAM, c: &COPYDATASTRUCT) -> LRESULT {
     let raw = || forward(WM_COPYDATA, w, LPARAM(c as *const _ as isize));
     if c.lpData.is_null() || c.cbData as usize != size_of::<AppBarMsg>() {
@@ -435,9 +464,97 @@ unsafe fn forward_appbar(w: WPARAM, c: &COPYDATASTRUCT) -> LRESULT {
     LRESULT(out as isize)
 }
 
+const TASKS: PCWSTR = w!("TaskbandHWND");
+const REAL: PCWSTR = w!("Smooth.Tasks");
+const OURS: &str = "SmoothTasks";
+static LIST: AtomicIsize = AtomicIsize::new(0);
+const OVERLAY: u32 = WM_USER + 79;
+const DONE: u32 = WM_USER + 64;
+const PACE: u32 = WM_USER + 65;
+const WHOLE: isize = 65534;
+
+unsafe fn foreign(h: HANDLE) -> Option<HWND> {
+    let h = HWND(h.0);
+    (unsafe { IsWindow(Some(h)) }.as_bool() && crate::wins::class(h) != OURS).then_some(h)
+}
+unsafe fn noted(bar: HWND) -> Option<HWND> {
+    unsafe { foreign(GetPropW(bar, REAL)) }
+}
+fn real_tasks() -> Option<HWND> {
+    thread_local!(static KNOWN: Cell<isize> = const { Cell::new(0) });
+    let known = hwnd(KNOWN.get());
+    unsafe {
+        if IsWindow(Some(known)).as_bool() {
+            return Some(known);
+        }
+        let bar = explorer()?;
+        let real = noted(bar).or_else(|| foreign(GetPropW(bar, TASKS)))?;
+        KNOWN.set(id(real));
+        Some(real)
+    }
+}
+unsafe fn stand_in(ours: isize) {
+    unsafe {
+        let Some(bar) = explorer().filter(|_| ours != 0) else { return };
+        let now = GetPropW(bar, TASKS);
+        if now.0 as isize == ours {
+            return;
+        }
+        if let Some(real) = foreign(now) {
+            let _ = SetPropW(bar, REAL, Some(HANDLE(real.0)));
+        }
+        if noted(bar).is_some() {
+            let _ = SetPropW(bar, TASKS, Some(HANDLE(ours as _)));
+        }
+    }
+}
+pub fn return_tasks() {
+    unsafe {
+        let Some(bar) = explorer() else { return };
+        if let Some(real) = noted(bar).filter(|_| foreign(GetPropW(bar, TASKS)).is_none()) {
+            let _ = SetPropW(bar, TASKS, Some(HANDLE(real.0)));
+        }
+        let _ = RemovePropW(bar, REAL);
+    }
+}
+
+unsafe extern "system" fn tasks_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if m < WM_USER {
+        return unsafe { DefWindowProcW(h, m, w, l) };
+    }
+    if let DONE | PACE = m {
+        let news = HOST.with_borrow_mut(|host| {
+            let host = host.as_mut()?;
+            put_progress(&mut host.progress, w.0 as isize, m, l.0).then(|| (host.post.clone(), host.progress.clone()))
+        });
+        if let Some((post, all)) = news {
+            post(Event::Progress(all));
+        }
+    }
+    if m == OVERLAY {
+        let image = if l.0 != 0 && badges_wanted() { image::from_hicon(HICON(l.0 as _)) } else { None };
+        badges(|all| put_badge(all, w.0 as isize, image));
+    }
+    real_tasks().map_or(LRESULT(0), |real| pass(real, m, w, l))
+}
+fn badges(change: impl FnOnce(&mut Badges) -> bool) {
+    let news = HOST.with_borrow_mut(|host| {
+        let host = host.as_mut()?;
+        change(&mut host.badges).then(|| (host.post.clone(), host.badges.clone()))
+    });
+    if let Some((post, all)) = news {
+        post(Event::Badges(all));
+    }
+}
+pub(crate) fn badges_wanted() -> bool {
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+    crate::util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarBadges") != Some(0)
+}
+
 const RAISE: usize = 1;
 const CALL: usize = 2;
 const CALLS: [u32; 3] = [3, 12, 40];
+const LOOK: usize = 3;
 
 fn owners() -> Vec<isize> {
     let mut all = crate::wins::all();
@@ -471,7 +588,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         return LRESULT(at);
                     }
                 }
-                let through = if c.dwData == 0 { forward_appbar(w, c) } else { forward(m, w, l) };
+                let through = if c.dwData == 0 { answer_appbar(w, c) } else { forward(m, w, l) };
                 if c.dwData != 1 || c.lpData.is_null() {
                     return through;
                 }
@@ -527,8 +644,20 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 call(ask.unwrap_or_default());
                 LRESULT(0)
             }
+            WM_TIMER if w.0 == LOOK => {
+                let windows = owners();
+                call(HOST.with_borrow_mut(|host| host.as_mut().map(|host| host.asked.missing(windows, &host.icons, window_pid))).unwrap_or_default());
+                LRESULT(0)
+            }
             WM_TIMER => {
                 let bar = explorer().map_or(0, id);
+                stand_in(LIST.load(Relaxed));
+                badges(|all| {
+                    let n = all.len();
+                    all.retain(|w, _| crate::wins::exists(*w));
+                    n != all.len()
+                });
+                HOST.with_borrow_mut(|host| host.iter_mut().for_each(|host| host.progress.retain(|w, _| crate::wins::exists(*w))));
                 let mut first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
                 let mut back = false;
                 if first.is_some_and(|f| f != h) {
@@ -562,7 +691,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DESTROY => {
-                let _ = RemovePropW(h, TASKBAND);
+                return_tasks();
+                let _ = RemovePropW(h, TASKS);
                 PostQuitMessage(0);
                 LRESULT(0)
             }
@@ -580,13 +710,27 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], post, restart: Restart::default(), asked: Asked::default(), calls: 0 }));
+        HOST.set(Some(Host { icons: vec![], badges: Badges::new(), progress: HashMap::new(), post, restart: Restart::default(), asked: Asked::default(), calls: 0 }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
-        for m in [WM_COPYDATA].into_iter().chain(WM_USER..WM_USER + 1024) {
-            let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None);
+        let open = |h| {
+            for m in [WM_COPYDATA].into_iter().chain(WM_USER..WM_USER + 1024) {
+                let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None);
+            }
+        };
+        open(h);
+        let class = HSTRING::from(OURS);
+        let wc = WNDCLASSW { lpfnWndProc: Some(tasks_proc), hInstance: hi.into(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default() };
+        RegisterClassW(&wc);
+        let tasks = CreateWindowExW(Default::default(), &class, None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(hi.into()), None).ok();
+        if let Some(t) = tasks {
+            open(t);
+            LIST.store(id(t), Relaxed);
+            stand_in(id(t));
         }
-        take_badges(h, hi.into());
+        if let Some(t) = tasks.or_else(real_tasks) {
+            let _ = SetPropW(h, TASKS, Some(HANDLE(t.0)));
+        }
         let bar = explorer().map_or(0, id);
         HOST.with_borrow_mut(|host| {
             if let Some(host) = host {
@@ -597,15 +741,26 @@ pub fn start(post: Post<Event>) {
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
         let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+        let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarButtonCreated")), WPARAM(0), LPARAM(0));
         SetTimer(Some(h), CALL, CALLS[0] * 1000, None);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
         }
+        if let Some(t) = tasks {
+            LIST.store(0, Relaxed);
+            let _ = DestroyWindow(t);
+        }
+        let _ = UnregisterClassW(&class, Some(hi.into()));
         WINDOW.store(0, Relaxed);
-        let _ = UnregisterClassW(BADGES, Some(hi.into()));
         let _ = UnregisterClassW(w!("Shell_TrayWnd"), Some(hi.into()));
     });
+}
+pub fn ask_again() {
+    let h = WINDOW.load(Relaxed);
+    if h != 0 {
+        let _ = unsafe { PostMessageW(Some(hwnd(h)), WM_TIMER, WPARAM(LOOK), LPARAM(0)) };
+    }
 }
 pub fn stop() {
     let h = WINDOW.load(Relaxed);
@@ -952,10 +1107,39 @@ mod tests {
         assert_eq!(got[5].0, 3);
     }
     #[test]
+    fn badges_come_change_and_go() {
+        let mut all = Badges::new();
+        let number = |n: u8| Some(Pixels { w: 1, h: 1, bgra: vec![n; 4] });
+        assert!(!put_badge(&mut all, 7, None), "there was none");
+        assert!(put_badge(&mut all, 7, number(1)));
+        assert!(!put_badge(&mut all, 7, number(1)), "the same one again, nothing to draw");
+        assert!(put_badge(&mut all, 7, number(2)) && all[&7].bgra[0] == 2);
+        assert!(put_badge(&mut all, 7, None) && all.is_empty());
+    }
+    #[test]
+    fn progress_grows_pauses_and_ends() {
+        let mut all = HashMap::new();
+        let mut go = |m, l| (put_progress(&mut all, 7, m, l), all.get(&7).map(|p| (p.percent, p.pace)));
+        assert_eq!(go(PACE, TBPF_INDETERMINATE.0 as isize), (false, None), "no number to show");
+        assert_eq!(go(DONE, WHOLE / 2), (true, Some((50, Pace::Going))));
+        assert_eq!(go(DONE, WHOLE / 2 + 1), (false, Some((50, Pace::Going))), "less than one per cent more");
+        assert_eq!(go(PACE, TBPF_PAUSED.0 as isize), (true, Some((50, Pace::Paused))));
+        assert_eq!(go(DONE, WHOLE * 9), (true, Some((100, Pace::Paused))));
+        assert_eq!(go(PACE, 0), (true, None));
+    }
+    #[test]
     fn rubbish_is_refused() {
         assert_eq!(parse(&[]), None);
         assert_eq!(parse(&[1; 40]), None);
         assert!(parse(&wire(ADD, 1, 0, "a")[..40]).is_some_and(|r| r.tip.is_empty()));
+    }
+    #[test]
+    fn only_the_hidden_taskbar_is_no_bar_that_waits() {
+        let bars = [hwnd(0x1_04D2), hwnd(-0x7FFF_FF00)];
+        assert!(names(LRESULT(0x1_04D2), &bars));
+        assert!(names(LRESULT(0x8000_0100), &bars), "without the sign");
+        assert!(!names(LRESULT(0x1_04D3), &bars), "the bar of another program");
+        assert!(!names(LRESULT(0x1_04D2), &[]));
     }
     #[test]
     fn appbar_wire_layout_matches_windows() {

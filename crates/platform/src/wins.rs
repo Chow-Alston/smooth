@@ -1,12 +1,14 @@
 use crate::image::{self, Pixels};
-use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
+use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, reg_u32, text};
 use crate::Post;
-use smooth_core::layout::land;
+use smooth_core::config::Profile;
+use smooth_core::layout::{follow_room, land, Sides};
 use smooth_core::tasks::Aside;
 use smooth_core::{rect, Rect};
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -14,6 +16,7 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
@@ -44,6 +47,8 @@ struct Owner {
 #[derive(Default)]
 pub struct Lister {
     owners: RefCell<HashMap<isize, Owner>>,
+    away: RefCell<HashSet<isize>>,
+    desktops: OnceCell<Option<IVirtualDesktopManager>>,
 }
 
 pub fn class(h: HWND) -> String {
@@ -52,11 +57,21 @@ pub fn class(h: HWND) -> String {
     String::from_utf16_lossy(&b[..n.max(0) as usize])
 }
 fn cloaked(h: HWND) -> bool {
+    cloak(h) != 0
+}
+fn cloak(h: HWND) -> u32 {
     let mut v = 0u32;
     unsafe {
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut v as *mut _ as _, 4);
     }
-    v != 0
+    v
+}
+pub fn elsewhere(h: isize) -> bool {
+    cloaked(hwnd(h)) && !set_aside(hwnd(h))
+}
+pub fn all_desktops() -> (bool, bool) {
+    let all = |name| reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", name) == Some(0);
+    (all("VirtualDesktopTaskbarFilter"), all("VirtualDesktopAltTabFilter"))
 }
 pub fn title(h: isize) -> String {
     let mut b = [0u16; 512];
@@ -71,10 +86,21 @@ fn overlay_style(ex: WINDOW_EX_STYLE) -> bool {
     click_through(ex) || ex.contains(WS_EX_NOACTIVATE) || ex.contains(WS_EX_TOOLWINDOW | WS_EX_LAYERED) && !ex.contains(WS_EX_APPWINDOW)
 }
 
-pub fn stays(h: isize) -> bool {
-    on_taskbar(hwnd(h)) == Some(None)
+fn store_app_above(h: HWND) -> bool {
+    WINDOW_EX_STYLE(unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32).contains(WS_EX_TOPMOST) && class(h) == "ApplicationFrameWindow"
 }
-fn on_taskbar(h: HWND) -> Option<Option<Aside>> {
+pub fn front_is_locked() -> bool {
+    store_app_above(hwnd(foreground()))
+}
+fn set_aside(h: HWND) -> bool {
+    let ask = || unsafe { CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER).and_then(|m| m.IsWindowOnCurrentVirtualDesktop(h)) };
+    store_app_above(h) && ask().is_ok_and(|here| here.as_bool())
+}
+
+pub fn stays(h: isize) -> bool {
+    on_taskbar(hwnd(h), || false) == Some(None)
+}
+fn on_taskbar(h: HWND, away: impl FnOnce() -> bool) -> Option<Option<Aside>> {
     unsafe {
         if !IsWindowVisible(h).as_bool() {
             return None;
@@ -84,7 +110,8 @@ fn on_taskbar(h: HWND) -> Option<Option<Aside>> {
         if !forced && (ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE) || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid())) {
             return None;
         }
-        if cloaked(h) || matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+        let theirs = matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Shell_SystemDialogProxy");
+        if theirs || cloaked(h) && !set_aside(h) && !away() {
             return None;
         }
         let asked = !GetPropW(h, w!("ITaskList_Deleted")).is_invalid();
@@ -144,6 +171,17 @@ fn window_aumid(h: HWND) -> Option<String> {
         (!t.is_empty()).then_some(t)
     }
 }
+pub fn profile(h: isize, app: &str) -> Option<Profile> {
+    unsafe {
+        let s: IPropertyStore = SHGetPropertyStoreForWindow(hwnd(h)).ok()?;
+        let get = |k: &PROPERTYKEY| s.GetValue(k).map(|v| v.to_string()).unwrap_or_default();
+        let (name, command) = (get(&PKEY_AppUserModel_RelaunchDisplayNameResource), get(&PKEY_AppUserModel_RelaunchCommand));
+        let icon = get(&PKEY_AppUserModel_RelaunchIconResource);
+        let icon = Some(smooth_core::tasks::icon_file(&icon)).filter(|f| f.ends_with(".ico") && std::path::Path::new(f).is_file());
+        let whole = !command.is_empty() && !name.is_empty() && !name.starts_with('@');
+        whole.then(|| Profile { app: app.into(), name, icon: icon.unwrap_or_default().into(), command })
+    }
+}
 fn process_aumid(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -158,20 +196,37 @@ fn owner_of(h: HWND) -> Owner {
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
         if class(h) == "ApplicationFrameWindow" {
-            if let Ok(c) = FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), None) {
-                GetWindowThreadProcessId(c, Some(&mut pid));
-            }
+            pid = FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), None).map_or(0, self::pid);
         }
         Owner { aumid: window_aumid(h).or_else(|| process_aumid(pid)).unwrap_or_default(), exe: process_path(pid).unwrap_or_default(), pid }
     }
 }
 
 impl Lister {
-    pub fn list(&self) -> Vec<(Win, Option<Aside>)> {
+    fn away(&self, h: HWND) -> bool {
+        if cloak(h) & DWM_CLOAKED_SHELL == 0 {
+            return false;
+        }
+        if self.away.borrow().contains(&id(h)) {
+            return true;
+        }
+        let ask = || unsafe {
+            let d = self.desktops.get_or_init(|| CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER).ok()).as_ref()?;
+            let here = d.IsWindowOnCurrentVirtualDesktop(h).ok()?.as_bool();
+            Some(!here && d.GetWindowDesktopId(h).ok()? != GUID::zeroed())
+        };
+        let away = ask().unwrap_or(false);
+        if away {
+            self.away.borrow_mut().insert(id(h));
+        }
+        away
+    }
+    pub fn list(&self, all_desktops: bool) -> Vec<(Win, Option<Aside>)> {
         let mut owners = self.owners.borrow_mut();
+        self.away.borrow_mut().retain(|h| elsewhere(*h));
         let out: Vec<(Win, Option<Aside>)> = all()
             .into_iter()
-            .filter_map(|h| Some((h, on_taskbar(h)?)))
+            .filter_map(|h| Some((h, on_taskbar(h, || all_desktops && self.away(h))?)))
             .filter_map(|(h, aside)| {
                 let t = title(id(h));
                 if t.is_empty() {
@@ -179,11 +234,11 @@ impl Lister {
                 }
                 let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
                 let monitor = monitor_of(id(h));
-                Some((Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, monitor }, aside))
+                Some((Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: minimized(id(h)), monitor }, aside))
             })
             .collect();
         let live: std::collections::HashSet<isize> = out.iter().map(|w| w.0.hwnd).collect();
-        owners.retain(|h, _| live.contains(h));
+        owners.retain(|h, o| live.contains(h) && o.pid != 0);
         out
     }
 }
@@ -230,7 +285,16 @@ pub fn all() -> Vec<HWND> {
     unsafe {
         let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
     }
-    all
+    let mut above: Vec<HWND> = vec![];
+    while let Ok(h) = unsafe { FindWindowExW(None, above.last().copied(), w!("ApplicationFrameWindow"), None) } {
+        if above.contains(&h) {
+            break;
+        }
+        above.push(h);
+    }
+    above.retain(|h| !all.contains(h));
+    above.append(&mut all);
+    above
 }
 pub fn pid(h: HWND) -> u32 {
     let mut p = 0;
@@ -241,12 +305,16 @@ pub fn exists(h: isize) -> bool {
     unsafe { IsWindow(Some(hwnd(h))).as_bool() }
 }
 pub fn minimized(h: isize) -> bool {
-    unsafe { IsIconic(hwnd(h)).as_bool() }
+    unsafe { IsIconic(hwnd(h)).as_bool() || cloaked(hwnd(h)) && set_aside(hwnd(h)) }
+}
+pub fn is_consent(h: isize) -> bool {
+    minimized(h) && class(hwnd(h)) == "Credential Dialog Xaml Host"
 }
 pub fn activate(h: isize) {
     unsafe {
         let w = hwnd(h);
         if IsIconic(w).as_bool() && !ShowWindowAsync(w, SW_RESTORE).as_bool() {
+            let _ = PostMessageW(Some(w), WM_SYSCOMMAND, WPARAM(SC_RESTORE as usize), LPARAM(0));
             crate::util::foreground(w);
             SwitchToThisWindow(w, true);
         }
@@ -255,6 +323,30 @@ pub fn activate(h: isize) {
 }
 pub fn front(h: isize) {
     crate::util::foreground(unsafe { GetLastActivePopup(hwnd(h)) });
+}
+
+pub fn follow(rooms: &[(isize, Sides, Sides)]) {
+    for h in all() {
+        unsafe {
+            let mut r = RECT::default();
+            let filled = IsWindowVisible(h).as_bool() && IsZoomed(h).as_bool() && !IsIconic(h).as_bool();
+            if !filled || pid(h) == GetCurrentProcessId() || GetWindowRect(h, &mut r).is_err() || fullscreen(h.0 as isize).is_some() {
+                continue;
+            }
+            let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let Some((_, old, new)) = rooms.iter().find(|x| x.0 == monitor.0 as isize) else { continue };
+            if !GetMonitorInfoW(monitor, &mut m).as_bool() {
+                continue;
+            }
+            let (now, s) = ([r.left, r.top, r.right, r.bottom], m.rcMonitor);
+            let most = 20 * GetDpiForWindow(h).max(96) as i32 / 96;
+            let between = || (now[0] < s.left).then(|| follow_room(now, [s.left, s.top, s.right, s.bottom], *new, most)).flatten();
+            if let Some([x, y, right, bottom]) = follow_room(now, *old, *new, most).or_else(between) {
+                let _ = SetWindowPos(h, None, x, y, right - x, bottom - y, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        }
+    }
 }
 
 pub fn let_forward() {
@@ -443,7 +535,7 @@ pub fn peek(target: Option<(isize, isize)>) -> bool {
     unsafe {
         let Some(entry) = GetModuleHandleW(w!("dwmapi.dll")).ok().and_then(|m| GetProcAddress(m, PCSTR(113 as _))) else { return false };
         let preview = std::mem::transmute::<unsafe extern "system" fn() -> isize, Preview>(entry);
-        preview(target.is_some().into(), hwnd(window), hwnd(above), 3, std::ptr::null()).is_ok()
+        preview(target.is_some().into(), hwnd(window), hwnd(above), if window == 0 { 1 } else { 3 }, std::ptr::null()).is_ok()
     }
 }
 
@@ -467,6 +559,40 @@ pub fn resize(h: isize, up: bool) {
             let _ = ShowWindowAsync(w, to);
         }
     }
+}
+pub fn halve(h: isize, right: bool) {
+    unsafe {
+        let w = hwnd(h);
+        if GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME.0 == 0 || hung(h) || fullscreen(h).is_some() {
+            return;
+        }
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut i).as_bool() {
+            return;
+        }
+        if IsZoomed(w).as_bool() {
+            let _ = ShowWindow(w, SW_RESTORE);
+        }
+        let mut r = RECT::default();
+        if let (Ok(_), Some(q)) = (GetWindowRect(w, &mut r), seen(w)) {
+            let (work, middle) = (i.rcWork, (i.rcWork.left + i.rcWork.right) / 2);
+            let (left, end) = if right { (middle, work.right) } else { (work.left, middle) };
+            let (x, y) = (left - (q.left - r.left), work.top - (q.top - r.top));
+            let _ = SetWindowPos(w, None, x, y, end + r.right - q.right - x, work.bottom + r.bottom - q.bottom - y, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
+pub fn next_screen(h: isize, right: bool) {
+    let all = crate::util::monitors();
+    if let Some(l) = beside(&all, monitor_of(h), right).and_then(|m| landing(h, m.x + m.w / 2, m.y + m.h / 2)) {
+        move_to(h, &l);
+    }
+}
+fn beside(all: &[crate::util::Monitor], from: isize, right: bool) -> Option<&crate::util::Monitor> {
+    let mut all: Vec<_> = all.iter().collect();
+    all.sort_by_key(|m| (m.x, m.y));
+    let at = all.iter().position(|m| m.id == from)?;
+    (all.len() > 1).then(|| all[(at + if right { 1 } else { all.len() - 1 }) % all.len()])
 }
 pub fn close(h: isize) {
     unsafe {
@@ -562,9 +688,38 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor, || GetForegroundWindow() == w && game_running()).then_some(m.0 as isize)
     }
 }
+pub fn lies_over(h: isize, ours: isize) -> bool {
+    let top = WINDOW_EX_STYLE(unsafe { GetWindowLongW(hwnd(h), GWL_EXSTYLE) } as u32).contains(WS_EX_TOPMOST);
+    top && !stays(h) && above(h, ours) && !game_running()
+}
+fn above(h: isize, other: isize) -> bool {
+    let next = |w: &HWND| unsafe { GetWindow(*w, GW_HWNDNEXT).ok() };
+    std::iter::successors(Some(hwnd(h)), next).skip(1).take(1000).any(|w| id(w) == other)
+}
+pub fn scaled() -> Vec<isize> {
+    let on = |w: HWND| unsafe {
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(w, GWL_EXSTYLE) as u32);
+        if !ex.contains(WS_EX_TOPMOST) || !IsWindowVisible(w).as_bool() || cloaked(w) {
+            return None;
+        }
+        let mut r = RECT::default();
+        GetWindowRect(w, &mut r).ok()?;
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONULL);
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let there = GetMonitorInfoW(m, &mut i).as_bool() && is_fullscreen_window(&class(w), WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32), IsZoomed(w).as_bool(), r, i.rcMonitor, || false);
+        (there && process_path(pid(w)).is_some_and(|exe| is_scaler(&exe))).then_some(m.0 as isize)
+    };
+    all().into_iter().filter_map(on).collect()
+}
+fn is_scaler(exe: &str) -> bool {
+    file_stem(exe).eq_ignore_ascii_case("LosslessScaling")
+}
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
     unsafe {
         let w = hwnd(h);
+        if cloaked(w) {
+            return false;
+        }
         if IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
             return false;
         }
@@ -587,7 +742,7 @@ pub fn fills(h: isize, monitor: isize) -> bool {
     unsafe {
         let w = hwnd(h);
         let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
-        if m.0 as isize != monitor || IsIconic(w).as_bool() {
+        if m.0 as isize != monitor || IsIconic(w).as_bool() || cloaked(w) {
             return false;
         }
         let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -636,6 +791,9 @@ pub fn shell_overlay(h: isize) -> bool {
 pub fn game_running() -> bool {
     unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN) }
 }
+pub fn presenting() -> bool {
+    unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_PRESENTATION_MODE) }
+}
 pub fn watch_xbox(post: Post<bool>) {
     type Active = unsafe extern "system" fn() -> BOOL;
     type Changed = unsafe extern "system" fn(*const Watch);
@@ -673,7 +831,7 @@ pub fn listed_game(exe: &str) -> bool {
     })
 }
 
-const ISLAND: &str = "XamlExplorerHostIslandWindow";
+pub(crate) const ISLAND: &str = "XamlExplorerHostIslandWindow";
 fn bubble_size(r: RECT, screen: RECT) -> bool {
     let size = |r: RECT| (r.right - r.left, r.bottom - r.top);
     let ((w, h), (sw, sh)) = (size(r), size(screen));
@@ -703,7 +861,46 @@ pub enum Change {
     Foreground,
     Moved,
     Taskbar,
+    Banner,
     Bubble(isize),
+}
+
+pub static NO_BANNERS: AtomicBool = AtomicBool::new(false);
+type Stood = (isize, i32, i32);
+static BANNER: Mutex<(Option<Stood>, isize)> = Mutex::new((None, 0));
+const BELOW: i32 = 30000;
+
+fn is_banner(h: HWND) -> bool {
+    unsafe {
+        let (mut r, mut p) = (RECT::default(), 0);
+        if class(h) != "Windows.UI.Core.CoreWindow" || GetWindowRect(h, &mut r).is_err() || !banner_wide(r.right - r.left, GetDpiForWindow(h)) {
+            return false;
+        }
+        GetWindowThreadProcessId(h, Some(&mut p));
+        process_path(p).is_some_and(|e| file_stem(&e).eq_ignore_ascii_case("ShellExperienceHost"))
+    }
+}
+fn banner_wide(w: i32, dpi: u32) -> bool {
+    (w * 96 - 396 * dpi as i32).abs() <= 2 * 96
+}
+fn put(h: HWND, x: i32, y: i32) {
+    let _ = unsafe { SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
+}
+fn put_away(h: HWND) -> bool {
+    let mut r = RECT::default();
+    let mut b = BANNER.lock().unwrap();
+    if b.1 == id(h) || cloaked(h) || unsafe { GetWindowRect(h, &mut r) }.is_err() || r.top >= BELOW {
+        return false;
+    }
+    put(h, r.left, BELOW);
+    b.0.replace((id(h), r.left, r.top)).is_none()
+}
+pub fn let_banner() -> bool {
+    let mut b = BANNER.lock().unwrap();
+    let Some((h, x, y)) = b.0.take().filter(|b| !cloaked(hwnd(b.0))) else { return false };
+    b.1 = h;
+    put(hwnd(h), x, y);
+    true
 }
 
 pub static FOLLOW: AtomicBool = AtomicBool::new(false);
@@ -712,6 +909,7 @@ const MOVES: Duration = Duration::from_millis(50);
 thread_local! {
     static POST: RefCell<Option<Post<Change>>> = const { RefCell::new(None) };
     static FOLLOWED: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
+    static BANNERS: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
     static MOVED: Cell<Option<Instant>> = const { Cell::new(None) };
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
     static PLACE: Cell<Option<(isize, Rect)>> = const { Cell::new(None) };
@@ -723,6 +921,7 @@ pub fn watch(post: Post<Change>) {
             return;
         }
         let what = match ev {
+            EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED if (NO_BANNERS.load(Relaxed) || BANNERS.get().is_some()) && is_banner(h) => return banner(h, ev == EVENT_OBJECT_UNCLOAKED),
             EVENT_SYSTEM_FOREGROUND => {
                 follow(h);
                 keep(h);
@@ -773,6 +972,25 @@ pub fn watch(post: Post<Change>) {
             PLACE.set(place_of(h).map(|r| (id(h), r)));
         }
     }
+    unsafe extern "system" fn moved(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+        if obj == OBJID_WINDOW.0 && child == 0 && NO_BANNERS.load(Relaxed) && is_banner(h) && put_away(h) {
+            tell(Change::Banner);
+        }
+    }
+    fn banner(h: HWND, there: bool) {
+        if let Some(old) = BANNERS.take() {
+            let _ = unsafe { UnhookWinEvent(old) };
+        }
+        if !there || !NO_BANNERS.load(Relaxed) {
+            *BANNER.lock().unwrap() = (None, 0);
+            return;
+        }
+        let e = EVENT_OBJECT_LOCATIONCHANGE;
+        BANNERS.set(Some(unsafe { SetWinEventHook(e, e, None, Some(moved), 0, GetWindowThreadProcessId(h, None), WINEVENT_OUTOFCONTEXT) }));
+        if put_away(h) {
+            tell(Change::Banner);
+        }
+    }
     fn follow(h: HWND) {
         unsafe {
             if let Some(old) = FOLLOWED.take() {
@@ -807,8 +1025,11 @@ pub fn watch(post: Post<Change>) {
 }
 
 pub fn describe(exe: &str) -> String {
+    says(exe, "FileDescription").unwrap_or_else(|| file_stem(exe))
+}
+pub fn says(exe: &str, what: &str) -> Option<String> {
     use windows::Win32::Storage::FileSystem::*;
-    let read = || unsafe {
+    unsafe {
         let p = HSTRING::from(exe);
         let n = GetFileVersionInfoSizeW(&p, None);
         if n == 0 {
@@ -821,20 +1042,33 @@ pub fn describe(exe: &str) -> String {
             return None;
         }
         let t = std::slice::from_raw_parts(q as *const u16, 2);
-        let key = HSTRING::from(format!(r"\StringFileInfo\{:04x}{:04x}\FileDescription", t[0], t[1]));
+        let key = HSTRING::from(format!(r"\StringFileInfo\{:04x}{:04x}\{what}", t[0], t[1]));
         if !VerQueryValueW(b.as_ptr() as _, &key, &mut q, &mut len).as_bool() || len < 2 {
             return None;
         }
         let s = text(std::slice::from_raw_parts(q as *const u16, len as usize));
         (!s.trim().is_empty()).then(|| s.trim().to_string())
-    };
-    read().unwrap_or_else(|| file_stem(exe))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_banner_is_wider_than_the_notification_centre() {
+        assert!(banner_wide(693, 168) && !banner_wide(630, 168) && !banner_wide(1, 168));
+        assert!(banner_wide(396, 96) && banner_wide(495, 120) && !banner_wide(360, 96));
+    }
+    #[test]
+    fn the_next_screen_goes_round() {
+        let at = |id: isize, x: i32| crate::util::Monitor { id, name: String::new(), x, y: 0, w: 1920, h: 1080, scale: 1.0, primary: x == 0, work: Default::default() };
+        let all = [at(1, 0), at(2, 1920), at(3, -1920)];
+        let to = |from, right| beside(&all, from, right).map(|m| m.id);
+        assert_eq!([to(3, true), to(1, true), to(2, true)], [Some(1), Some(2), Some(3)]);
+        assert_eq!([to(3, false), to(1, false), to(9, false)], [Some(2), Some(3), None]);
+        assert_eq!(beside(&all[..1], 1, true), None, "nowhere to go");
+    }
     #[test]
     fn a_window_shows_the_icon_it_was_given() {
         unsafe {
@@ -853,16 +1087,16 @@ mod tests {
             let window = |ex| CreateWindowExW(ex, w!("STATIC"), w!("aside"), WS_POPUP | WS_VISIBLE, -9000, -9000, 10, 10, None, None, None, None).unwrap();
             let mark = w!("ITaskList_Deleted");
             let plain = window(WS_EX_NOACTIVATE | WS_EX_APPWINDOW);
-            assert_eq!(on_taskbar(plain), Some(None));
+            assert_eq!(on_taskbar(plain, || false), Some(None));
             SetPropW(plain, mark, Some(HANDLE(1 as _))).unwrap();
-            assert_eq!(on_taskbar(plain), Some(Some(Aside::Asked)));
+            assert_eq!(on_taskbar(plain, || false), Some(Some(Aside::Asked)));
             RemovePropW(plain, mark).unwrap();
-            assert_eq!(on_taskbar(plain), Some(None));
+            assert_eq!(on_taskbar(plain, || false), Some(None));
             let glass = window(WS_EX_APPWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT);
-            assert_eq!(on_taskbar(glass), Some(Some(Aside::ClickThrough)));
+            assert_eq!(on_taskbar(glass, || false), Some(Some(Aside::ClickThrough)));
             let tool = window(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
             SetPropW(tool, mark, Some(HANDLE(1 as _))).unwrap();
-            assert_eq!(on_taskbar(tool), None, "a helper, and nobody is asked about it");
+            assert_eq!(on_taskbar(tool, || false), None, "a helper, and nobody is asked about it");
             RemovePropW(tool, mark).unwrap();
             for w in [plain, glass, tool] {
                 DestroyWindow(w).unwrap();
@@ -915,6 +1149,25 @@ mod tests {
         assert!(!bubble_size(screen, screen), "Task View");
         assert!(!bubble_size(RECT { left: 2200, top: 300, right: 3500, bottom: 700 }, screen), "Alt+Tab");
         assert!(!bubble_size(RECT::default(), screen));
+    }
+    #[test]
+    fn what_lies_over_the_bar_does_not_move_it() {
+        let make = |ex| id(unsafe { CreateWindowExW(ex, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap());
+        let bar = make(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        let (shot, low) = (make(WS_EX_TOPMOST | WS_EX_TOOLWINDOW), make(WS_EX_TOOLWINDOW));
+        assert!(lies_over(shot, bar));
+        assert!(!lies_over(bar, shot), "the bar would be seen in front of it");
+        assert!(!lies_over(low, bar), "not above it by itself");
+        for h in [bar, shot, low] {
+            let _ = unsafe { DestroyWindow(hwnd(h)) };
+        }
+    }
+    #[test]
+    fn one_program_scales_games() {
+        assert!(is_scaler(r"C:\SteamLibrary\steamapps\common\Lossless Scaling\LosslessScaling.exe") && is_scaler(r"d:\losslessscaling.exe"));
+        for other in [r"C:\Discord\Discord.exe", r"C:\Games\FakeLosslessScaling.exe", ""] {
+            assert!(!is_scaler(other), "{other}");
+        }
     }
     #[test]
     fn click_through_and_overlay_styles() {

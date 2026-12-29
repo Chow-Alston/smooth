@@ -212,9 +212,12 @@ fn panel(set: Option<f32>) -> Option<f32> {
         r
     }
 }
-fn external(m: isize, set: Option<f32>) -> Option<f32> {
+thread_local! {
+    static RANGES: std::cell::RefCell<std::collections::HashMap<isize, (u32, u32)>> = Default::default();
+}
+fn external(id: isize, set: Option<f32>) -> Option<f32> {
     unsafe {
-        let m = HMONITOR(m as _);
+        let m = HMONITOR(id as _);
         let mut n = 0;
         GetNumberOfPhysicalMonitorsFromHMONITOR(m, &mut n).ok()?;
         let mut v = vec![PHYSICAL_MONITOR::default(); n as usize];
@@ -222,9 +225,17 @@ fn external(m: isize, set: Option<f32>) -> Option<f32> {
         let mut out = None;
         for p in &v {
             let h = p.hPhysicalMonitor;
+            let known = RANGES.with_borrow(|r| r.get(&id).copied()).filter(|_| v.len() == 1);
+            if let Some((x, (lo, hi))) = set.zip(known) {
+                if SetMonitorBrightness(h, lo + ((hi - lo) as f32 * x).round() as u32) != 0 {
+                    out = set;
+                    continue;
+                }
+            }
             let (mut lo, mut now, mut hi) = (0, 0, 0);
             if GetMonitorBrightness(h, &mut lo, &mut now, &mut hi) != 0 && hi > lo {
                 out = Some((now.saturating_sub(lo)) as f32 / (hi - lo) as f32);
+                RANGES.with_borrow_mut(|r| r.insert(id, (lo, hi)));
                 if let Some(x) = set {
                     SetMonitorBrightness(h, lo + ((hi - lo) as f32 * x).round() as u32);
                     out = set;
@@ -309,8 +320,7 @@ fn shows_hdr(t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> bool {
         DisplayConfigGetDeviceInfo(&mut c.header) == 0 && c.Anonymous.value & 2 != 0
     }
 }
-fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
-    let Some(screen) = crate::util::monitors().into_iter().find(|s| s.id == m) else { return vec![] };
+fn paths() -> Vec<DISPLAYCONFIG_PATH_INFO> {
     unsafe {
         let (mut n, mut k) = (0, 0);
         if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut n, &mut k) != ERROR_SUCCESS {
@@ -321,6 +331,18 @@ fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
             return vec![];
         }
         paths.truncate(n as usize);
+        paths
+    }
+}
+pub fn duplicated() -> bool {
+    let paths = paths();
+    let source = |p: &DISPLAYCONFIG_PATH_INFO| (p.sourceInfo.adapterId.HighPart, p.sourceInfo.adapterId.LowPart, p.sourceInfo.id);
+    paths.iter().enumerate().any(|(i, p)| paths[..i].iter().any(|q| source(q) == source(p)))
+}
+fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
+    let Some(screen) = crate::util::monitors().into_iter().find(|s| s.id == m) else { return vec![] };
+    let paths = paths();
+    unsafe {
         let here = |p: &DISPLAYCONFIG_PATH_INFO| {
             let header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
                 r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,

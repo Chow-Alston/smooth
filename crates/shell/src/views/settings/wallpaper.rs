@@ -14,7 +14,7 @@ fn tile(l: &mut List, r: Rect, m: Option<&'static live::Motif>) {
     let look = if st.pal.dark { "dark" } else { "light" };
     match m.and_then(|_| st.icon(&format!("live:{key}:{look}"))) {
         Some(b) => l.ui.p.image(&b, shown, ROUND, 1.0),
-        None => l.ui.p.fill(shown, ROUND, c.card),
+        None => l.ui.plate(shown, ROUND, c.card),
     }
     if m.is_none() {
         l.ui.p.icon(g::PICTURE, shown, 22.0, c.dim);

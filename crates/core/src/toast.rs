@@ -10,6 +10,11 @@ fn texts(xml: &str, values: &[(String, String)]) -> Vec<(String, bool)> {
     let mut rest = xml;
     while let Some(i) = rest.find('<') {
         rest = &rest[i + 1..];
+        if let Some((body, end)) = [("!--", "-->"), ("?", "?>"), ("![CDATA[", "]]>")].iter().find_map(|(start, end)| Some((rest.strip_prefix(start)?, end))) {
+            let Some((_, tail)) = body.split_once(end) else { break };
+            rest = tail;
+            continue;
+        }
         if rest.starts_with("/visual") {
             break;
         }
@@ -86,13 +91,40 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
-pub fn link(xml: &str) -> Option<String> {
+pub fn asks(xml: &str) -> bool {
+    head(xml).and_then(|t| attr(t, "scenario")).is_some_and(|s| ["alarm", "reminder", "incomingCall"].iter().any(|a| s.eq_ignore_ascii_case(a)))
+}
+fn head(xml: &str) -> Option<&str> {
     let rest = &xml[xml.find("<toast")? + 6..];
-    let tag = &rest[..end_of_tag(rest)?];
-    if !tag.starts_with(char::is_whitespace) || !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
-        return None;
+    Some(&rest[..end_of_tag(rest)?]).filter(|t| t.starts_with(char::is_whitespace))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Click {
+    Open(String),
+    Tell(String),
+    Named(String),
+}
+pub fn click(xml: &str) -> Option<Click> {
+    let tag = head(xml)?;
+    let words = attr(tag, "launch").filter(|w| !w.is_empty())?;
+    match attr(tag, "activationType").unwrap_or_default().to_ascii_lowercase().as_str() {
+        "protocol" => is_link(&words).then_some(Click::Open(words)),
+        "" | "foreground" | "background" => Some(Click::Tell(words)),
+        _ => None,
     }
-    attr(tag, "launch").filter(|l| is_link(l))
+}
+pub fn click_named(xml: &str, tag: &str) -> Option<Click> {
+    let elsewhere = head(xml).is_some_and(|t| attr(t, "activationType").is_some());
+    click(xml).or_else(|| (xml.contains("<toast") && !elsewhere && tag_words(tag).is_some()).then(|| Click::Named(tag.into())))
+}
+pub fn tag_words(tag: &str) -> Option<String> {
+    (!tag.is_empty() && !tag.contains(['&', '='])).then(|| format!("type=click&tag={tag}"))
+}
+pub fn listener(manifest: &str, app: &str) -> Option<String> {
+    let of = |s: &str, name| attr(&s[..end_of_tag(s)?], name);
+    let own = manifest.split("<Application").skip(1).find(|a| of(a, "Id").is_some_and(|id| id == app))?;
+    of(&own[own.find("ToastNotificationActivation")?..], "ToastActivatorCLSID")
 }
 pub fn session(sender: &str, group: &str, tag: &str) -> Option<String> {
     let named = |s: &str| {
@@ -105,7 +137,36 @@ pub fn session(sender: &str, group: &str, tag: &str) -> Option<String> {
 fn is_link(s: &str) -> bool {
     let Some((scheme, _)) = s.split_once(':') else { return false };
     let named = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
+    named && !["file", "shell", "search", "search-ms", "ms-msdt"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
+}
+
+pub fn groups<K: PartialEq>(from: &[K]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = vec![];
+    for (i, k) in from.iter().enumerate() {
+        match out.iter_mut().find(|g| from[g[0]] == *k) {
+            Some(g) => g.push(i),
+            None => out.push(vec![i]),
+        }
+    }
+    out
+}
+
+pub fn callers(from: &[&str]) -> String {
+    let mut all = groups(from);
+    all.sort_by_key(|g| std::cmp::Reverse(g.len()));
+    let name = |g: &Vec<usize>| if g.len() > 1 { format!("{} {}", from[g[0]], g.len()) } else { from[g[0]].to_string() };
+    all.iter().take(3).map(name).collect::<Vec<_>>().join(" · ")
+}
+
+pub fn badge(xml: &str) -> Option<String> {
+    let rest = &xml[xml.find("<badge")? + 6..];
+    let v = attr(&rest[..end_of_tag(rest)?], "value")?;
+    match v.trim().parse::<u32>() {
+        Ok(0) => None,
+        Ok(n) if n > 99 => Some("99+".into()),
+        Ok(n) => Some(n.to_string()),
+        Err(_) => ["activity", "alarm", "alert", "attention", "error", "newMessage"].contains(&v.trim()).then(String::new),
+    }
 }
 
 fn attr(tag: &str, name: &str) -> Option<String> {
@@ -151,7 +212,7 @@ fn file(src: &str) -> Option<String> {
     let b = p.as_bytes();
     (b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\').then_some(p)
 }
-fn decode(s: &str) -> String {
+pub(crate) fn decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = vec![];
     let mut i = 0;
@@ -173,6 +234,42 @@ fn decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn comments_are_not_visible_notification_text() {
+        let xml = "<toast><visual><binding template=\"ToastGeneric\"><!-- <text>not visible</text> --><text>Real message</text><!-- </visual> --><text>Second line</text></binding></visual></toast>";
+        assert_eq!(lines(xml, &[]), ["Real message", "Second line"]);
+        let xml = "<toast><visual><binding><?data <text>not visible</text>?><!-- <text placement='attribution'>false source</text> --><text><![CDATA[Real <text>]]></text><text placement='attribution'>actual source</text></binding></visual></toast>";
+        assert_eq!(lines(xml, &[]), ["Real <text>"]);
+        assert_eq!(source(xml, &[]).as_deref(), Some("actual source"));
+    }
+    #[test]
+    fn names_those_who_wrote_the_most() {
+        assert_eq!(callers(&["Chat", "Mail", "Mail", "Shop", "News", "Mail"]), "Mail 3 · Chat · Shop");
+        assert_eq!(callers(&[]), "");
+    }
+    #[test]
+    fn puts_those_of_one_sender_together() {
+        assert_eq!(groups(&["mail", "build", "mail", "build", "build", "clock"]), [vec![0, 2], vec![1, 3, 4], vec![5]]);
+        assert!(groups::<&str>(&[]).is_empty());
+    }
+    #[test]
+    fn knows_what_waits_for_an_answer() {
+        for x in ["<toast scenario='alarm'>", r#"<toast launch="a>b" scenario="incomingCall"><visual/></toast>"#, "<toast scenario = 'Reminder'/>"] {
+            assert!(asks(x), "{x}");
+        }
+        for x in ["", "<toast", "<toast>", "<toast scenario='default'>", "<toast scenario='urgent'>", "<toasts scenario='alarm'>", "<toast><text scenario='alarm'/></toast>"] {
+            assert!(!asks(x), "{x}");
+        }
+    }
+    #[test]
+    fn badges() {
+        for (xml, text) in [(r#"<badge value="7"/>"#, "7"), (r#"<?xml version="1.0"?><badge version='1' value='250' />"#, "99+"), (r#"<badge value="newMessage"/>"#, "")] {
+            assert_eq!(badge(xml).as_deref(), Some(text));
+        }
+        for none in [r#"<badge value="0"/>"#, r#"<badge value="none"/>"#, r#"<badge value="available"/>"#, "<badge/>", "<badge", "", r#"<toast value="3"/>"#] {
+            assert_eq!(badge(none), None, "{none}");
+        }
+    }
     #[test]
     fn reads_the_words() {
         let xml = &r#"<toast launch="a>b"><visual><binding template="ToastGeneric"><text hint-maxLines="1"> Ola &amp; Jan </text><text/><text></text>
@@ -232,17 +329,17 @@ mod tests {
     }
     #[test]
     fn finds_where_a_click_leads() {
-        let to = |l: &str| Some(l.to_string());
-        assert_eq!(link(r#"<toast activationType="protocol" launch="ms-settings:printers"><visual/></toast>"#), to("ms-settings:printers"));
-        assert_eq!(link("<?xml version='1.0'?><toast launch='https://example.com/?a=1&amp;b=>' scenario='reminder' activationType = 'Protocol'/>"), to("https://example.com/?a=1&b=>"));
+        let to = |l: &str| Some(Click::Open(l.to_string()));
+        assert_eq!(click(r#"<toast activationType="protocol" launch="ms-settings:printers"><visual/></toast>"#), to("ms-settings:printers"));
+        assert_eq!(click("<?xml version='1.0'?><toast launch='https://example.com/?a=1&amp;b=>' scenario='reminder' activationType = 'Protocol'/>"), to("https://example.com/?a=1&b=>"));
         for x in [
             "",
             "<toast",
             "<toast>",
             "<toasts activationType=\"protocol\" launch=\"a-b:c\"/>",
-            r#"<toast launch="ms-settings:printers"/>"#,
-            r#"<toast activationType="foreground" launch="ms-settings:printers"/>"#,
             r#"<toast activationType="protocol"/>"#,
+            r#"<toast activationType="foreground" launch=""/>"#,
+            r#"<toast activationType="system" launch="dismiss"/>"#,
             r#"<toast><actions><action activationType="protocol" launch="ms-settings:printers"/></actions></toast>"#,
             r#"<toast activationType="protocol" launch=""/>"#,
             r#"<toast activationType="protocol" launch="calc.exe"/>"#,
@@ -250,11 +347,38 @@ mod tests {
             r#"<toast activationType="protocol" launch="\\server\a.exe"/>"#,
             r#"<toast activationType="protocol" launch="File:///C:/Windows/notepad.exe"/>"#,
             r#"<toast activationType="protocol" launch="shell:AppsFolder\x"/>"#,
+            r#"<toast activationType="protocol" launch="search-ms:query=a&amp;crumb=location:\\server\b"/>"#,
+            r#"<toast activationType="protocol" launch="Search:query=a"/>"#,
+            r#"<toast activationType="protocol" launch="ms-msdt:/id PCWDiagnostic"/>"#,
             r#"<toast activationType="protocol" launch=" ms-settings:printers"/>"#,
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
-            assert_eq!(link(x), None, "{x}");
+            assert_eq!(click(x), None, "{x}");
         }
+        let tell = |l: &str| Some(Click::Tell(l.to_string()));
+        assert_eq!(click(r#"<toast launch="ms-settings:printers"/>"#), tell("ms-settings:printers"));
+        assert_eq!(click(r#"<toast activationType="Foreground" launch="action=open&amp;chat=7"/>"#), tell("action=open&chat=7"));
+    }
+    #[test]
+    fn a_name_will_do_when_nothing_is_said_about_clicks() {
+        let named = |xml, tag| click_named(xml, tag);
+        assert_eq!(named("<toast><visual/></toast>", "7c1e-4b"), Some(Click::Named("7c1e-4b".into())));
+        assert_eq!(named(r#"<toast launch=""/>"#, "a"), Some(Click::Named("a".into())));
+        assert_eq!(named(r#"<toast launch="chat=7"/>"#, "a"), Some(Click::Tell("chat=7".into())));
+        for (xml, tag) in [("<toast/>", ""), ("<toast/>", "a&type=reply"), ("<toast/>", "a=b"), ("", "a"), (r#"<toast activationType="protocol" launch="calc.exe"/>"#, "a")] {
+            assert_eq!(named(xml, tag), None, "{xml} {tag}");
+        }
+        assert_eq!(tag_words("n#https://a.b#07").as_deref(), Some("type=click&tag=n#https://a.b#07"));
+    }
+    #[test]
+    fn finds_who_hears_a_click() {
+        let m = r#"<Package><Applications><Application Id="Other" Executable="o.exe"><uap:VisualElements/></Application>
+            <Application Id="App" Executable="a.exe"><Extensions><desktop:Extension Category="windows.toastNotificationActivation">
+            <desktop:ToastNotificationActivation ToastActivatorCLSID="849d5497-0c74-4be8-a4e0-6f1b2a4f2c11"/></desktop:Extension></Extensions></Application></Applications></Package>"#;
+        assert_eq!(listener(m, "App").as_deref(), Some("849d5497-0c74-4be8-a4e0-6f1b2a4f2c11"));
+        assert_eq!(listener(m, "Third"), None);
+        assert_eq!(listener("<Application Id=\"App\"/>", "App"), None);
+        assert_eq!(listener("<Application Id=", "App"), None);
     }
     #[test]
     fn leads_to_the_session() {

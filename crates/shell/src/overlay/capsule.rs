@@ -13,7 +13,7 @@ impl Overlay {
     pub(super) fn united(&self, i: Island, own: Rect) -> Rect {
         self.capsules.iter().find(|c| c.who.contains(&i)).map_or(own, |c| c.rect)
     }
-    pub(super) fn merge(&mut self, st: &State, tempo: Tempo, mut want: Vec<(Vec<Island>, Rect)>, edge: (f32, f32), jump: bool) -> Result<()> {
+    pub(super) fn merge(&mut self, st: &State, tempo: Tempo, mut want: Vec<(Vec<Island>, Rect)>, grow: (f32, f32), jump: bool) -> Result<()> {
         let resting = |i: Island| self.bar.iter().find(|b| b.0 == i && self.loose != Some(i) && matches!(b.1.what, What::Island(_))).map(|b| &b.1);
         for c in self.capsules.iter().filter(|c| !want.iter().any(|w| shares(&w.0, &c.who))).collect::<Vec<_>>() {
             if let Some((i, s)) = c.who.iter().find_map(|i| Some((*i, resting(*i)?))) {
@@ -23,18 +23,19 @@ impl Overlay {
         let now = Instant::now();
         let mut old = std::mem::take(&mut self.capsules);
         for (who, r) in want {
-            let shape = Shape { rect: solid(r, self.scale), radius: views::radius(&What::Island(who[0]), r.h) * self.scale };
+            let shape = Shape { rect: solid(r, self.scale), radius: views::radius(st, &What::Island(who[0]), (r.w, r.h)) * self.scale };
             let spring = if jump { None } else { tempo.of(&What::Island(who[0])).retreat() };
             let c = match old.iter().position(|c| shares(&c.who, &who)) {
                 Some(k) => Capsule { who, rect: r, ..old.remove(k) },
                 None => {
                     let glass = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
                     glass.style(&self.style, &st.pal)?;
-                    glass.set_anchor(edge.0, edge.1)?;
-                    let flat = |s: &&Surface| s.glass.shape(now).rect.h <= shape.rect.h + 1.0;
+                    glass.set_anchor(grow.0, grow.1)?;
+                    let deep = |r: Rect| self.edge.turn((r.w, r.h)).1;
+                    let flat = |s: &&Surface| deep(s.glass.shape(now).rect) <= deep(shape.rect) + 1.0;
                     let from = who.iter().filter_map(|i| resting(*i)).filter(flat).map(|s| s.glass.shape(now).rect).reduce(|a, b| {
-                        let x = a.x.min(b.x);
-                        rect(x, a.y, a.right().max(b.right()) - x, a.h)
+                        let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+                        rect(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
                     });
                     glass.move_to(Shape { rect: from.unwrap_or(shape.rect), ..shape }, None)?;
                     let carrier = Carrier::new(&self.gfx, &glass)?;

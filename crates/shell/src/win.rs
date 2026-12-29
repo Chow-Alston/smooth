@@ -2,6 +2,8 @@ use smooth_core::mcp::{Change, LARGEST};
 use smooth_platform::util::{data_dir, hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::Mutex;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -9,11 +11,13 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
-use windows::Win32::System::SystemServices::{GUID_ACTIVE_POWERSCHEME, GUID_CONSOLE_DISPLAY_STATE};
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::SystemServices::{GUID_ACTIVE_POWERSCHEME, GUID_CONSOLE_DISPLAY_STATE, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_POWER_SAVING_STATUS};
+use windows::Win32::System::Threading::{GetCurrentThreadId, GetCurrentThreadStackLimits};
 use windows::Win32::UI::Input::Ime::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::Input::{GetCurrentInputMessageSource, IMDT_TOUCHPAD, INPUT_MESSAGE_SOURCE};
+use windows::Win32::UI::Shell::{FrameworkInputPane, IFrameworkInputPane, IFrameworkInputPaneHandler, IFrameworkInputPaneHandler_Impl};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +25,14 @@ pub enum Button {
     Left,
     Right,
     Middle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch {
+    Down,
+    Move,
+    Up,
+    Lost,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +51,8 @@ pub enum Ev {
     Release(isize, Button, i32, i32),
     Lost,
     Wheel(isize, Wheel, i32, i32),
+    Touch(isize, Touch, i32, i32),
+    Keyboard(isize, Option<(i32, i32, i32, i32)>),
     Key(u16),
     Char(char),
     Ime(Ime),
@@ -47,17 +61,20 @@ pub enum Ev {
     Clipboard,
     Settings(u32),
     Display,
+    Plugged,
     Resumed,
     Visible(bool),
     Power,
     Plan,
+    Saver(u8, bool),
+    Brightness(u8),
     Explorer,
     Strip,
     Ending,
     Call(Call),
     Todo(Change),
-    Drag(isize, Option<(i32, i32)>),
-    Drop(isize, Vec<String>, Option<String>),
+    Drag(isize, crate::drop::Load, Option<(i32, i32)>),
+    Drop(isize, crate::drop::Load, (i32, i32), Vec<String>, Vec<Vec<u8>>, Option<String>),
     Ask(isize, usize, crate::uia::Ask),
 }
 
@@ -105,6 +122,7 @@ thread_local! {
     static WATCHED: Cell<isize> = const { Cell::new(0) };
     static PLACING: Cell<bool> = const { Cell::new(false) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
+    static PANE: RefCell<Option<(IFrameworkInputPane, u32)>> = const { RefCell::new(None) };
 }
 
 pub const WAKE: u32 = WM_APP + 1;
@@ -114,7 +132,7 @@ const ANSWER_MS: u32 = 1000;
 
 fn queue(q: &mut VecDeque<Ev>, e: Ev) {
     match (&e, q.back_mut()) {
-        (Ev::Move(a, ..), Some(Ev::Move(b, ..))) if a == b => {
+        (Ev::Move(a, ..), Some(Ev::Move(b, ..))) | (Ev::Touch(a, Touch::Move, ..), Some(Ev::Touch(b, Touch::Move, ..))) if a == b => {
             q.pop_back();
         }
         (Ev::Wheel(a, new, x, y), Some(Ev::Wheel(b, was, u, v))) if (a, x, y) == (b, u, v) && was.delta.signum() == new.delta.signum() => {
@@ -139,6 +157,10 @@ pub fn next() -> Option<Ev> {
         CALLED.set(false);
     }
     e
+}
+fn finger(w: WPARAM) -> bool {
+    let mut t = POINTER_INPUT_TYPE::default();
+    unsafe { GetPointerType((w.0 & 0xffff) as u32, &mut t).is_ok() && t == PT_TOUCH }
 }
 pub fn text_cursor(on: bool) {
     if TEXT_CURSOR.replace(on) != on {
@@ -200,6 +222,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         }
         match m {
             WM_MOUSEMOVE => {
+                let_click_take_front(h);
                 if WATCHED.replace(me) != me {
                     let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                     let _ = TrackMouseEvent(&mut t);
@@ -245,7 +268,21 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 return LRESULT(1);
             }
-            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+            WM_MOUSEACTIVATE => return LRESULT(if takes_front(h) { MA_ACTIVATE } else { MA_NOACTIVATE } as isize),
+            WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP if finger(w) => {
+                let flags = (w.0 >> 16) as u32;
+                if flags & POINTER_MESSAGE_FLAG_PRIMARY != 0 {
+                    let what = match m {
+                        _ if flags & POINTER_MESSAGE_FLAG_CANCELED != 0 => Touch::Lost,
+                        WM_POINTERDOWN => Touch::Down,
+                        WM_POINTERUP => Touch::Up,
+                        _ => Touch::Move,
+                    };
+                    push(Ev::Touch(me, what, x, y));
+                }
+            }
+            WM_POINTERCAPTURECHANGED if finger(w) => push(Ev::Touch(me, Touch::Lost, 0, 0)),
+            WM_POINTERACTIVATE => return LRESULT(PA_NOACTIVATE as isize),
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 if w.0 as u16 != VK_PROCESSKEY.0 {
                     push(Ev::Key(w.0 as u16));
@@ -305,7 +342,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LINES.set(None);
                 push(Ev::Settings(w.0 as u32));
             }
+            WM_SYSCOLORCHANGE => push(Ev::Settings(0)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
+            WM_DEVICECHANGE if matches!(w.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) => push(Ev::Plugged),
             WM_POWERBROADCAST => match w.0 as u32 {
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),
                 PBT_POWERSETTINGCHANGE => {
@@ -314,6 +353,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         push(Ev::Visible(s.Data[0] != 0));
                     } else if s.PowerSetting == GUID_ACTIVE_POWERSCHEME {
                         push(Ev::Plan);
+                    } else if s.PowerSetting == GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS {
+                        push(Ev::Brightness(s.Data[0]));
+                    } else if s.PowerSetting == GUID_POWER_SAVING_STATUS {
+                        push(Ev::Saver(1, s.Data[0] != 0));
+                    } else if s.PowerSetting == ENERGY_SAVER {
+                        push(Ev::Saver(2, s.Data[0] != 0));
                     }
                 }
                 _ => push(Ev::Power),
@@ -353,6 +398,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 pub const CLASS: PCWSTR = w!("SmoothShell");
 const HOST: PCWSTR = w!("SmoothShellHost");
 const NOT_FULL_SCREEN: PCWSTR = w!("NonRudeHWND");
+const ENERGY_SAVER: GUID = GUID::from_u128(0x550e8400_e29b_41d4_a716_446655440000);
 
 pub fn register() -> Result<()> {
     unsafe {
@@ -371,12 +417,73 @@ pub fn register() -> Result<()> {
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
+static ICONS: Mutex<Vec<(isize, [i16; 4])>> = Mutex::new(vec![]);
+pub fn aim(at: Vec<(isize, [i16; 4])>) {
+    *ICONS.lock().unwrap_or_else(|e| e.into_inner()) = at;
+}
+#[repr(C)]
+struct MinRect {
+    window: isize,
+    rect: [i16; 4],
+}
+fn answer(q: &mut MinRect) -> bool {
+    let all = ICONS.lock().unwrap_or_else(|e| e.into_inner());
+    let icon = all.iter().find(|i| i.0 == q.window);
+    icon.map(|i| q.rect = i.1).is_some()
+}
+
+static HEARS: AtomicIsize = AtomicIsize::new(0);
+unsafe extern "system" fn listener(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if m == WM_CLOSE {
+            return LRESULT(0);
+        }
+        if m != IDS.get()[0] || m == 0 {
+            return DefWindowProcW(h, m, w, l);
+        }
+        let asks = w.0 == HSHELL_GETMINRECT as usize;
+        let _ = PostMessageW(Some(hwnd(HEARS.load(Ordering::Relaxed))), m, w, if asks { LPARAM(0) } else { l });
+        if !asks || InSendMessageEx(None) != ISMEX_SEND {
+            return LRESULT(0);
+        }
+        let (mut low, mut high) = (0, 0);
+        GetCurrentThreadStackLimits(&mut low, &mut high);
+        let (q, here) = (l.0 as *mut MinRect, std::ptr::addr_of!(l) as usize);
+        let ours = q.is_aligned() && q.addr() > here.max(low) && q.addr() <= high - size_of::<MinRect>();
+        LRESULT((ours && answer(&mut *q)) as isize)
+    }
+}
+fn listen(host: isize) -> bool {
+    HEARS.store(host, Ordering::Relaxed);
+    let ids = IDS.get();
+    let (ready, wait) = std::sync::mpsc::sync_channel(0);
+    smooth_platform::util::thread("shell hook", move || unsafe {
+        IDS.set(ids);
+        let Ok(hi) = GetModuleHandleW(None) else { return };
+        let name = w!("SmoothShellHook");
+        let wc = WNDCLASSW { lpfnWndProc: Some(listener), hInstance: hi.into(), lpszClassName: name, ..Default::default() };
+        RegisterClassW(&wc);
+        let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, name, None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
+        let _ = ChangeWindowMessageFilterEx(h, ids[0], MSGFLT_ALLOW, None);
+        if RegisterShellHookWindow(h).as_bool() && ready.send(()).is_ok() {
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                DispatchMessageW(&msg);
+            }
+        }
+        let _ = DestroyWindow(h);
+    });
+    wait.recv_timeout(std::time::Duration::from_secs(2)).is_ok()
+}
+
 pub fn host() -> Result<isize> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, HOST, &home(), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)?;
-        let _ = RegisterShellHookWindow(h);
-        for what in [GUID_CONSOLE_DISPLAY_STATE, GUID_ACTIVE_POWERSCHEME] {
+        if !listen(id(h)) {
+            let _ = RegisterShellHookWindow(h);
+        }
+        for what in [GUID_CONSOLE_DISPLAY_STATE, GUID_ACTIVE_POWERSCHEME, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_POWER_SAVING_STATUS, ENERGY_SAVER] {
             let _ = RegisterPowerSettingNotification(h.into(), &what, DEVICE_NOTIFY_WINDOW_HANDLE);
         }
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
@@ -393,12 +500,13 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         let hi = GetModuleHandleW(None)?;
         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
         let show = CreateWindowExW(common | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
-        let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
+        if !smooth_platform::util::see_behind(id(show)) {
+            let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
+        }
         let _ = ChangeWindowMessageFilterEx(show, STRIP, MSGFLT_ALLOW, None);
         let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
         for h in [show, input] {
-            let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
             let on = BOOL(1);
             use windows::Win32::Graphics::Dwm::*;
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
@@ -406,6 +514,15 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             let _ = SetPropW(h, NOT_FULL_SCREEN, Some(HANDLE(1 as _)));
         }
         Ok((id(show), id(input)))
+    }
+}
+fn takes_front(h: HWND) -> bool {
+    unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 == 0 }
+}
+fn let_click_take_front(h: HWND) {
+    let wanted = smooth_platform::wins::front_is_locked();
+    if wanted != takes_front(h) {
+        unsafe { SetWindowLongW(h, GWL_EXSTYLE, GetWindowLongW(h, GWL_EXSTYLE) ^ WS_EX_NOACTIVATE.0 as i32) };
     }
 }
 pub fn place(h: isize, x: i32, y: i32, w: i32, h_px: i32) {
@@ -490,6 +607,39 @@ pub fn focus(h: isize) {
     unsafe {
         smooth_platform::util::foreground(hwnd(h));
         let _ = SetFocus(Some(hwnd(h)));
+    }
+}
+#[implement(IFrameworkInputPaneHandler)]
+struct Pane(isize);
+impl IFrameworkInputPaneHandler_Impl for Pane_Impl {
+    fn Showing(&self, r: *const RECT, _: BOOL) -> Result<()> {
+        push(Ev::Keyboard(self.0, unsafe { r.as_ref() }.map(|r| (r.left, r.top, r.right, r.bottom))));
+        Ok(())
+    }
+    fn Hiding(&self, _: BOOL) -> Result<()> {
+        push(Ev::Keyboard(self.0, None));
+        Ok(())
+    }
+}
+pub fn keyboard(h: isize, on: bool) -> Result<bool> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::WinRT::IInputPaneInterop;
+    use windows::UI::ViewManagement::InputPane;
+    unsafe {
+        if let Some((pane, id)) = PANE.take() {
+            let _ = pane.Unadvise(id);
+        }
+        let ours: InputPane = factory::<InputPane, IInputPaneInterop>()?.GetForWindow(hwnd(h))?;
+        if !on {
+            return ours.TryHide();
+        }
+        let pane: Result<IFrameworkInputPane> = CoCreateInstance(&FrameworkInputPane, None, CLSCTX_INPROC_SERVER);
+        if let Ok(pane) = pane {
+            if let Ok(id) = pane.AdviseWithHWND(hwnd(h), &IFrameworkInputPaneHandler::from(Pane(h))) {
+                PANE.set(Some((pane, id)));
+            }
+        }
+        ours.TryShow()
     }
 }
 pub fn held(k: VIRTUAL_KEY) -> bool {
@@ -624,6 +774,24 @@ mod tests {
         assert_eq!(next(), None);
         assert_eq!(send(TODO, &good, good.len()), 1);
         assert_eq!((next(), next()), (Some(Ev::Todo(c)), None));
+    }
+    #[test]
+    fn a_window_goes_to_its_icon() {
+        let icon = [-640, 50, -610, 80];
+        aim(vec![(10, icon)]);
+        let ask = |window| {
+            let mut q = MinRect { window, rect: [1, 2, 3, 4] };
+            (answer(&mut q), q.rect)
+        };
+        assert_eq!((ask(10), ask(20)), ((true, icon), (false, [1, 2, 3, 4])));
+        IDS.set([0xc123, 0, 0]);
+        let mut q = MinRect { window: 10, rect: [0; 4] };
+        for l in [0, 8, &raw mut q as isize] {
+            let done = unsafe { listener(HWND::default(), 0xc123, WPARAM(HSHELL_GETMINRECT as usize), LPARAM(l)) };
+            assert_eq!((done.0, q.rect), (0, [0; 4]));
+        }
+        IDS.set([0; 3]);
+        aim(vec![]);
     }
     #[test]
     fn utf16_cursor_handles_cjk_and_surrogates() {

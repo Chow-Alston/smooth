@@ -1,8 +1,9 @@
-use crate::glass::{fade, fade_late, go, scale, single, span, ui_color, Glass};
+use crate::glass::{fade, fade_late, go, go_at, scale, single, span, ui_color, Glass};
+use crate::parts::round_clip;
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
-use smooth_shapes::Rect;
+use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -48,16 +49,17 @@ impl Carrier {
         scale(&self.visual, start(from.scale), 1.0, on, after)?;
         fade(&self.visual, start(0.0), 1.0, time, after)
     }
-    pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
+    pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration, run_up: Option<f32>) -> Result<()> {
         self.gone.set(Some(Instant::now() + after + time));
-        go(&self.visual, h!("Offset.X"), None, to.x, on, after)?;
-        go(&self.visual, h!("Offset.Y"), None, to.y, on, after)?;
+        let back = |way: f32| run_up.map(|r| -way * r);
+        go_at(&self.visual, h!("Offset.X"), None, to.x, on, after, back(to.x))?;
+        go_at(&self.visual, h!("Offset.Y"), None, to.y, on, after, back(to.y))?;
         scale(&self.visual, None, to.scale, on, after)?;
         fade_late(&self.visual, 0.0, time, after)
     }
 }
 
-pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
+pub fn hop(v: &Visual, to: (f32, f32), time: Duration) -> Result<()> {
     if time.is_zero() {
         return Ok(());
     }
@@ -72,18 +74,20 @@ pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
         a.SetDuration(span(time))?;
         v.StartAnimation(name, &a)
     };
-    move_through(h!("Offset.Y"), &[(0.08, 0.0, &fall), (0.36, -up, &rise), (0.64, 0.0, &fall), (0.80, -up * 0.16, &rise), (1.0, 0.0, &fall)])?;
-    move_through(h!("Scale.X"), &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
-    move_through(h!("Scale.Y"), &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
+    let (way, to, wide, high) = if to.0 != 0.0 { (h!("Offset.X"), to.0, h!("Scale.Y"), h!("Scale.X")) } else { (h!("Offset.Y"), to.1, h!("Scale.X"), h!("Scale.Y")) };
+    move_through(way, &[(0.08, 0.0, &fall), (0.36, to, &rise), (0.64, 0.0, &fall), (0.80, to * 0.16, &rise), (1.0, 0.0, &fall)])?;
+    move_through(wide, &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
+    move_through(high, &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
 }
-pub fn dip(v: &Visual, down: f32, on: Option<Spring>) -> Result<()> {
+pub fn dip(v: &Visual, to: (f32, f32), on: Option<Spring>) -> Result<()> {
     let Some(s) = on else { return Ok(()) };
+    let (way, down) = if to.0 != 0.0 { (h!("Offset.X"), to.0) } else { (h!("Offset.Y"), to.1) };
     let a = v.Compositor()?.CreateSpringScalarAnimation()?;
     a.SetDampingRatio(s.zeta)?;
     a.SetPeriod(span(s.period()))?;
     a.SetFinalValue(&single(0.0)?)?;
     a.SetInitialVelocity(down * s.omega * 1.7)?;
-    v.StartAnimation(h!("Offset.Y"), &a)?;
+    v.StartAnimation(way, &a)?;
     scale(v, None, 1.0, on, Duration::ZERO)
 }
 
@@ -182,11 +186,7 @@ pub fn bloom(gfx: &Gfx, r: Rect, radius: f32, at: (f32, f32), col: Color, time: 
     let spot = c.CreateContainerVisual()?;
     spot.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
     spot.SetSize(Vector2 { X: r.w, Y: r.h })?;
-    let geo = c.CreateRoundedRectangleGeometry()?;
-    geo.SetSize(Vector2 { X: r.w, Y: r.h })?;
-    let q = radius.min(r.w / 2.0).min(r.h / 2.0);
-    geo.SetCornerRadius(Vector2 { X: q, Y: q })?;
-    spot.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
+    spot.SetClip(&round_clip(c, rect(0.0, 0.0, r.w, r.h), radius)?)?;
     let (x, y) = (at.0 - r.x, at.1 - r.y);
     let reach = x.max(r.w - x).hypot(y.max(r.h - y)) * 1.35;
     let v = c.CreateSpriteVisual()?;
@@ -204,4 +204,31 @@ fn shine(v: &SpriteVisual, keys: &[(f32, f32)], time: Duration) -> Result<()> {
     keys.iter().try_for_each(|(t, k)| a.InsertKeyFrame(*t, *k))?;
     a.SetDuration(span(time))?;
     v.StartAnimation(h!("Opacity"), &a)
+}
+
+pub struct Touch {
+    pub visual: SpriteVisual,
+    size: (f32, f32),
+}
+impl Touch {
+    pub fn new(gfx: &Gfx, size: (f32, f32), col: Color) -> Result<Touch> {
+        let c = &gfx.compositor;
+        let visual = c.CreateSpriteVisual()?;
+        visual.SetSize(Vector2 { X: size.0, Y: size.1 })?;
+        visual.SetCenterPoint(Vector3 { X: size.0 / 2.0, Y: size.1 / 2.0, Z: 0.0 })?;
+        visual.SetBrush(&light(c, col)?)?;
+        visual.SetOpacity(0.0)?;
+        Ok(Touch { visual, size })
+    }
+    pub fn tint(&self, col: Color) -> Result<()> {
+        self.visual.SetBrush(&light(&self.visual.Compositor()?, col)?)
+    }
+    pub fn at(&self, x: f32, y: f32, time: Duration) -> Result<()> {
+        if time.is_zero() {
+            return Ok(());
+        }
+        self.visual.SetOffset(Vector3 { X: x - self.size.0 / 2.0, Y: y - self.size.1 / 2.0, Z: 0.0 })?;
+        shine(&self.visual, &[(0.0, 0.0), (0.16, 1.0), (1.0, 0.0)], time)?;
+        crate::glass::zoom(&self.visual, Some(0.35), 1.0, time)
+    }
 }

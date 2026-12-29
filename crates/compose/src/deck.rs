@@ -1,6 +1,6 @@
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{go, span, ui_color};
-use crate::parts::Frame;
+use crate::parts::{round_clip, Frame};
 use crate::thumbs::Preview;
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
@@ -60,7 +60,6 @@ impl Card {
     pub fn new(gfx: &Rc<Gfx>, win: isize, source: isize, size: (f32, f32), radius: f32, line: (f32, Color)) -> Result<Card> {
         let c = &gfx.compositor;
         let whole = Vector2 { X: size.0, Y: size.1 };
-        let round = Vector2 { X: radius, Y: radius };
         let visual = c.CreateContainerVisual()?;
         visual.SetSize(whole)?;
         visual.SetCenterPoint(Vector3 { X: size.0 / 2.0, Y: size.1 / 2.0, Z: 0.0 })?;
@@ -73,7 +72,7 @@ impl Card {
             kids.InsertAtTop(&p.visual)?;
         }
         let r = live.as_ref().map_or(rect(0.0, 0.0, size.0, size.1), |p| p.fills);
-        visual.SetClip(&c.CreateRectangleClipWithSidesAndRadius(r.x, r.y, r.right(), r.bottom(), round, round, round, round)?)?;
+        visual.SetClip(&round_clip(c, r, radius)?)?;
         let shade = c.CreateSpriteVisual()?;
         shade.SetSize(whole)?;
         shade.SetBrush(&c.CreateColorBrushWithColor(ui_color(Color::BLACK))?)?;

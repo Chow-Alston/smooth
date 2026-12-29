@@ -36,7 +36,38 @@ fn shared(folder: &str) -> bool {
     let v: Vec<&str> = folder.split('\\').collect();
     v.len() < 2 || v.len() == 3 && v[1] == "users" || all.contains(v.last().unwrap()) || v[1] == "windows"
 }
-const VERSION: [&str; 11] = ["version", "versione", "versao", "verze", "verzio", "wersja", "версия", "surum", "版本", "バージョン", "버전"];
+const VERSION: [&str; 30] = [
+    "version",
+    "versione",
+    "versao",
+    "verze",
+    "verzio",
+    "wersja",
+    "версия",
+    "surum",
+    "版本",
+    "バージョン",
+    "버전",
+    "versi",
+    "versio",
+    "versie",
+    "versija",
+    "versioon",
+    "versiune",
+    "versjon",
+    "verzia",
+    "verzija",
+    "razlicica",
+    "εκδοση",
+    "нұсқа",
+    "версія",
+    "الاصدار",
+    "اصدار",
+    "نسخه",
+    "संस्करण",
+    "ভার্সন",
+    "เวอร์ชัน",
+];
 fn plain(name: &str) -> String {
     let (mut s, mut depth) = (String::new(), 0);
     for c in name.chars() {
@@ -122,9 +153,18 @@ pub fn split(line: &str, exists: impl Fn(&str) -> bool) -> (String, String) {
     cut(whole.or(stops().next()).unwrap_or(0), 0)
 }
 pub fn msi(line: &str) -> String {
-    let find = |needle: &[u8]| line.as_bytes().windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle));
-    match find(b"msiexec").and_then(|_| find(b"/i{")) {
-        Some(i) => format!("{}/X{}", &line[..i], &line[i + 2..]),
+    let line = line.trim();
+    let (program, args) = split(line, |_| true);
+    let name = program.rsplit('\\').next().unwrap_or_default();
+    if !["msiexec", "msiexec.exe"].iter().any(|n| name.eq_ignore_ascii_case(n)) {
+        return line.to_string();
+    }
+    let install = |i: &usize| {
+        let product = args.get(*i..*i + 2).filter(|s| s.eq_ignore_ascii_case("/i")).map(|_| args[*i + 2..].trim_start_matches([' ', '"']));
+        product.is_some_and(|p| p.starts_with('{')) && (*i == 0 || args[..*i].ends_with(' '))
+    };
+    match (0..args.len()).find(install) {
+        Some(i) => format!("{}{}/X{}", &line[..line.len() - args.len()], &args[..i], &args[i + 2..]),
         None => line.to_string(),
     }
 }
@@ -206,7 +246,13 @@ mod tests {
         assert_eq!(msi("MsiExec.exe /X{AB}"), "MsiExec.exe /X{AB}");
         assert_eq!(msi(r"C:\a.exe /i{AB}"), r"C:\a.exe /i{AB}");
         assert_eq!(msi(r"C:\İ\MsiExec.exe /I{AB}"), r"C:\İ\MsiExec.exe /X{AB}");
-        assert_eq!(msi("İİ MsiExec.exe /I{Я}"), "İİ MsiExec.exe /X{Я}");
+        assert_eq!(msi(r"C:\İİ\MsiExec.exe /I{Я}"), r"C:\İİ\MsiExec.exe /X{Я}");
+        assert_eq!(msi("MsiExec.exe /I {AB}"), "MsiExec.exe /X {AB}");
+        assert_eq!(msi("msiexec /qb /i \"{AB}\" /norestart"), "msiexec /qb /X \"{AB}\" /norestart");
+        assert_eq!(msi(r#""C:\Program Files\msiexec.exe" /I {AB}"#), r#""C:\Program Files\msiexec.exe" /X {AB}"#);
+        for other in [r"C:\Tools\msiexec-helper.exe /I{AB}", r#"helper.exe "MsiExec.exe" /I{AB}"#, r"MsiExec.exe /L*v C:\Logs\/I{AB}.log", r"MsiExec.exe /i C:\setup.msi"] {
+            assert_eq!(msi(other), other);
+        }
     }
     #[test]
     fn the_question_names_what_goes() {

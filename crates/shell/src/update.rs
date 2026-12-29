@@ -54,21 +54,12 @@ pub fn free(exe: &Path, file: &Path) -> std::io::Result<Option<PathBuf>> {
     }
 }
 
-fn gh(args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new(smooth_platform::util::on_path("gh.exe")?).arg("api").args(args).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output().ok()?;
-    out.status.success().then_some(out.stdout)
-}
-
 pub fn look(link: &Link) {
     let link = link.clone();
     thread("update", move || {
-        let path = format!("repos/{REPO}/releases/latest");
-        let text = match web::get(&format!("https://api.github.com/{path}")) {
-            Err(e) if web::missing(&e) => Ok(gh(&[&path]).map(|b| String::from_utf8_lossy(&b).into_owned())),
-            r => r.map(Some),
-        };
-        link.send(Msg::Release(match text {
-            Ok(t) => t.and_then(|t| release::read(&t)).map_or(Answer::Nothing, Answer::Newest),
+        link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/releases/latest")) {
+            Ok(t) => release::read(&t).map_or(Answer::Nothing, Answer::Newest),
+            Err(e) if web::missing(&e) => Answer::Nothing,
             Err(_) => Answer::Silence,
         }));
     });
@@ -100,13 +91,7 @@ fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
             link.send(Msg::Fetched(p as f32 / 100.0));
         }
     };
-    let b = match web::fetch(&r.url, LARGEST as usize, part) {
-        Err(e) if web::missing(&e) => {
-            let path = r.api.strip_prefix("https://api.github.com/").unwrap_or(&r.api);
-            gh(&["-H", "Accept: application/octet-stream", path]).ok_or(e.message())?
-        }
-        b => b.map_err(|e| e.message())?,
-    };
+    let b = web::fetch(&r.url, LARGEST as usize, part).map_err(|e| e.message())?;
     if b.len() as u64 != r.size || sha256(&b) != r.sum {
         return Err(tr("What arrived is not what was published").into());
     }
@@ -213,7 +198,7 @@ mod tests {
         (dir, exe)
     }
     fn release(sum: String) -> Release {
-        Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum, page: String::new() }
+        Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), size: 0, sum, page: String::new() }
     }
     #[test]
     fn a_wrong_file_changes_nothing() {

@@ -34,6 +34,9 @@ pub fn picture() -> Option<String> {
 pub fn any() -> Option<String> {
     ask(&FileOpenDialog, None, PCWSTR::null())
 }
+pub fn program() -> Option<String> {
+    ask(&FileOpenDialog, Some((tr("Programs"), w!("*.exe"))), PCWSTR::null())
+}
 pub fn settings(save: bool) -> Option<String> {
     let (kind, suggest) = if save { (&FileSaveDialog, w!("Smooth.toml")) } else { (&FileOpenDialog, PCWSTR::null()) };
     ask(kind, Some((tr("Settings"), w!("*.toml"))), suggest)

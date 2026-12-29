@@ -46,6 +46,9 @@ pub fn start(link: &Link, load: Load) -> bool {
     OURS.store(true, Relaxed);
     let eyes = link.clone();
     let run = move || unsafe {
+        if let Load::Files(all) = &load {
+            all.iter().for_each(|f| smooth_platform::vault::lend(f));
+        }
         let ole = OleInitialize(None);
         let me = GetCurrentThreadId();
         let shared = AttachThreadInput(me, ui, true).as_bool();

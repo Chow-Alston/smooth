@@ -48,7 +48,7 @@ pub fn verse_height(st: &State) -> f32 {
 pub fn draw_verse(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some((lines, t)) = verse(st).zip(st.track.as_ref()) else { return };
-    ui.p.fill(r, ROUND, c.card);
+    ui.plate(r, ROUND, c.card);
     let mut a = r.inset(16.0, 8.0);
     let n = sung(lines, t);
     let text = |i: Option<usize>| i.and_then(|i| lines.get(i)).map_or("", |l| if l.text.is_empty() { "♪" } else { &l.text });
@@ -87,7 +87,7 @@ pub fn card(ui: &mut Ui, mut a: Rect) {
     let style = st.cfg.home.player;
     let Some(t) = &st.track else { return ui.empty(a, g::PLAY, tr("Nothing is playing")) };
     let whole = ui.p.area();
-    wash(ui, whole, super::radius(&What::Widget(Island::Music), whole.h));
+    wash(ui, whole, super::radius(st, &What::Widget(Island::Music), (whole.w, whole.h)));
     draw(ui, a.cut_bottom(looks(style).height), style);
     a.cut_bottom(APART);
     let Some(lines) = known(st) else { return };
@@ -160,7 +160,23 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
+pub fn player_name(st: &State, source: &str) -> String {
+    match player_target(st, source) {
+        Some(Act::App(id) | Act::Launch(id)) => st.app_name(&id),
+        _ => st.app_name(source),
+    }
+}
+fn opener(st: &State, t: &Track) -> Option<Act> {
+    player_target(st, &t.app).map(|act| match act {
+        Act::App(id) => Act::Playing(id),
+        other => other,
+    })
+}
+
 fn wash(ui: &mut Ui, r: Rect, radius: f32) {
+    if ui.c.edge.is_some() {
+        return ui.plate(r, radius, ui.c.card);
+    }
     let wash = music_wash(ui.st, &ui.c);
     let last = (wash.len() - 1).max(1) as f32;
     let stops: Vec<_> = wash.into_iter().enumerate().map(|(i, c)| (i as f32 / last, c)).collect();
@@ -193,7 +209,7 @@ pub fn draw(ui: &mut Ui, r: Rect, style: Player) {
 }
 
 fn classic(ui: &mut Ui, mut a: Rect, t: &Track, tint: Color) {
-    let open = player_target(ui.st, &t.app);
+    let open = opener(ui.st, t);
     art(ui, a.cut_left(92.0), 13.0, t, &open);
     a.cut_left(14.0);
     names(ui, a.cut_top(40.0), t, open);
@@ -202,7 +218,7 @@ fn classic(ui: &mut Ui, mut a: Rect, t: &Track, tint: Color) {
     controls(ui, keys, t, tint);
 }
 fn waves(ui: &mut Ui, mut a: Rect, t: &Track, tint: Color) {
-    let open = player_target(ui.st, &t.app);
+    let open = opener(ui.st, t);
     let mut top = a.cut_top(44.0);
     art(ui, top.cut_left(44.0), 11.0, t, &open);
     top.cut_left(12.0);
@@ -214,7 +230,7 @@ fn waves(ui: &mut Ui, mut a: Rect, t: &Track, tint: Color) {
     controls(ui, keys, t, tint);
 }
 fn big(ui: &mut Ui, mut a: Rect, t: &Track, tint: Color) {
-    let open = player_target(ui.st, &t.app);
+    let open = opener(ui.st, t);
     let keys = a.cut_bottom(32.0);
     a.cut_bottom(6.0);
     let line = a.cut_bottom(18.0);
@@ -224,7 +240,7 @@ fn big(ui: &mut Ui, mut a: Rect, t: &Track, tint: Color) {
     controls(ui, keys, t, tint);
 }
 fn compact(ui: &mut Ui, mut a: Rect, t: &Track, tint: Color) {
-    let open = player_target(ui.st, &t.app);
+    let open = opener(ui.st, t);
     art(ui, a.cut_left(42.0).center(42.0, 42.0), 10.0, t, &open);
     a.cut_left(12.0);
     transport(ui, a.cut_right(KEYS), t);
@@ -239,7 +255,7 @@ fn art(ui: &mut Ui, r: Rect, radius: f32, t: &Track, open: &Option<Act>) {
     match &ui.st.cover {
         Some(k) => ui.p.image(&k.1, r, radius, 1.0),
         None => {
-            ui.p.fill(r, radius, ui.c.track);
+            ui.plate(r, radius, ui.c.track);
             ui.picture(&IconRef::App(t.app.clone()), r.center(r.w * 0.48, r.h * 0.48));
         }
     }
@@ -250,8 +266,7 @@ fn art(ui: &mut Ui, r: Rect, radius: f32, t: &Track, open: &Option<Act>) {
 fn names(ui: &mut Ui, mut top: Rect, t: &Track, open: Option<Act>) {
     let c = ui.c;
     if t.sources > 1 {
-        let b = top.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(Cmd::Other));
+        sources(ui, &mut top, t);
     }
     let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
     ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
@@ -260,6 +275,22 @@ fn names(ui: &mut Ui, mut top: Rect, t: &Track, open: Option<Act>) {
         let tw = ui.p.measure(&t.title, 14.5, 600).max(ui.p.measure(artist, 12.5, 400));
         let hit = rect(top.x - 4.0, top.y, (tw + 8.0).min(top.w + 4.0), top.h);
         ui.spot(hit, tr("Open"), 8.0, act).detail = t.title.clone();
+    }
+}
+fn sources(ui: &mut Ui, top: &mut Rect, t: &Track) {
+    let (st, c) = (ui.st, ui.c);
+    let dots = if t.sources <= 5 { t.sources } else { 0 };
+    let b = top.cut_right((dots as f32 * 13.0).max(30.0));
+    top.cut_right(6.0);
+    ui.icon_button(rect(b.cx() - 14.0, b.y - 3.0, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources))));
+    for i in 0..dots {
+        let r = rect(b.cx() + (i as f32 - dots as f32 / 2.0) * 13.0, b.y + 25.0, 13.0, 15.0);
+        let on = t.source == Some(i);
+        ui.p.circle(r.cx(), r.cy(), if on { 3.0 } else { 2.5 }, if on { c.text } else { c.faint });
+        let who = st.players.get(i).filter(|_| st.players.len() == t.sources).map(|p| player_name(st, &p.app));
+        let s = ui.spot(r, who.as_deref().unwrap_or(tr("Another player")), 6.5, Act::Media(Cmd::Source(i)));
+        s.role = Role::Toggle(on);
+        s.tip = who;
     }
 }
 fn seek(ui: &mut Ui, mut line: Rect, t: &Track, tint: Color) {
@@ -308,7 +339,11 @@ pub fn transport_keys(ui: &mut Ui, keys: Rect, playing: bool, prev: Option<Cmd>,
     }
     if let Some(cmd) = toggle {
         ui.p.circle(k.cx(), k.cy(), 16.0, c.text);
-        let ink = if c.dark { rgb(0x111114) } else { Color::WHITE };
+        let ink = match c.edge {
+            Some(_) => c.solid,
+            None if c.dark => rgb(0x111114),
+            None => Color::WHITE,
+        };
         ui.p.icon(if playing { g::PAUSE } else { g::PLAY }, k, 14.0, ink);
         ui.spot(k, if playing { tr("Pause") } else { tr("Play") }, 16.0, Act::Media(cmd));
     }

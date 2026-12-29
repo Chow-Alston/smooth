@@ -1,5 +1,5 @@
 use crate::gfx::Gfx;
-use crate::parts::glide;
+use crate::parts::{glide, round_clip};
 use smooth_motion::Spring;
 use smooth_shapes::{rect, Rect};
 use std::ffi::c_void;
@@ -115,8 +115,7 @@ impl Preview {
         let c = &gfx.compositor;
         let visual = c.CreateContainerVisual()?;
         visual.SetSize(Vector2 { X: q.w, Y: q.h })?;
-        let round = Vector2 { X: radius, Y: radius };
-        visual.SetClip(&c.CreateRectangleClipWithSidesAndRadius(0.0, 0.0, q.w, q.h, round, round, round, round)?)?;
+        visual.SetClip(&round_clip(c, rect(0.0, 0.0, q.w, q.h), radius)?)?;
         visual.Children()?.InsertAtTop(&live.visual)?;
         let p = Preview { visual, source, at, fills, _live: live };
         p.put(None)?;

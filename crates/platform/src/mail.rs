@@ -41,7 +41,7 @@ pub struct Net {
 }
 impl Default for Net {
     fn default() -> Self {
-        Net { at: None, roots: Roots::windows(), password: Box::new(|a| vault::read(KIND, &a.address)) }
+        Net { at: None, roots: Roots::windows(), password: Box::new(|a| vault::recall(KIND, &a.address)) }
     }
 }
 

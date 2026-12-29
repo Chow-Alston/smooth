@@ -1,3 +1,5 @@
+use crate::date::Date;
+
 pub fn eval(src: &str, comma: bool, points: bool) -> Option<f64> {
     let s = src.trim().trim_end_matches('=');
     let s = s.to_lowercase();
@@ -11,7 +13,7 @@ pub fn eval(src: &str, comma: bool, points: bool) -> Option<f64> {
         return None;
     }
     let whole: String = s.split_whitespace().collect();
-    if whole == "e" || whole.parse::<f64>().is_ok() || !spaced(&s) {
+    if whole == "e" || whole.parse::<f64>().is_ok() || whole.len() == 10 && Date::parse(&whole).is_some() || !spaced(&s) {
         return None;
     }
     let mut p = P { c: whole.chars().collect(), i: 0, depth: 0 };
@@ -57,7 +59,8 @@ pub fn show(v: f64, comma: bool) -> String {
         let (n, power) = s.split_once('e').unwrap_or((&s, "0"));
         format!("{}e{power}", n.trim_end_matches('0').trim_end_matches('.'))
     } else {
-        format!("{v:.10}").trim_end_matches('0').trim_end_matches('.').to_string()
+        let decimals = (14 - v.abs().log10().floor() as i32).clamp(1, 10) as usize;
+        format!("{v:.decimals$}").trim_end_matches('0').trim_end_matches('.').to_string()
     };
     if comma {
         s.replace('.', ",")
@@ -114,7 +117,7 @@ impl P {
         }
     }
     fn percentage(&self, from: usize) -> bool {
-        matches!(&self.c[from..self.i], [n @ .., '%'] if !n.is_empty() && n.iter().all(|c| c.is_ascii_digit() || *c == '.'))
+        matches!(&self.c[from..self.i], [n @ .., '%'] if n.first().is_some_and(|c| "0123456789.".contains(*c)) && n.iter().all(|c| "0123456789.e+-".contains(*c)))
     }
     fn product(&mut self) -> Option<f64> {
         let mut v = self.unary()?;
@@ -164,6 +167,12 @@ impl P {
             self.i += 1;
         }
         if self.i > s {
+            if self.eat('e') {
+                self.i += matches!(self.peek(), Some('+' | '-')) as usize;
+                while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+                    self.i += 1;
+                }
+            }
             return self.c[s..self.i].iter().collect::<String>().parse().ok();
         }
         while self.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
@@ -227,7 +236,7 @@ mod tests {
         ] {
             ok(s, v);
         }
-        for bad in ["42", "disc", "3+", "1/0", "c++", "2026-", "x64"] {
+        for bad in ["42", "disc", "3+", "1/0", "c++", "2026-", "x64", "2027-02-01"] {
             assert_eq!(eval(bad, false, false), None, "{bad}");
         }
         assert_eq!(eval(&"(".repeat(100_000), false, false), None);
@@ -257,6 +266,24 @@ mod tests {
         assert_eq!(eval("(-1)^0", false, false), Some(1.0));
     }
     #[test]
+    fn scientific_results_can_be_reused() {
+        for comma in [false, true] {
+            let v = eval("1/8000000", comma, comma).unwrap();
+            let shown = show(v, comma);
+            assert_eq!(eval(&format!("{shown}*1"), comma, comma), Some(v), "{shown}");
+            assert_eq!(eval("1E-7*1e7", comma, comma), Some(1.0));
+            assert_eq!(eval("2e+3+1", comma, comma), Some(2001.0));
+            assert_eq!(eval("100+1e1%", comma, comma), Some(110.0));
+            assert_eq!(eval("100-2.5e1%", comma, comma), Some(75.0));
+            assert_eq!(eval("1e1%+1e1%", comma, comma), Some(0.2));
+            assert_eq!(eval("100+-5%", comma, comma), Some(99.95));
+            assert_eq!(eval("e*e", comma, comma), Some(std::f64::consts::E.powi(2)));
+            for bad in ["1e", "1e+", "1e2", "1e309*0", "1e+*2"] {
+                assert_eq!(eval(bad, comma, comma), None, "{bad}");
+            }
+        }
+    }
+    #[test]
     fn commas() {
         for (s, point, comma) in [
             ("5,000+500", "5500", "505"),
@@ -283,12 +310,27 @@ mod tests {
         }
     }
     #[test]
+    fn large_results_have_no_digits_that_nobody_calculated() {
+        for (s, v) in [
+            ("45000.55*12", "540006.6"),
+            ("1234567.89*2", "2469135.78"),
+            ("999999.99*1.2", "1199999.988"),
+            ("-650000.1*3", "-1950000.3"),
+            ("12345678.25+1", "12345679.25"),
+            ("1000000/3", "333333.333333333"),
+            ("10/3", "3.3333333333"),
+            ("10^15+0.5", "1000000000000000.5"),
+        ] {
+            assert_eq!(eval(s, false, false).map(|v| show(v, false)).as_deref(), Some(v), "{s}");
+        }
+    }
+    #[test]
     fn a_result_is_written_like_what_was_typed() {
         for (s, point, comma) in [("3/2", "1.5", "1,5"), ("-1/4", "-0.25", "-0,25"), ("1/8+1000", "1000.125", "1000,125"), ("2*3", "6", "6"), ("1/8000000", "1.25e-7", "1,25e-7")] {
             assert_eq!(eval(s, false, false).map(|v| show(v, false)).as_deref(), Some(point), "{s}");
             let shown = eval(s, true, true).map(|v| show(v, true)).unwrap();
             assert_eq!(shown, comma, "{s} where decimals have a comma");
-            assert!(shown.contains('e') || eval(&format!("{shown}*1"), true, true) == eval(s, true, true), "{shown} can be used again");
+            assert!(eval(&format!("{shown}*1"), true, true) == eval(s, true, true), "{shown} can be used again");
         }
     }
 }

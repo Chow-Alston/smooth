@@ -13,9 +13,10 @@ use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
+use smooth_core::secrets::looks_secret;
 use smooth_core::stash::{is_shot, Picture, Sort, Stash, StashKind};
 use smooth_platform::image::Pixels;
-use smooth_platform::{apps, clipboard, keys, util, wins};
+use smooth_platform::{apps, clipboard, keys, util, vault, wins};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -64,13 +65,17 @@ pub fn sweep(stash: &Stash) {
 }
 
 impl App {
+    fn remembers(&self, t: &str) -> bool {
+        let f = &self.st.cfg.feeds;
+        f.clipboard && !(f.skip_secrets && looks_secret(t))
+    }
     pub fn copied(&mut self, c: Copied) {
         if let (StashKind::Text(t), Some(code)) = (&c.kind, &self.st.code) {
             if *t == code.digits {
                 return;
             }
         }
-        if !self.st.cfg.feeds.clipboard {
+        if !self.remembers(if let StashKind::Text(t) = &c.kind { t } else { "" }) {
             return;
         }
         let shot = c.picture.is_some_and(|p| p.shot);
@@ -88,6 +93,29 @@ impl App {
             self.sketch = Some(id);
         } else if let Some(p) = c.small.filter(|_| shot) {
             self.offer(id, p);
+        }
+    }
+    pub fn pictures(&mut self, all: Vec<Copied>, text: Option<String>) {
+        if all.is_empty() {
+            if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
+                self.keep(StashKind::Text(t));
+            }
+        }
+        for c in all {
+            self.keep_as(c.kind, c.picture);
+        }
+    }
+    pub fn downloaded(&mut self, d: smooth_platform::downloads::Download) {
+        if !self.st.cfg.alerts.downloads || self.quiet() || !self.st.cfg.alerts.in_pill {
+            return;
+        }
+        if self.st.cfg.feeds.clipboard {
+            self.keep(StashKind::Files(vec![d.path.clone()]));
+        }
+        let name = std::path::Path::new(&d.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        self.say(&name, &format!("{} · {}", tr("Downloaded"), crate::ui::bytes(d.bytes)));
+        if let Some(t) = &mut self.st.toast {
+            t.to = To::File(d.path);
         }
     }
     pub fn keep(&mut self, k: StashKind) {
@@ -121,6 +149,11 @@ impl App {
         self.after(Tick::Save, 500);
         self.dirty |= topic::LISTS;
     }
+    pub fn expire_clips(&mut self) {
+        if let Some(gone) = self.st.stash.tidy(util::now(), self.st.cfg.feeds.forget_days) {
+            self.forget_pictures(gone);
+        }
+    }
     pub fn thin_out(&mut self) {
         let shot = self.st.shot.and_then(|s| Some(format!("{BIG}{}", self.st.stash.get(s.id)?.face()?)));
         let open = matches!(self.panel(), Some(What::Clips | What::Shot));
@@ -149,7 +182,13 @@ impl App {
         self.st.sort = s;
         self.first_clip();
     }
+    pub fn peek(&mut self) {
+        self.st.peek = !self.st.peek && !self.st.clips.is_empty();
+        self.reveal = true;
+        self.dirty |= topic::VIEW;
+    }
     pub fn first_clip(&mut self) {
+        self.st.peek = false;
         self.st.clips.clear();
         self.list_clips();
         self.st.selected = self.st.newest();
@@ -198,10 +237,12 @@ impl App {
                     VK_RETURN if ctrl => Act::StashCopy(id),
                     VK_RETURN => Act::Paste(id),
                     VK_P if ctrl => Act::StashPin(id),
+                    VK_SPACE if !ctrl && self.st.draft(Field::Clips).is_empty() => Act::Peek,
                     VK_C if ctrl && text.is_none_or(|t| t.selected().is_empty()) => Act::StashCopy(id),
                     VK_DELETE if text.is_none_or(|t| t.selected().is_empty() && t.caret == t.len()) => Act::StashDelete(id),
                     _ => return false,
                 };
+                self.key_used = k == VK_SPACE;
                 self.act(act, self.keyboard());
                 return true;
             }
@@ -219,8 +260,10 @@ impl App {
         let clip = match k {
             StashKind::Code { code, .. } => return clipboard::write_secret(self.link_host(), code),
             StashKind::Text(t) => Some(clipboard::Clip::Text(t.clone())),
-            StashKind::Files(f) => Some(f.iter().filter(|f| std::path::Path::new(f).exists()).cloned().collect::<Vec<_>>()).filter(|f| !f.is_empty()).map(clipboard::Clip::Files),
-            StashKind::Image(p) => std::fs::read(p).ok().map(clipboard::Clip::Png),
+            StashKind::Files(f) => {
+                Some(f.iter().inspect(|f| vault::lend(f)).filter(|f| std::path::Path::new(f).exists()).cloned().collect::<Vec<_>>()).filter(|f| !f.is_empty()).map(clipboard::Clip::Files)
+            }
+            StashKind::Image(p) => vault::read(p).ok().map(clipboard::Clip::Png),
         };
         match clip {
             Some(c) => clipboard::write(self.link_host(), &c),
@@ -236,6 +279,20 @@ impl App {
             self.keep(k);
             self.close(true);
             self.say(tr("Copied"), "");
+        }
+    }
+    pub fn words(&mut self, found: Result<String, String>) {
+        match found {
+            Ok(t) if t.is_empty() => self.say(tr("No text in this picture"), ""),
+            Ok(t) => {
+                if self.copy(&t) {
+                    self.say(tr("Text copied"), &t.split_whitespace().take(30).collect::<Vec<_>>().join(" "));
+                    if self.remembers(&t) {
+                        self.keep(StashKind::Text(t));
+                    }
+                }
+            }
+            Err(e) => self.say(tr("Windows could not read this picture"), &e),
         }
     }
     pub fn paste(&mut self, id: u64) {
@@ -265,10 +322,8 @@ impl App {
             p.there = None;
         } else if keys::pasting_by_hand() {
             return;
-        } else if !keys::busy() {
-            if p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(30) {
-                return keys::paste();
-            }
+        } else if !keys::busy() && p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(30) {
+            return keys::paste();
         }
         self.pasting = Some(p);
         self.after(Tick::Paste, 12);
@@ -352,6 +407,7 @@ impl App {
         self.close(false);
         self.drop_shot();
         util::thread("edit", move || {
+            vault::lend(&path);
             apps::draw_on(&path);
         });
     }
@@ -383,7 +439,7 @@ impl App {
                 None => {
                     let mut ui = Ui::new(p, st, &st.pal, crate::ui::Ctx { apps: 0, monitor, w, h, flat: true });
                     let c = ui.c;
-                    ui.p.fill(a, 13.0, if c.dark { smooth_core::color::rgb(0x26262b) } else { smooth_core::color::rgb(0xf6f6f8) });
+                    ui.plate(a, 13.0, if c.dark { smooth_core::color::rgb(0x26262b) } else { smooth_core::color::rgb(0xf6f6f8) });
                     let mut r = a.inset(7.0, 7.0);
                     clips::tile(&ui, &item, r.cut_left(30.0), 9.0);
                     r.cut_left(9.0);

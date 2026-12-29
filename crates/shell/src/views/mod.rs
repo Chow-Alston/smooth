@@ -6,7 +6,9 @@ pub mod clips;
 pub mod habits;
 pub mod home;
 pub mod mail;
+pub mod marks;
 pub mod menu;
+pub mod note;
 pub mod notes;
 pub mod phone;
 pub mod player;
@@ -60,9 +62,10 @@ pub mod topic {
     pub const MEMORY: u64 = 1 << 29;
     pub const DISKS: u64 = 1 << 30;
     pub const TRAFFIC: u64 = 1 << 31;
-    pub const STATS: u64 = CPU | MEMORY | DISKS | TRAFFIC;
     pub const KEYBOARD: u64 = 1 << 32;
     pub const SECOND: u64 = 1 << 33;
+    pub const GPU: u64 = 1 << 34;
+    pub const STATS: u64 = CPU | MEMORY | DISKS | TRAFFIC | GPU;
     pub const ALL: u64 = u64::MAX;
 }
 
@@ -70,6 +73,8 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name.clone()),
+        What::Calendar => tr("Calendar").into(),
         What::Start => tr("Start").into(),
         What::Launcher => tr("Launcher").into(),
         What::Code => tr("Login code").into(),
@@ -87,7 +92,9 @@ pub fn title(st: &State, w: &What) -> String {
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(Menu::Recycle(path)) => menu::bin_question(path),
+        What::Menu(Menu::End(p)) => menu::ending(st, p),
         What::Menu(Menu::Keyboard) => tr("Keyboard language").into(),
+        What::Menu(Menu::Desktops) => tr("Virtual desktops").into(),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
@@ -102,20 +109,22 @@ pub fn topics(w: &What) -> u64 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
-        What::Island(I::Pill) | What::Notice => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD,
+        What::Island(I::Pill) | What::Notice => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
         What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Mutes) => SOUND,
         What::Island(I::Music) => MEDIA | ICONS,
         What::Widget(I::Music) => MEDIA | ICONS | SOUND | APPS,
-        What::Island(I::Tray) => TRAY | ICONS,
+        What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
         What::Island(I::Charge) | What::Widget(I::Charge) => CHARGE,
         What::Island(I::ShowDesktop | I::Spaces | I::Settings) => 0,
+        What::Island(I::Desktops) => APPS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory) => MEMORY,
         What::Island(I::Cpu) => CPU,
+        What::Island(I::Gpu) => GPU,
         What::Island(I::Disk) => DISKS,
         What::Island(I::Network) => TRAFFIC,
-        What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
+        What::Widget(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) => LIMITS | CLOCK,
         What::Widget(I::Ai) => LIMITS | CLOCK | ICONS | APPS,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
@@ -129,21 +138,23 @@ pub fn topics(w: &What) -> u64 {
         What::Widget(I::Stopwatch | I::Calculator | I::Notes | I::Habits | I::Subscriptions | I::Mail) => TOOLS | CLOCK | EDIT | VIEW | TURN,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE | SOUND | TURN,
-        What::Start | What::Launcher => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Start | What::StartFolder(_) | What::Launcher => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Calendar => AGENDA | CLOCK | EDIT | VIEW | TURN,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT | TURN,
         What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER | CHARGE,
-        What::Weather => WEATHER,
+        What::Weather => WEATHER | VIEW,
         What::Storage => STORAGE | VIEW,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA | TURN,
         What::Carried(_) => APPS | ICONS,
         What::Menu(Menu::Keyboard) => VIEW | KEYBOARD,
+        What::Menu(Menu::Desktops) => VIEW | APPS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
-        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
+        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
     }
 }
 
@@ -174,24 +185,31 @@ fn told(st: &State, p: &Pill) -> String {
         Pill::Media => format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())),
         Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
         Pill::Toast => st.toast.as_ref().map_or(String::new(), |t| format!("t{}{}", t.note.id, t.note.title)),
+        Pill::Hint => st.hint.as_ref().map_or(String::new(), |h| format!("h{}{}", h.what, h.how)),
+        Pill::Idle => format!("{:?}", st.cfg.pill.at_rest),
         p => format!("{p:?}"),
     }
 }
 
-pub fn key(st: &State, w: &What) -> Key {
+pub fn key(st: &State, w: &What, monitor: isize) -> Key {
     use smooth_core::config::Island as I;
     let (shell, content) = match w {
-        What::Island(I::Pill) => (told(st, &st.pill()), String::new()),
-        What::Notice => (st.notice().map_or(String::new(), |p| told(st, &p)), String::new()),
+        What::Island(I::Pill) => {
+            let now = st.pill(monitor);
+            let keys = now == Pill::Media && st.keys.is_some_and(|k| k.monitor == monitor);
+            (told(st, &now), if keys { "keys" } else { "" }.to_string() + if st.pill_lies(monitor) { " lies" } else { "" })
+        }
+        What::Notice => (st.notice(monitor).map_or(String::new(), |p| told(st, &p)), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}{}", st.tab, home::empty(st))),
-        What::Clips => ("clips".into(), format!("{:?}", st.sort)),
+        What::Clips => (format!("clips{}", st.peek), format!("{:?}", st.sort)),
         What::Start | What::Launcher => (format!("start{}{}", st.launcher, st.query().is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}{:?}{}", st.space, settings::seeking(st))),
         What::Storage => ("storage".into(), st.storage.map.as_ref().map_or(String::new(), |m| m.path.clone())),
         What::Widget(I::Notes) => (format!("notes{:?}", st.tools.note), format!("{:?}", st.tools.shelf)),
         What::Widget(I::Mail) => (format!("mail{:?}", st.mail.open.as_ref().map(|o| &o.key)), String::new()),
+        What::Tip(_) => ("tip".into(), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -201,11 +219,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
+        What::Calendar => home::month_size(st, ctx),
         What::Start | What::Launcher => start::size(st, ctx),
+        What::StartFolder(_) => start::folder_size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
-        What::Notice => bar::notice_size(st, sh),
+        What::Notice => bar::notice_size(st, sh, ctx),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
@@ -230,22 +250,25 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
-pub fn radius(w: &What, h: f32) -> f32 {
-    match w {
-        What::Island(_) | What::Notice => (h / 2.0).min(24.0),
-        What::Menu(_) => 18.0,
+pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
+    let round = match what {
+        What::Island(_) | What::Notice => (w.min(h) / 2.0).min(24.0),
+        What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
+        What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) => 24.0,
         _ => 28.0,
-    }
+    };
+    round * st.cfg.look.corners / 100.0
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
+        What::Calendar => home::month(ui),
         What::Start | What::Launcher => start::draw(ui),
+        What::StartFolder(_) => start::folder(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
@@ -274,11 +297,13 @@ pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
         What::Start | What::Launcher => start::body(ui),
+        What::StartFolder(_) => start::folder_body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
         What::Storage => storage::body(ui),
         What::Update => update::body(ui),
+        What::Menu(m) => menu::body(ui, m),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }
@@ -304,18 +329,29 @@ mod tests {
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
-        let home = key(&st, &What::Home);
+        let home = key(&st, &What::Home, 0);
         st.tab = Tab::Todo;
-        let todo = key(&st, &What::Home);
+        let todo = key(&st, &What::Home, 0);
         assert_eq!(change(&home, &todo), Change::Content);
         st.month = true;
-        assert_eq!(change(&todo, &key(&st, &What::Home)), Change::InPlace);
-        assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
-        let clips = key(&st, &What::Clips);
+        assert_eq!(change(&todo, &key(&st, &What::Home, 0)), Change::InPlace);
+        assert_eq!(change(&key(&st, &What::Settings(Page::General), 0), &key(&st, &What::Settings(Page::Look), 0)), Change::Content);
+        let clips = key(&st, &What::Clips, 0);
         st.sort = smooth_core::stash::Sort::Pictures;
-        assert_eq!(change(&clips, &key(&st, &What::Clips)), Change::Content);
-        assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
-        assert_eq!(change(&key(&st, &What::Welcome(0)), &key(&st, &What::Welcome(1))), Change::Page);
-        assert_eq!(change(&home, &key(&st, &What::Settings(Page::General))), Change::Page);
+        assert_eq!(change(&clips, &key(&st, &What::Clips, 0)), Change::Content);
+        let start = key(&st, &What::Start, 0);
+        st.start_folder = Some(1);
+        assert_eq!(change(&start, &key(&st, &What::Start, 0)), Change::InPlace);
+        assert_eq!(change(&key(&st, &What::Quick(Quick::Main), 0), &key(&st, &What::Quick(Quick::Wifi), 0)), Change::Page);
+        assert_eq!(change(&key(&st, &What::Welcome(0), 0), &key(&st, &What::Welcome(1), 0)), Change::Page);
+        assert_eq!(change(&home, &key(&st, &What::Settings(Page::General), 0)), Change::Page);
+        let tip = |t: &str| What::Tip(t.into());
+        assert_eq!(change(&key(&st, &tip("12 MB/s"), 0), &key(&st, &tip("13 MB/s"), 0)), Change::InPlace);
+        assert!(flows(&tip("#ff0000"), &tip("#ff0011")) && !flows(&tip("One icon"), &tip("Another")));
+        let pill = |st: &State, monitor| key(st, &What::Island(smooth_core::config::Island::Pill), monitor);
+        st.track = Some(crate::state::tests::track("player", true));
+        let plain = pill(&st, 1);
+        st.keys = Some(Keys { monitor: 1, width: 200.0, hold: false });
+        assert_eq!((change(&plain, &pill(&st, 1)), change(&plain, &pill(&st, 2))), (Change::Content, Change::InPlace));
     }
 }

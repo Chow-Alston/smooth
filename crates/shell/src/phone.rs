@@ -5,7 +5,7 @@ use crate::views::topic;
 use smooth_core::charge::{Charge, Kind};
 use smooth_core::i18n::tr;
 use smooth_core::phone::{self as says, Heard, Note, NOTES_MOST};
-use smooth_core::toast::Face;
+use smooth_core::toast::{Click, Face};
 use smooth_platform::clipboard;
 use smooth_platform::notify;
 use smooth_platform::phone::{self, Cmd, Event, Net, Phone, Places, Service};
@@ -89,7 +89,7 @@ impl Told {
     fn shown(&self) -> notify::Note {
         let n = &self.note;
         let face = self.icon.clone().map(|path| Face { path, round: false });
-        notify::Note { id: self.id, app: n.app.clone(), aumid: String::new(), title: n.title.clone(), body: n.text.clone(), at: self.at, face, link: None, source: None, tray: None }
+        notify::Note { id: self.id, app: n.app.clone(), aumid: String::new(), title: n.title.clone(), body: n.text.clone(), at: self.at, face, click: None, source: None, tray: None, asks: false }
     }
 }
 
@@ -154,7 +154,7 @@ impl App {
             Event::Received(path) => {
                 self.say(&path.file_name().unwrap_or_default().to_string_lossy(), tr("From the phone, in Downloads"));
                 if let Some(t) = &mut self.st.toast {
-                    t.note.link = path.parent().map(|p| p.to_string_lossy().into_owned());
+                    t.note.click = path.parent().map(|p| Click::Open(p.to_string_lossy().into_owned()));
                 }
             }
             Event::Lost(name) => self.say(&name, tr("The file did not arrive")),

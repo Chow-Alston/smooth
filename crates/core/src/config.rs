@@ -1,7 +1,9 @@
+use crate::agents::Maker;
 use crate::color::Color;
 use crate::feeds::Town;
 use crate::mail::Account;
 use crate::spaces::Stand;
+use crate::stash::Stash;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
@@ -18,39 +20,62 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(Edge { Bottom, Top, Left, Right });
 choice!(AppsOn { Everywhere, MainAndOwn, Own });
+choice!(Several { Next, Show, Apart });
+choice!(Previews { Always, Several, Never });
+choice!(Marks { Dots, Lines, None });
+choice!(Wheel { Nothing, Windows, Volume });
 choice!(Zone { Middle, Left, Right });
 choice!(Arrangement { Middle, Windows });
 choice!(Backing { Off, Filled, Always });
+choice!(SwitcherAt { Middle, Bar });
 choice!(Hide { Never, Covered, Always });
+choice!(TellOn { All, Main, Used });
 choice!(Number { Fullest, Session, Week });
 choice!(Count { Left, Used });
-choice!(Detail { Rings, Numbers, Names });
+choice!(Detail { Rings, Apart, Numbers, Marks, Names });
 choice!(Agents { Off, Needed, All });
-choice!(Seat { Bar, Panel, Hidden });
+choice!(Showing { Bar, Panel, Hidden });
 choice!(Position { Bar, TopLeft, Top, TopRight, BottomLeft, Bottom, BottomRight });
 choice!(DiskShows { Free, Activity });
 choice!(Player { Classic, Waves, Picture, Compact });
+choice!(GpuShows { Load, Memory, Temperature });
+choice!(Meters { Full, Compact, Number });
+choice!(AtRest { Greeting, Date, Weather, Words, Dot, Nothing });
+choice!(Desks { Dots, Numbers });
+choice!(Scrolling { Volume, Desktops });
 choice!(Shows { Auto, Always, Never });
 choice!(Symbol { Clock, Weather, Network, Sound, Battery, Microphone, Camera });
 choice!(Percentage { Always, Low, Never });
 choice!(DateShows { Day, Windows, Full, Off });
 choice!(Glass { Live, Wallpaper, Solid, Liquid });
+choice!(Border { Normal, Clear, Off });
 choice!(Theme { Dark, Light, Auto });
+choice!(Animations { Windows, On, Off });
 choice!(MotionStyle { Springy, Calm });
 choice!(Switching { Grid, Cards });
 choice!(Area { AltTab, Panels, Menus, Bar, Notices, Previews, Minimise });
 choice!(Minimise { Windows, Genie });
 choice!(Pointer { Windows, Round, Blade, Ring });
+choice!(Saving { Windows, Always, Never });
 choice!(Clock { Auto, H24, H12 });
 choice!(DateStyle { Weekday, DayMonth, MonthDay });
 choice!(Reach { Listed, Others });
+choice!(Week { Auto, Monday, Saturday, Sunday });
+choice!(Calendar { Off, Gregorian, Persian, Islamic, Hebrew, Chinese, Vietnamese, Korean });
+impl Calendar {
+    pub const MAIN: [Self; 4] = [Self::Gregorian, Self::Persian, Self::Islamic, Self::Hebrew];
+}
 choice!(Units { Celsius, Fahrenheit });
 choice!(Layout { Saved, Halves, Thirds, MainAndTwo, Quarters });
 choice!(Again { Off, Ask, Always });
 choice!(Badge { Apps, Work, Code, Web, Write, Music, Play, Home });
-choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+choice!(AppsAs { Grid, List });
+choice!(StartAt { Pill, Middle, Button });
+choice!(StartButton { Smooth, Squares, Picture, Hidden });
+choice!(StartSize { Small, Normal, Large });
+choice!(Engine { Google, DuckDuckGo, Bing, Brave, Qwant, Startpage, Ecosia, Kagi, Own });
 
 impl Position {
     pub fn place(self) -> Option<(Edge, f32)> {
@@ -66,22 +91,31 @@ impl Position {
     }
 }
 impl Engine {
-    pub fn url(self, q: &str) -> String {
-        let base = match self {
-            Engine::Google => "https://www.google.com/search?q=",
-            Engine::DuckDuckGo => "https://duckduckgo.com/?q=",
-            Engine::Bing => "https://www.bing.com/search?q=",
-            Engine::Brave => "https://search.brave.com/search?q=",
-        };
-        format!("{base}{}", crate::search::encode(q))
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Engine::Google => "Google",
-            Engine::DuckDuckGo => "DuckDuckGo",
-            Engine::Bing => "Bing",
-            Engine::Brave => "Brave",
-        }
+    pub const KNOWN: [(Engine, &str, &str); 8] = [
+        (Engine::Google, "Google", "https://www.google.com/search?q=%s"),
+        (Engine::DuckDuckGo, "DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+        (Engine::Bing, "Bing", "https://www.bing.com/search?q=%s"),
+        (Engine::Brave, "Brave", "https://search.brave.com/search?q=%s"),
+        (Engine::Qwant, "Qwant", "https://www.qwant.com/?q=%s"),
+        (Engine::Startpage, "Startpage", "https://www.startpage.com/do/search?q=%s"),
+        (Engine::Ecosia, "Ecosia", "https://www.ecosia.org/search?q=%s"),
+        (Engine::Kagi, "Kagi", "https://kagi.com/search?q=%s"),
+    ];
+}
+
+pub fn site(address: &str) -> Option<&str> {
+    let rest = address.strip_prefix("https://").or_else(|| address.strip_prefix("http://"))?;
+    let (host, path) = rest.split_at(rest.find(['/', '?', '#'])?);
+    let plain = |s: &str| !s.contains(|c: char| c.is_whitespace() || c.is_control());
+    (!host.is_empty() && !host.contains(['%', '@']) && path.contains("%s") && plain(rest)).then(|| host.strip_prefix("www.").unwrap_or(host))
+}
+
+impl SearchCfg {
+    pub fn web(&self, q: &str) -> (&str, String) {
+        let known = Engine::KNOWN.iter().find(|k| k.0 == self.engine).map(|k| (k.1, k.2));
+        let own = || site(&self.own).map(|name| (name, self.own.as_str()));
+        let (name, address) = known.or_else(own).unwrap_or((Engine::KNOWN[0].1, Engine::KNOWN[0].2));
+        (name, address.replace("%s", &crate::search::encode(q)))
     }
 }
 
@@ -93,6 +127,7 @@ pub enum Island {
     Apps,
     Memory,
     Cpu,
+    Gpu,
     Disk,
     Network,
     Ai,
@@ -103,6 +138,7 @@ pub enum Island {
     Shutdown,
     Tray,
     Charge,
+    Desktops,
     ShowDesktop,
     Spaces,
     Stopwatch,
@@ -124,6 +160,7 @@ impl Island {
         Island::Music,
         Island::Memory,
         Island::Cpu,
+        Island::Gpu,
         Island::Disk,
         Island::Network,
         Island::Ai,
@@ -134,6 +171,7 @@ impl Island {
         Island::Shutdown,
         Island::Tray,
         Island::Charge,
+        Island::Desktops,
         Island::ShowDesktop,
         Island::Spaces,
         Island::Stopwatch,
@@ -146,6 +184,9 @@ impl Island {
         Island::Mutes,
     ];
     pub const TOOLS: [Island; 6] = [Island::Stopwatch, Island::Calculator, Island::Notes, Island::Habits, Island::Subscriptions, Island::Mail];
+    pub fn meter(self) -> bool {
+        matches!(self, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network)
+    }
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
@@ -172,6 +213,7 @@ pub enum Tile {
     BatterySaver,
     Microphones,
     Cast,
+    Project,
     Accessibility,
     Recording,
 }
@@ -195,6 +237,7 @@ impl Tile {
         Tile::BatterySaver,
         Tile::Microphones,
         Tile::Cast,
+        Tile::Project,
         Tile::Accessibility,
         Tile::Recording,
     ];
@@ -213,8 +256,10 @@ pub struct Config {
     pub general: General,
     pub look: Look,
     pub bar: Bar,
+    pub switcher: Switcher,
     pub quick: QuickCfg,
     pub status: Status,
+    pub pill: PillCfg,
     pub home: Home,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
@@ -229,6 +274,7 @@ pub struct Config {
     pub reopen: Reopen,
     pub tiling: Tiling,
     pub live: LiveCfg,
+    pub tools: Tools,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -332,6 +378,51 @@ impl Default for LiveCfg {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    TaskManager,
+    Files,
+    Settings,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tools {
+    pub task_manager: String,
+    pub file_manager: String,
+    pub settings: String,
+}
+impl Tools {
+    pub fn slot(&mut self, t: Tool) -> &mut String {
+        match t {
+            Tool::TaskManager => &mut self.task_manager,
+            Tool::Files => &mut self.file_manager,
+            Tool::Settings => &mut self.settings,
+        }
+    }
+    pub fn chosen(&self, t: Tool) -> Option<&str> {
+        let p = match t {
+            Tool::TaskManager => &self.task_manager,
+            Tool::Files => &self.file_manager,
+            Tool::Settings => &self.settings,
+        };
+        Some(p.trim().trim_matches('"').trim()).filter(|p| !p.is_empty())
+    }
+}
+impl Tool {
+    pub fn of(target: &str, folder: bool) -> Option<(Tool, String)> {
+        let low = target.to_lowercase();
+        if low.starts_with("ms-settings:") {
+            return Some((Tool::Settings, target.to_owned()));
+        }
+        match low.rsplit('\\').next() {
+            Some("taskmgr.exe") => Some((Tool::TaskManager, String::new())),
+            Some("explorer.exe") => Some((Tool::Files, String::new())),
+            _ if folder => Some((Tool::Files, format!("\"{target}{}\"", if target.ends_with('\\') { "\\" } else { "" }))),
+            _ => None,
+        }
+    }
+}
+
 fn percent<'a, D: serde::Deserializer<'a>>(d: D) -> Result<f32, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -360,11 +451,23 @@ pub struct General {
     pub alt_tab: bool,
     pub media_keys: bool,
     pub clips_key: bool,
+    pub search_key: bool,
     pub clock: Clock,
     pub date: DateStyle,
-    pub week_starts_monday: bool,
+    pub week: Week,
+    pub calendar: Calendar,
+    pub second_calendar: Calendar,
     pub welcomed: bool,
     pub updates: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Switcher {
+    pub place: SwitcherAt,
+    pub by_click: bool,
+    pub this_screen: bool,
+    pub same_app: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -377,17 +480,22 @@ pub struct Look {
     pub bend: f32,
     pub fringe: f32,
     pub flex: f32,
+    pub shadows: f32,
+    pub corners: f32,
+    pub border: Border,
     pub accent: String,
     pub font: String,
     pub switcher: Switching,
     pub minimise: Minimise,
     pub pull: f32,
+    pub animations: Animations,
     pub style: MotionStyle,
     #[serde(deserialize_with = "crate::pace::read")]
     pub speed: f32,
     pub speeds: BTreeMap<Area, f32>,
     pub waits: BTreeMap<Area, u32>,
     pub marquee: bool,
+    pub saving: Saving,
     pub album_colour: bool,
     pub desktop_menu: bool,
     pub pointer: Pointer,
@@ -409,23 +517,51 @@ pub struct Bar {
     pub apps_on: AppsOn,
     pub floating_panels: bool,
     pub hide: Hide,
+    pub edge_glow: bool,
     pub line: bool,
+    pub on_alert: bool,
     pub reserve_space: bool,
     pub distance: f32,
     pub backing: Backing,
     pub icon_size: f32,
     pub magnify: bool,
+    pub growth: f32,
+    pub hop: bool,
+    pub round_icons: bool,
+    pub recycle_bin: bool,
     pub middle_click_closes: bool,
+    pub several: Several,
+    pub wheel: Wheel,
+    pub marks: Marks,
+    pub recent: u8,
+    pub titles: bool,
     pub labels: bool,
+    pub jumps: bool,
+    pub badges: bool,
+    pub previews: Previews,
     pub peek: bool,
+    pub meters: Meters,
     pub disk: DiskShows,
+    pub drive: String,
+    pub adapter: String,
+    pub bits: bool,
+    pub desktops: Desks,
+    pub scrolling: Scrolling,
+    pub gpu: GpuShows,
+    pub card: String,
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
     pub hidden_devices: BTreeMap<String, String>,
     pub always_show: Vec<String>,
     pub icons: BTreeMap<String, String>,
-    pub start_pins: Option<Vec<String>>,
+    pub profiles: BTreeMap<String, Profile>,
+    pub start_button: StartButton,
+    pub start_pins: Option<crate::start::StartPins>,
     pub tray_pins: Vec<String>,
+    pub tray_order: Vec<String>,
+    pub by_tray: Vec<String>,
+    pub tray_hidden: Vec<String>,
+    pub tray_arrow: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -438,6 +574,15 @@ pub struct OnScreen {
 }
 
 impl Bar {
+    pub const ALL_DRIVES: &'static str = "all";
+    pub fn drives<'a, T>(&self, all: &'a [T], letter: impl Fn(&T) -> char) -> &'a [T] {
+        let one = |d: &T| self.drive.len() == 1 && self.drive.starts_with(letter(d));
+        match all.iter().find(|d| one(d)) {
+            Some(d) => std::slice::from_ref(d),
+            None if self.drive == Self::ALL_DRIVES => all,
+            None => &all[..all.len().min(1)],
+        }
+    }
     pub fn bars(&self, all: &[&str]) -> Vec<usize> {
         let on = |k: &str| self.all_screens && self.screens.get(k).is_none_or(|s| !s.off);
         let v: Vec<usize> = (0..all.len()).filter(|n| on(all[*n])).collect();
@@ -537,8 +682,11 @@ impl Bar {
             s.without.clear();
         }
     }
-    fn place_tray(&mut self) {
-        if self.zone(Island::Tray).is_none() && !self.tray_pins.is_empty() {
+    pub fn has_tray(&self) -> bool {
+        self.tray_arrow || !self.tray_pins.is_empty()
+    }
+    pub fn place_tray(&mut self) {
+        if self.zone(Island::Tray).is_none() && self.has_tray() {
             let row = self.row_mut(self.zone(Island::Status).unwrap_or_default());
             let at = row.iter().position(|i| *i == Island::Status).unwrap_or(0);
             row.insert(at, Island::Tray);
@@ -548,7 +696,27 @@ impl Bar {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
         } else {
-            self.tray_pins.push(key.to_owned());
+            self.drop_tray(key, &TrayDrop::Pin(None));
+        }
+    }
+    pub fn toggle_tray_hidden(&mut self, key: &str) {
+        if self.tray_hidden.iter().any(|k| k == key) {
+            self.tray_hidden.retain(|k| k != key);
+        } else {
+            self.tray_pins.retain(|k| k != key);
+            self.tray_hidden.push(key.to_owned());
+        }
+    }
+    pub fn drop_tray(&mut self, key: &str, to: &TrayDrop) {
+        match to {
+            TrayDrop::Keep | TrayDrop::Among(_) => return,
+            TrayDrop::Pin(Some(before)) if before == key => return,
+            _ => self.tray_pins.retain(|k| k != key),
+        }
+        if let TrayDrop::Pin(before) = to {
+            let at = before.as_ref().and_then(|b| self.tray_pins.iter().position(|k| k == b)).unwrap_or(self.tray_pins.len());
+            self.tray_pins.insert(at, key.to_owned());
+            self.tray_hidden.retain(|k| k != key);
             self.place_tray();
         }
     }
@@ -567,8 +735,53 @@ impl Bar {
             s.without.retain(|i| *i != Island::Pill);
         }
         self.screens.retain(|_, s| *s != OnScreen::default());
+        let (pins, hidden, start) = (&self.pins, &self.hidden_apps, &self.start_pins);
+        self.profiles.retain(|id, _| pins.iter().flatten().chain(hidden).any(|p| p == id) || start.as_ref().is_some_and(|s| s.contains(id)));
+        for keys in [&mut self.tray_pins, &mut self.tray_order, &mut self.tray_hidden] {
+            let mut seen = std::collections::HashSet::new();
+            *keys = keys.iter().map(|k| lasting(k)).filter(|k| seen.insert(k.clone())).collect();
+        }
+        self.tray_hidden.retain(|k| !self.tray_pins.contains(k));
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
+        self.growth = if self.growth.is_finite() { self.growth.clamp(Bar::GROWTH_MIN, Bar::GROWTH_MAX) } else { 1.4 };
+        self.recent = self.recent.min(Bar::RECENT_MAX);
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+    }
+}
+
+pub fn tray_key(owner: &str, number: u32) -> String {
+    if number > 0xFFFF {
+        format!("{owner}:any")
+    } else {
+        format!("{owner}:{number}")
+    }
+}
+fn lasting(key: &str) -> String {
+    let named = !key.starts_with("guid:");
+    key.rsplit_once(':').filter(|_| named).and_then(|(owner, n)| Some(tray_key(owner, n.parse().ok()?))).unwrap_or_else(|| key.into())
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum TrayDrop {
+    #[default]
+    Keep,
+    Pin(Option<String>),
+    Out,
+    Among(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub app: String,
+    pub name: String,
+    pub icon: String,
+    pub command: String,
+}
+
+impl Profile {
+    pub fn start(&self) -> (String, String) {
+        crate::removal::split(&self.command, |p| Path::new(p).is_file())
     }
 }
 
@@ -576,6 +789,16 @@ impl Bar {
     pub const DISTANCE_MAX: f32 = 24.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const GROWTH_MIN: f32 = 1.1;
+    pub const GROWTH_MAX: f32 = 1.8;
+    pub const RECENT_MAX: u8 = 5;
+
+    pub fn floats(&self) -> bool {
+        self.floating_panels || self.edge.upright()
+    }
+    pub fn grows(&self) -> f32 {
+        self.growth.min(47.0 / self.icon_size)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -584,6 +807,7 @@ pub struct Status {
     pub seconds: bool,
     pub date: DateShows,
     pub two_lines: bool,
+    pub calendar: bool,
     pub hidden: Vec<Symbol>,
     pub battery_percent: Percentage,
     pub keyboard: Shows,
@@ -611,12 +835,26 @@ impl Status {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct PillCfg {
+    pub at_rest: AtRest,
+    pub words: String,
+    pub brightness: bool,
+    pub changes: bool,
+    pub music: bool,
+    pub quiet: Vec<String>,
+    pub keys: bool,
+    pub progress: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct QuickCfg {
     #[serde(deserialize_with = "known")]
     pub tiles: Vec<Tile>,
     pub percent: bool,
     pub all_screens: bool,
     pub chime: bool,
+    pub drives: bool,
 }
 
 impl QuickCfg {
@@ -651,6 +889,9 @@ pub struct Home {
     pub tools: Vec<Island>,
     pub player: Player,
     pub lyrics: bool,
+    pub break_minutes: i64,
+    pub timers: [i64; 2],
+    pub ring: bool,
 }
 impl Home {
     pub fn toggle(&mut self, t: Island) {
@@ -670,6 +911,7 @@ pub struct WeatherCfg {
     pub here: bool,
     pub found: Option<Town>,
     pub units: Units,
+    pub air: bool,
 }
 impl WeatherCfg {
     pub fn spot(&self) -> Option<&Town> {
@@ -691,29 +933,48 @@ pub enum LaunchKey {
 pub struct SearchCfg {
     pub web: bool,
     pub engine: Engine,
+    pub own: String,
     pub files: bool,
+    pub everything: bool,
+    pub windows_start: bool,
+    pub start_at: StartAt,
+    pub start_size: StartSize,
+    pub pinned: bool,
     pub recent: bool,
+    pub places: bool,
     pub all_apps: bool,
     pub sieve: bool,
     pub launcher: LaunchKey,
     pub launcher_except: Vec<String>,
+    pub apps_as: AppsAs,
+    pub folders: bool,
+    pub hidden: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Alerts {
     pub do_not_disturb: bool,
+    pub quiet_shared: bool,
     pub in_pill: bool,
     pub position: Position,
+    pub only_ours: bool,
+    pub flashing: bool,
+    pub screen: TellOn,
     pub codes: bool,
+    pub over_full: bool,
     pub seconds: u32,
     pub agents: Agents,
+    pub copilot: Agents,
+    pub opencode: Agents,
     pub shots: bool,
     pub remind: i64,
     pub low_charge: bool,
+    pub downloads: bool,
     pub muted: Vec<String>,
     pub calls: bool,
     pub call_apps: Vec<String>,
+    pub no_flash: Vec<String>,
 }
 
 impl Alerts {
@@ -744,6 +1005,9 @@ pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
+    pub skip_secrets: bool,
+    pub forget_days: u32,
+    pub remember: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -752,13 +1016,17 @@ pub struct Ai {
     pub t3: bool,
     pub claude: bool,
     pub codex: bool,
+    pub ask_codex: bool,
+    pub orca: bool,
     pub sources: Vec<String>,
     pub number: Number,
+    pub both: bool,
     pub count: Count,
     pub detail: Detail,
     pub colours: bool,
+    pub grouped: bool,
     pub warn: bool,
-    pub accounts: BTreeMap<String, Seat>,
+    pub accounts: BTreeMap<String, Showing>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -822,9 +1090,12 @@ impl Default for General {
             alt_tab: true,
             media_keys: true,
             clips_key: true,
+            search_key: true,
             clock: Clock::Auto,
             date: DateStyle::Weekday,
-            week_starts_monday: true,
+            week: Week::Auto,
+            calendar: Calendar::Gregorian,
+            second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
         }
@@ -845,14 +1116,19 @@ impl Default for Look {
             fringe: 1.0,
             flex: 1.0,
             accent: "#0091ff".into(),
+            shadows: 100.0,
+            corners: 100.0,
+            border: Border::Normal,
             font: String::new(),
             switcher: Switching::Grid,
             minimise: Minimise::Windows,
             pull: 1.0,
+            animations: Animations::Windows,
             style: MotionStyle::Springy,
             speed: crate::pace::NORMAL,
             speeds: BTreeMap::new(),
             waits: BTreeMap::new(),
+            saving: Saving::Windows,
             marquee: true,
             album_colour: true,
             desktop_menu: false,
@@ -921,35 +1197,74 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Always,
+            edge_glow: false,
             line: false,
+            on_alert: false,
             reserve_space: false,
             distance: 8.0,
             backing: Backing::Off,
             icon_size: 26.0,
             magnify: true,
+            growth: 1.4,
+            hop: true,
+            round_icons: false,
+            recycle_bin: false,
             middle_click_closes: false,
+            several: Several::Next,
+            wheel: Wheel::Volume,
+            marks: Marks::Dots,
+            recent: 0,
+            titles: false,
             labels: true,
+            jumps: true,
+            badges: true,
+            previews: Previews::Always,
             peek: false,
+            meters: Meters::Full,
             disk: DiskShows::Free,
+            drive: String::new(),
+            adapter: String::new(),
+            bits: false,
+            desktops: Desks::Dots,
+            scrolling: Scrolling::Volume,
+            gpu: GpuShows::Load,
+            card: String::new(),
             pins: None,
             hidden_apps: vec![],
             hidden_devices: BTreeMap::new(),
             always_show: vec![],
             icons: BTreeMap::new(),
+            start_button: StartButton::Smooth,
+            profiles: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            tray_order: vec![],
+            by_tray: vec![],
+            tray_hidden: vec![],
+            tray_arrow: false,
         }
     }
 }
 impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
-        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: true, all_screens: false, chime: false }
+        Self {
+            tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility],
+            percent: true,
+            all_screens: false,
+            chime: false,
+            drives: true,
+        }
     }
 }
 impl Default for Status {
     fn default() -> Self {
-        Self { seconds: false, date: DateShows::Day, two_lines: false, hidden: vec![], battery_percent: Percentage::Always, keyboard: Shows::Auto, keyboard_pill: false }
+        Self { seconds: false, date: DateShows::Day, two_lines: false, calendar: false, hidden: vec![], battery_percent: Percentage::Always, keyboard: Shows::Auto, keyboard_pill: false }
+    }
+}
+impl Default for PillCfg {
+    fn default() -> Self {
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false }
     }
 }
 impl Default for Home {
@@ -967,35 +1282,78 @@ impl Default for Home {
             tools: vec![],
             player: Player::Classic,
             lyrics: false,
+            break_minutes: 0,
+            timers: [5, 15],
+            ring: false,
         }
     }
 }
 impl Default for WeatherCfg {
     fn default() -> Self {
-        Self { town: None, here: false, found: None, units: Units::Celsius }
+        Self { town: None, here: false, found: None, units: Units::Celsius, air: false }
     }
 }
 const BUSY_KEYS: [&str; 7] = ["UnrealEditor.exe", "blender.exe", "Code.exe", "devenv.exe", "rider64.exe", "idea64.exe", "EXCEL.EXE"];
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { web: false, engine: Engine::Google, files: true, recent: true, all_apps: true, sieve: false, launcher: LaunchKey::AltSpace, launcher_except: BUSY_KEYS.map(String::from).to_vec() }
+        Self {
+            web: false,
+            engine: Engine::Google,
+            own: String::new(),
+            files: true,
+            everything: false,
+            windows_start: false,
+            start_at: StartAt::Pill,
+            start_size: StartSize::Normal,
+            pinned: true,
+            recent: true,
+            places: false,
+            all_apps: true,
+            sieve: false,
+            launcher: LaunchKey::AltSpace,
+            launcher_except: BUSY_KEYS.map(String::from).to_vec(),
+            apps_as: AppsAs::Grid,
+            folders: false,
+            hidden: vec![],
+        }
+    }
+}
+impl Alerts {
+    pub fn of(&self, by: Maker) -> Agents {
+        match by {
+            Maker::T3 => self.agents,
+            Maker::Copilot => self.copilot,
+            Maker::OpenCode => self.opencode,
+        }
+    }
+    pub fn any_agents(&self) -> bool {
+        Maker::ALL.iter().any(|m| self.of(*m) != Agents::Off)
     }
 }
 impl Default for Alerts {
     fn default() -> Self {
         Self {
             do_not_disturb: false,
+            quiet_shared: true,
             in_pill: true,
             position: Position::Bar,
+            only_ours: false,
+            flashing: false,
+            screen: TellOn::All,
             codes: true,
+            over_full: false,
             seconds: 6,
             agents: Agents::Off,
+            copilot: Agents::Off,
+            opencode: Agents::Off,
             shots: true,
+            downloads: false,
             remind: 10,
             low_charge: true,
             muted: vec![],
             calls: false,
             call_apps: crate::calls::APPS.map(String::from).into(),
+            no_flash: vec![],
         }
     }
 }
@@ -1006,13 +1364,28 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
     }
 }
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, colours: true, warn: true, accounts: BTreeMap::new() }
+        Self {
+            t3: true,
+            claude: true,
+            codex: true,
+            ask_codex: false,
+            orca: false,
+            sources: vec![],
+            number: Number::Fullest,
+            both: false,
+            count: Count::Left,
+            detail: Detail::Rings,
+            colours: true,
+            grouped: false,
+            warn: true,
+            accounts: BTreeMap::new(),
+        }
     }
 }
 impl Default for Feel {
@@ -1076,8 +1449,10 @@ impl Config {
             general: section(&t, "general"),
             look: section(&t, "look"),
             bar: section(&t, "bar"),
+            switcher: section(&t, "switcher"),
             quick: section(&t, "quick"),
             status: section(&t, "status"),
+            pill: section(&t, "pill"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
@@ -1092,6 +1467,7 @@ impl Config {
             live: section(&t, "live"),
             phone: section(&t, "phone"),
             mail: section(&t, "mail"),
+            tools: section(&t, "tools"),
         };
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
             c.bar.put(Island::ShowDesktop, Some(Zone::Right));
@@ -1104,8 +1480,14 @@ impl Config {
         if let (Some(on), None) = (t.get("alerts").and_then(|a| a.get("language")?.as_bool()), t.get("status").and_then(|s| s.get("keyboard_pill"))) {
             c.status.keyboard_pill = on;
         }
+        if let Some(monday) = t.get("general").filter(|g| g.get("week").is_none()).and_then(|g| g.get("week_starts_monday")?.as_bool()) {
+            c.general.week = if monday { Week::Monday } else { Week::Sunday };
+        }
         c.repair();
         c
+    }
+    pub fn hides_banners(&self) -> bool {
+        self.alerts.in_pill && self.alerts.only_ours
     }
     pub fn reads_notifications(&self) -> bool {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
@@ -1113,6 +1495,9 @@ impl Config {
     pub fn repair(&mut self) {
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
+        }
+        if !Calendar::MAIN.contains(&self.general.calendar) {
+            self.general.calendar = Calendar::Gregorian;
         }
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
@@ -1123,6 +1508,12 @@ impl Config {
         self.look.pointer_size = if self.look.pointer_size.is_finite() { self.look.pointer_size.clamp(1.0, Look::POINTER_MOST) } else { 1.0 };
         self.look.repair_pace();
         crate::knob::Knob::ALL.iter().for_each(|k| k.repair(&mut self.look));
+        if let Some(pins) = &mut self.bar.start_pins {
+            pins.repair();
+        }
+        for part in [&mut self.look.shadows, &mut self.look.corners] {
+            *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { 100.0 };
+        }
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -1136,6 +1527,9 @@ impl Config {
         if self.tiling.layout == Layout::Saved {
             self.tiling.layout = Tiling::default().layout;
         }
+        self.home.break_minutes = self.home.break_minutes.clamp(0, 60);
+        self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
+        self.feeds.remember = self.feeds.remember.clamp(10, 1000);
     }
     pub fn changed(text: &str) -> Option<Config> {
         let t = text.trim_start_matches('\u{feff}');
@@ -1194,6 +1588,11 @@ mod tests {
         assert_eq!(WeatherCfg::default().spot(), None);
     }
     #[test]
+    fn timers_of_ones_own_stay_sensible() {
+        let c = Config::parse("[home]\nbreak_minutes = 999\ntimers = [0, 45]\n");
+        assert_eq!((c.home.break_minutes, c.home.timers, c.home.focus_minutes), (60, [1, 45], 25));
+    }
+    #[test]
     fn tiles_from_another_version_do_not_take_the_others_along() {
         use Tile::*;
         let c = Config::parse("[quick]\ntiles = [\"sound\", \"teleport\", \"night-light\", 7, \"sound\"]");
@@ -1217,6 +1616,37 @@ mod tests {
         q.toggle(Focus);
         q.toggle(Cast);
         assert_eq!(q.tiles, [Sound, Network, Quiet, Cast]);
+    }
+    #[test]
+    fn a_drive_that_is_gone_can_come_back() {
+        let shown = |bar: &str, all: &'static str| {
+            let bar = Config::parse(&format!("[bar]\ndrive = '{bar}'")).bar;
+            bar.drives(&all.chars().collect::<Vec<_>>(), |d| *d).iter().collect::<String>()
+        };
+        assert_eq!([shown("", "ACD"), shown("D", "ACD"), shown("all", "ACD")], ["A", "D", "ACD"]);
+        assert_eq!([shown("X", "ACD"), shown("Data", "CD"), shown("D", ""), shown("", "")], ["A", "C", "", ""]);
+    }
+    #[test]
+    fn a_program_stands_in_for_one_of_windows() {
+        let all = [Tool::TaskManager, Tool::Files, Tool::Settings];
+        assert!(all.iter().all(|t| Config::default().tools.chosen(*t).is_none()));
+        let mut c = Config::parse("[tools]\ntask_manager = ' \"C:\\Tools\\Tasks.exe\" '\nfile_manager = '\"\"'\nsettings = 5");
+        assert_eq!(all.map(|t| c.tools.chosen(t)), [Some(r"C:\Tools\Tasks.exe"), None, None]);
+        *c.tools.slot(Tool::Settings) = r"D:\Set.exe".into();
+        assert_eq!(c.tools.chosen(Tool::Settings), Some(r"D:\Set.exe"));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn knows_what_a_program_can_stand_in_for() {
+        let of = |t, folder| Tool::of(t, folder).unzip();
+        assert_eq!(of("ms-settings:display", false), (Some(Tool::Settings), Some("ms-settings:display".into())));
+        assert_eq!(of(r"C:\Windows\System32\Taskmgr.exe", false), (Some(Tool::TaskManager), Some(String::new())));
+        assert_eq!(of(r"C:\Windows\explorer.exe", false), (Some(Tool::Files), Some(String::new())));
+        assert_eq!(of(r"C:\My things", true).1.as_deref(), Some(r#""C:\My things""#));
+        assert_eq!(of(r"D:\", true).1.as_deref(), Some(r#""D:\\""#));
+        for other in ["https://example.org/explorer.exe?", "ms-settings-connectabledevices:devicediscovery", r"C:\a.txt", "ms-gamebar:"] {
+            assert_eq!(Tool::of(other, false), None, "{other}");
+        }
     }
     #[test]
     fn one_thing_is_changed_and_the_rest_stays() {
@@ -1287,6 +1717,18 @@ mod tests {
     }
 
     #[test]
+    fn a_week_begins_as_before() {
+        let week = |t: &str| Config::parse(t).general.week;
+        assert_eq!([week(""), week("[general]\nweek_starts_monday = true"), week("[general]\nweek_starts_monday = false")], [Week::Auto, Week::Monday, Week::Sunday]);
+        assert_eq!(week("[general]\nweek_starts_monday = true\nweek = \"saturday\""), Week::Saturday, "what was chosen since counts");
+    }
+    #[test]
+    fn not_every_calendar_can_be_the_main_one() {
+        let of = |main: &str| Config::parse(&format!("[general]\ncalendar = \"{main}\"\nsecond_calendar = \"chinese\"")).general;
+        let read = ["persian", "chinese", "off", "maya"].map(|c| (of(c).calendar, of(c).second_calendar));
+        assert_eq!(read, [Calendar::Persian, Calendar::Gregorian, Calendar::Gregorian, Calendar::Gregorian].map(|c| (c, Calendar::Chinese)));
+    }
+    #[test]
     fn a_file_of_another_program_holds_no_settings() {
         for t in ["", "[package]\nname = \"smooth\"", "bar = 3", "[bar"] {
             assert_eq!(Config::given(t), None, "{t:?}");
@@ -1302,13 +1744,67 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         c.scroll.change(Some("C:\\a b\\x.exe"), |f| f.reverse = true);
         c.bar.always_show.push("chat".into());
+        c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.bar.pins = Some(vec![]);
+        assert!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.profiles.is_empty(), "nobody needs it any more");
     }
 
+    #[test]
+    fn the_pill_greets_unless_told_otherwise() {
+        assert_eq!(Config::parse("[pill]\nat_rest = \"fireworks\"").pill.at_rest, AtRest::Greeting);
+        let mut c = Config::default();
+        (c.pill.at_rest, c.pill.words) = (AtRest::Words, "Back at two".into());
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn tray_icons_stay_where_they_are_dropped() {
+        let mut b = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]").bar;
+        let before = |k: &str| TrayDrop::Pin(Some(k.into()));
+        b.drop_tray("a", &TrayDrop::Pin(None));
+        assert!(b.tray_pins == ["a"] && b.zone(Island::Tray).is_some());
+        b.drop_tray("b", &before("a"));
+        b.drop_tray("c", &before("a"));
+        b.drop_tray("a", &before("b"));
+        assert_eq!(b.tray_pins, ["a", "b", "c"], "a pin moves");
+        for nothing in [TrayDrop::Keep, before("c"), TrayDrop::Among("a".into())] {
+            b.drop_tray("c", &nothing);
+        }
+        b.drop_tray("x", &TrayDrop::Out);
+        assert_eq!(b.tray_pins, ["a", "b", "c"]);
+        b.drop_tray("a", &TrayDrop::Out);
+        assert_eq!(b.tray_pins, ["b", "c"]);
+    }
+    #[test]
+    fn a_tray_icon_is_pinned_or_hidden() {
+        let mut b = Config::default().bar;
+        b.toggle_tray_pin("a");
+        b.toggle_tray_pin("b");
+        b.toggle_tray_hidden("a");
+        assert!(b.tray_pins == ["b"] && b.tray_hidden == ["a"]);
+        b.toggle_tray_pin("a");
+        assert!(b.tray_pins == ["b", "a"] && b.tray_hidden.is_empty(), "whoever pins it wants to see it");
+    }
+    #[test]
+    fn a_tray_icon_is_known_again_after_a_restart() {
+        assert_eq!(tray_key("app:chat", 1), "app:chat:1");
+        assert_eq!(tray_key("app:chat", 0xFFFF), "app:chat:65535");
+        assert_eq!(tray_key("app:synth", 0x000A_04D2), tray_key("app:synth", 0x0021_0B3C), "the handle of a window");
+        let c = Config::parse(
+            r#"[bar]
+            tray_pins = ["app:synth:656594", "app:chat:1", "guid:00000000000000000000000000656594", "app:synth:2165564"]
+            tray_order = ["app:chat:2", "class:Some:Window:7340038"]
+            tray_hidden = ["app:synth:99999", "app:chat:2", "app:old:88888"]"#,
+        );
+        assert_eq!(c.bar.tray_pins, ["app:synth:any", "app:chat:1", "guid:00000000000000000000000000656594"]);
+        assert_eq!(c.bar.tray_order, ["app:chat:2", "class:Some:Window:any"]);
+        assert_eq!(c.bar.tray_hidden, ["app:chat:2", "app:old:any"], "what is pinned is not hidden");
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
         let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
@@ -1502,9 +1998,14 @@ mod tests {
         assert_eq!(c.bar.order, [Island::Tray, Island::Status, Island::Apps, Island::Pill]);
         assert_eq!(c.bar.pins, Some(vec!["a".into(), "b".into()]));
         let c = Config::parse("[ai.accounts]\nclaude = \"hidden\"\ncodex = \"somewhere\"\n");
-        assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Seat::Hidden)]));
+        assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Showing::Hidden)]));
         assert_eq!(Config::parse("[bar]\norder = [\"x\", 1]\n").bar.order, Bar::default().order);
         assert_eq!(Config::parse("[weather.town]\nname = \"Rome\"\nregion = \"\"\nlat = \"x\"\nlon = 1.0\n").weather.town, None);
+    }
+    #[test]
+    fn no_program_is_asked_unless_somebody_wants_it() {
+        let ai = |s: &str| Config::parse(s).ai;
+        assert!(!ai("").ask_codex && !ai("").orca && ai("[ai]\nask_codex = true\n").ask_codex);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {
@@ -1521,10 +2022,25 @@ mod tests {
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
     }
     #[test]
+    fn the_web_is_searched_with_what_was_chosen() {
+        assert_eq!(SearchCfg::default().web("a b"), ("Google", "https://www.google.com/search?q=a%20b".into()));
+        let own = |address: &str| SearchCfg { engine: Engine::Own, own: address.into(), ..Default::default() };
+        assert_eq!(own("https://www.find.example/s?q=%s&l=en").web("50%s"), ("find.example", "https://www.find.example/s?q=50%25s&l=en".into()));
+        for wrong in ["", "find.example/?q=%s", "https://find.example/", "https://%s/", "javascript:alert('%s')", "file:///c:/%s", "https://find.example/? %s", "https://me@find.example/?%s"] {
+            assert_eq!(own(wrong).web("x").0, "Google", "{wrong}");
+        }
+        assert!(Engine::KNOWN.iter().all(|k| site(k.2).is_some()));
+        assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
+    }
+    #[test]
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 90000\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", Alerts::LONGEST));
         assert!(Config::parse("[alerts]\nseconds = 0\n").alerts.time().is_none());
+        for (key, part) in [("shadows", (|l| l.shadows) as fn(&Look) -> f32), ("corners", |l| l.corners)] {
+            let of = |v: &str| part(&Config::parse(&format!("[look]\n{key} = {v}")).look);
+            assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
+        }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
 

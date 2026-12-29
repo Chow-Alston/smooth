@@ -1,7 +1,7 @@
 use crate::sqlite::Db;
 use crate::Post;
 use smooth_core::looks::{Asks, Looks};
-use smooth_core::toast::{face, lines, link, session, source, Face};
+use smooth_core::toast::{asks, click_named, face, lines, session, source, tag_words, Click, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::fs::File;
@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 use windows::core::*;
-use windows::Win32::Foundation::WAIT_OBJECT_0;
-use windows::Win32::Storage::FileSystem::*;
-use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::UI::Notifications::INotificationActivationCallback;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -24,9 +24,10 @@ pub struct Note {
     pub body: String,
     pub at: i64,
     pub face: Option<Face>,
-    pub link: Option<String>,
+    pub click: Option<Click>,
     pub source: Option<String>,
     pub tray: Option<crate::tray::Icon>,
+    pub asks: bool,
 }
 impl Note {
     pub fn whole_sender(&self) -> String {
@@ -43,21 +44,19 @@ pub enum Cmd {
     Look,
     Remove(u32),
     Clear,
-    Changed,
     Stop,
 }
 
-const TURN: Duration = Duration::from_millis(1500);
-const IDLE: Duration = Duration::from_secs(60);
+pub(crate) const TURN: Duration = Duration::from_millis(1500);
 
-const SECOND: i64 = 10_000_000;
-const EPOCH: i64 = 11_644_473_600;
+pub(crate) const SECOND: i64 = 10_000_000;
+pub(crate) const EPOCH: i64 = 11_644_473_600;
 
-fn database() -> Option<PathBuf> {
+pub(crate) fn database() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications\wpndatabase.db"))
 }
-type Stamp = (u64, SystemTime);
-fn stamp() -> Option<(Stamp, Option<Stamp>)> {
+pub(crate) type Stamp = (u64, SystemTime);
+pub(crate) fn stamp() -> Option<(Stamp, Option<Stamp>)> {
     let of = |p: PathBuf| {
         let m = File::open(p).ok()?.metadata().ok()?;
         Some((m.len(), m.modified().ok()?))
@@ -86,13 +85,14 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
         out.push(Note {
             id,
             app: known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone()),
-            link: link(&xml).or_else(|| session(&sender, &group, &tag)),
+            click: session(&sender, &group, &tag).map(Click::Open).or_else(|| click_named(&xml, &tag)),
             aumid: sender,
             title,
             body: lines.join("\n"),
             at: at.parse::<i64>().unwrap_or(0) / SECOND - EPOCH,
             face: face(&xml),
             source: source(&xml, &values),
+            asks: asks(&xml),
             tray: None,
         });
     }
@@ -118,42 +118,40 @@ fn ask(n: &UserNotification) -> Result<Note> {
         body: lines.join("\n"),
         at: n.CreationTime()?.UniversalTime / SECOND - EPOCH,
         face: None,
-        link: None,
+        click: None,
         source: None,
+        asks: true,
         tray: None,
     })
+}
+
+pub fn clicked(aumid: &str, click: &Click) -> bool {
+    let Some(class) = crate::apps::listener(aumid) else { return false };
+    let words = match click {
+        Click::Tell(words) => words.clone(),
+        Click::Named(tag) if by_name(&class) => tag_words(tag).unwrap_or_default(),
+        _ => return false,
+    };
+    !words.is_empty() && tell(&class, aumid, &words).is_ok()
+}
+fn by_name(class: &GUID) -> bool {
+    crate::util::reg_text(HKEY_CURRENT_USER, &format!(r"Software\Classes\CLSID\{{{class:?}}}"), "").is_some_and(|name| name == "Electron Notification Activator")
+}
+fn tell(class: &GUID, aumid: &str, words: &str) -> Result<()> {
+    unsafe {
+        let who: INotificationActivationCallback = CoCreateInstance(class, None, CLSCTX_LOCAL_SERVER)?;
+        let _ = CoAllowSetForegroundWindow(&who, None);
+        who.Activate(&HSTRING::from(aumid), &HSTRING::from(words), &[])
+    }
 }
 
 fn still_gone(gone: &mut HashSet<u32>, present: &[u32]) {
     gone.retain(|id| present.contains(id));
 }
 
-fn watch(tx: Sender<Cmd>) {
-    crate::util::thread("notifications-watch", move || unsafe {
-        let what = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_FILE_NAME;
-        let mut h = database().and_then(|p| FindFirstChangeNotificationW(&HSTRING::from(p.parent()?.as_os_str()), false, what).ok());
-        loop {
-            let told = h.is_some_and(|h| WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 && FindNextChangeNotification(h).is_ok());
-            if tx.send(Cmd::Changed).is_err() {
-                break;
-            }
-            if !told {
-                if let Some(h) = h.take() {
-                    let _ = FindCloseChangeNotification(h);
-                }
-            }
-            std::thread::sleep(if told { Duration::from_millis(250) } else { TURN });
-        }
-        if let Some(h) = h {
-            let _ = FindCloseChangeNotification(h);
-        }
-    });
-}
-
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let _ = tx.send(Cmd::Look);
-    watch(tx.clone());
     crate::util::thread("notifications", move || {
         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
@@ -165,9 +163,9 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
         let mut seen: Option<HashSet<u32>> = None;
         let mut gone: HashSet<u32> = HashSet::new();
-        let (mut looks, mut before) = (Looks::default(), Instant::now());
+        let mut looks = Looks::default();
         loop {
-            match rx.recv_timeout(if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN }) {
+            match rx.recv_timeout(TURN) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
@@ -181,16 +179,12 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     looks.again();
                 }
                 Ok(Cmd::Look) => looks.again(),
-                Ok(Cmd::Changed) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {}
                 Ok(Cmd::Stop) | Err(_) => break,
-            }
-            if before.elapsed() >= IDLE {
-                looks.again();
             }
             if !looks.due(stamp()) {
                 continue;
             }
-            before = Instant::now();
             let access = l.GetAccessStatus();
             if !allowed(access.clone()) {
                 if access.is_ok() && !std::mem::replace(&mut denied, true) {
@@ -246,7 +240,41 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Notifications::*;
 
+    #[implement(INotificationActivationCallback)]
+    struct Ear(std::sync::mpsc::Sender<(String, String)>);
+    impl INotificationActivationCallback_Impl for Ear_Impl {
+        fn Activate(&self, app: &PCWSTR, words: &PCWSTR, _: *const NOTIFICATION_USER_INPUT_DATA, _: u32) -> Result<()> {
+            let _ = unsafe { self.0.send((app.to_string()?, words.to_string()?)) };
+            Ok(())
+        }
+    }
+    #[implement(IClassFactory)]
+    struct Door(INotificationActivationCallback);
+    impl IClassFactory_Impl for Door_Impl {
+        fn CreateInstance(&self, _: Ref<IUnknown>, iid: *const GUID, out: *mut *mut std::ffi::c_void) -> Result<()> {
+            unsafe { self.0.query(iid, out).ok() }
+        }
+        fn LockServer(&self, _: BOOL) -> Result<()> {
+            Ok(())
+        }
+    }
+    #[test]
+    fn the_program_hears_of_a_click() {
+        let class = GUID::from_u128(0x3f0c1a52_7d6e_4b1c_9a57_52c1d90e6b11 ^ std::process::id() as u128);
+        let (tx, rx) = channel();
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            assert!(tell(&class, "Some.App", "a").is_err(), "nobody listens yet");
+            let door: IClassFactory = Door(Ear(tx).into()).into();
+            let open = CoRegisterClassObject(&class, &door, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE).unwrap();
+            tell(&class, "Some.App", "action=open&chat=7").unwrap();
+            CoRevokeClassObject(open).unwrap();
+        }
+        assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "action=open&chat=7".to_string()));
+    }
     #[test]
     fn only_current_toasts_are_read() {
         let db = Db::open(std::path::Path::new(":memory:")).unwrap();
@@ -261,7 +289,7 @@ mod tests {
         ] {
             db.rows(sql, 0).unwrap();
         }
-        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, link: None, source: None, tray: None };
+        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
         let all = notes(&db, 1000, 500 * SECOND, std::slice::from_ref(&known)).unwrap();
         assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4, 8], "2 has run out, 5 is no toast, 6 and 7 are from before the restart");
         assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, ..known });

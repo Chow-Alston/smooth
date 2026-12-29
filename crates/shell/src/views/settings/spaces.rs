@@ -1,5 +1,6 @@
 use super::*;
 use crate::views::spaces::{badge, badge_name, shortcut};
+use smooth_core::config::Badge;
 
 const ICON: f32 = 34.0;
 const MOST_OPEN: usize = 8;
@@ -35,7 +36,7 @@ pub(super) fn page(l: &mut List) {
     l.pick(tr("Layout"), "", &layouts(c.tiling.layout, |l| *l != Layout::Saved, |l| Rc::new(move |c| c.tiling.layout = l)));
     let gaps = Tiling::GAPS.map(|n| (n.to_string(), c.tiling.gap == n, Act::Set(Rc::new(move |c: &mut Config| c.tiling.gap = n))));
     l.choose(tr("Gap"), "", &gaps);
-    for (i, name) in st.desks.iter().enumerate().filter(|_| st.desks.len() > 1) {
+    for (i, name) in st.monitors.iter().enumerate().filter(|_| st.monitors.len() > 1) {
         let (on, name) = (!c.tiling.not_on.contains(name), name.clone());
         l.switch(
             &screen(i),
@@ -92,10 +93,10 @@ fn edit(l: &mut List, i: usize, s: &Space) {
 
     l.section(tr("Apps"));
     for (n, stand) in s.apps.iter().enumerate() {
-        let desk = st.desks.iter().position(|d| *d == stand.screen).unwrap_or(0);
+        let desk = st.monitors.iter().position(|d| *d == stand.screen).unwrap_or(0);
         let mut tools = vec![];
-        if st.desks.len() > 1 {
-            let next = st.desks[(desk + 1) % st.desks.len()].clone();
+        if st.monitors.len() > 1 {
+            let next = st.monitors[(desk + 1) % st.monitors.len()].clone();
             tools.push((g::SCREEN, tr("Other screen"), set(Rc::new(move |s| s.apps.iter_mut().skip(n).take(1).for_each(|a| a.screen.clone_from(&next))))));
         }
         if n > 0 {
@@ -118,7 +119,7 @@ fn edit(l: &mut List, i: usize, s: &Space) {
                 }
             })),
         ));
-        let sub = if st.desks.len() > 1 { screen(desk) } else { String::new() };
+        let sub = if st.monitors.len() > 1 { screen(desk) } else { String::new() };
         let name = st.app_name(&stand.app);
         if let Some(q) = l.row(&name, &sub, tools.len() as f32 * ICON) {
             let mut r = rect(q.right() - tools.len() as f32 * ICON, q.cy() - ICON / 2.0, tools.len() as f32 * ICON, ICON);

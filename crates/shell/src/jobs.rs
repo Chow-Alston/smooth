@@ -1,12 +1,13 @@
-use smooth_core::agents::Agent;
+use crate::ask::{self, Audience, Outcome};
+use smooth_core::agents::{Agent, Maker};
 use smooth_core::color::Color;
-use smooth_core::config::Config;
+use smooth_core::config::{Ai, Config, Tool};
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
-use smooth_core::stash::{is_shot, Picture, StashKind};
+use smooth_core::stash::{is_shot, read_text, Picture, StashKind};
 use smooth_core::store::write_atomic;
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
@@ -35,10 +36,12 @@ impl Turn {
 }
 pub static CALENDARS: Turn = Turn(AtomicU64::new(0));
 pub static GITHUB: Turn = Turn(AtomicU64::new(0));
+pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 
 pub enum Msg {
     Programs(std::collections::HashMap<String, String>),
     Stuck(String),
+    StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
@@ -46,6 +49,7 @@ pub enum Msg {
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     AppVolume((String, f32)),
+    Brightness(u8),
     Net(os::net::Net),
     Desktop(os::desktop::Click),
     DesktopDone(bool),
@@ -56,17 +60,26 @@ pub enum Msg {
     InUse(os::privacy::InUse),
     Xbox(bool),
     Keyboard(os::keyboard::Now),
+    Desks(os::desks::Desks),
     Notes(os::notify::Event),
     Phone(os::phone::Event),
     Mail(u64, String, os::mail::Event),
     ForPhone(String, String),
     Tray(os::tray::Event),
+    Numbers(os::badges::Numbers),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),
+    Pictures(Vec<Copied>, Option<String>),
+    Downloaded(os::downloads::Download),
+    Reads(bool),
+    Words(Result<String, String>),
     Dragged,
     Beat,
     Taken(bool),
+    Unheard(String),
+    NotOpened(String),
+    Dropped(Vec<smooth_core::tasks::Shortcut>, Option<String>),
     NotSaved(PathBuf),
     Icon(String, Option<Pixels>),
     Uninstalled(String, String, Result<(), String>),
@@ -76,6 +89,7 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
+    Documents(u64, Vec<String>),
     Files(String, Vec<os::files::Hit>),
     Index(os::index::Event),
     Recycled(String, Result<bool, String>),
@@ -85,15 +99,20 @@ pub enum Msg {
     Events(u64, Vec<Event>),
     Github(u64, Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    MoreLimits,
     Release(crate::update::Answer),
     Fetched(f32),
     Brought(smooth_core::release::Version, Result<(), crate::update::Trouble>),
     Updated(Result<(), String>),
-    Agents(Option<Vec<Agent>>),
+    Agents(Maker, Option<Vec<Agent>>, Vec<PathBuf>),
     Wallpaper(Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, Pixels)>),
     DesktopChanged,
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    Drives(Vec<os::drives::Drive>),
+    Ejected(os::drives::Drive, bool),
+    Binned(String),
+    ChosenTool(Tool, String),
     Kept(Result<(), String>),
     Loaded(Option<Box<Config>>),
     Picked(Option<(Color, i32, i32, bool)>),
@@ -165,12 +184,13 @@ pub fn clips(link: &Link) -> Sender<()> {
                 continue;
             }
             let from = os::clipboard::owner_program().unwrap_or_default();
+            let shot = || is_shot(&from, os::keys::since_snip());
             let plain = |kind| Some(Copied { kind, picture: None, small: None });
             let c = os::clipboard::read_changed(reader, &mut sequence).and_then(|c| match c {
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
-                os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
-                os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), &from),
+                os::clipboard::Clip::Image(p) => keep_picture(&p, None, shot()),
+                os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), shot()),
             });
             if let Some(c) = c {
                 link.send(Msg::Copied(c));
@@ -179,44 +199,55 @@ pub fn clips(link: &Link) -> Sender<()> {
     });
     tx
 }
+pub fn bring(link: &Link, pictures: Vec<Vec<u8>>, text: Option<String>) {
+    let link = link.clone();
+    thread("bring", move || {
+        let one = |b: &Vec<u8>| {
+            let png = b.starts_with(b"\x89PNG").then_some(&b[..]);
+            keep_picture(&os::image::decode(b, 0).ok()?, png, false)
+        };
+        link.send(Msg::Pictures(pictures.iter().filter_map(one).collect(), text));
+    });
+}
 pub const BIG: u32 = 720;
-fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
-    let shot = is_shot(from, os::keys::since_snip());
+fn keep_picture(p: &Pixels, png: Option<&[u8]>, shot: bool) -> Option<Copied> {
     let dir = data_dir().join("stash");
     let sum = p.bgra.as_chunks::<8>().0.iter().fold(p.w as u64 * 31 + p.h as u64, |h, c| (h.rotate_left(5) ^ u64::from_le_bytes(*c)).wrapping_mul(0x517c_c1b7_2722_0a95));
     let own = dir.join(format!("{sum:016x}"));
     let old = own.with_extension("png");
     let there = || std::fs::read_dir(&own).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "png"));
-    let path = match Some(old).filter(|o| o.exists()).or_else(there) {
-        Some(p) => p,
-        None => {
-            std::fs::create_dir_all(&own).ok()?;
-            let what = if shot { tr("Screenshot") } else { tr("Picture") };
-            let path = own.join(format!("{what} {}.png", date::stamp(os::util::local_now())));
-            match png {
-                Some(b) => smooth_core::store::write_atomic(&path, b).ok()?,
-                None => os::image::save_png(&path, p).ok()?,
-            }
-            path
+    let path = Some(old).filter(|o| o.exists()).or_else(there).unwrap_or_else(|| {
+        let what = if shot { tr("Screenshot") } else { tr("Picture") };
+        own.join(format!("{what} {}.png", date::stamp(os::util::local_now())))
+    });
+    let bytes = match os::vault::read(&path) {
+        Ok(b) => b.len(),
+        Err(_) => {
+            let b = png.map_or_else(|| os::image::png(p), |b| Ok(b.to_vec())).ok()?;
+            let n = b.len();
+            smooth_core::store::write_atomic(&path, &os::vault::seal(b)).ok()?;
+            n
         }
     };
     let k = (BIG as f32 / p.w.max(p.h) as f32).min(1.0);
     Some(Copied {
-        picture: Some(Picture { w: p.w, h: p.h, bytes: path.metadata().map_or(0, |m| m.len()), shot }),
+        picture: Some(Picture { w: p.w, h: p.h, bytes: bytes as u64, shot }),
         small: shot.then(|| p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32)),
         kind: StashKind::Image(path.to_string_lossy().into_owned()),
     })
 }
 
-#[derive(Clone, Copy)]
-pub struct StatsAsk {
-    pub disks: bool,
-    pub disk_activity: bool,
-    pub top: Option<bool>,
+pub fn reads(link: &Link) {
+    let link = link.clone();
+    thread("reads", move || link.send(Msg::Reads(os::ocr::ready())));
+}
+pub fn words(link: &Link, path: String) {
+    let link = link.clone();
+    thread("words", move || link.send(Msg::Words(os::ocr::read(&path).map(|l| read_text(&l)).map_err(|e| e.message()))));
 }
 
-pub fn stats(link: &Link) -> Sender<StatsAsk> {
-    let (tx, rx) = channel::<StatsAsk>();
+pub fn stats(link: &Link) -> Sender<Option<os::stats::Ask>> {
+    let (tx, rx) = channel::<Option<os::stats::Ask>>();
     let link = link.clone();
     thread("stats", move || {
         let mut s = os::stats::Sampler::default();
@@ -224,9 +255,13 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
             while let Ok(next) = rx.try_recv() {
                 ask = next;
             }
-            let now = s.sample(ask.disks, ask.disk_activity);
-            let list = match ask.top {
-                Some(m) => Some(s.top(6, m)),
+            let Some(ask) = ask else {
+                s.rest();
+                continue;
+            };
+            let now = s.sample(&ask);
+            let list = match &ask.top {
+                Some((by, windows)) => Some(s.top(6, *by, windows)),
                 None => {
                     s.clear_top();
                     None
@@ -239,12 +274,15 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);
-pub fn apps(link: &Link) {
+pub fn apps(link: &Link, folders: bool) {
     let link = link.clone();
     let turn = APPS.fetch_add(1, SeqCst) + 1;
     thread("apps", move || {
         link.send(Msg::Pins(os::apps::taskbar_pins()));
         let mut v = os::apps::installed();
+        if folders {
+            os::apps::sort_into_folders(&mut v);
+        }
         let games = os::apps::steam();
         fn key(a: &os::apps::App) -> (&str, &str) {
             (&a.id, &a.name)
@@ -264,6 +302,17 @@ pub fn apps(link: &Link) {
         if APPS.load(SeqCst) == turn {
             link.send(Msg::Apps(v));
         }
+    });
+}
+pub fn drives(link: &Link) {
+    let link = link.clone();
+    thread("drives", move || link.send(Msg::Drives(os::drives::list())));
+}
+pub fn eject(link: &Link, d: os::drives::Drive) {
+    let link = link.clone();
+    thread("eject", move || {
+        let done = os::drives::eject(&d);
+        link.send(Msg::Ejected(d, done));
     });
 }
 pub fn uninstall(link: &Link, a: os::apps::App) {
@@ -299,6 +348,10 @@ pub fn describe(link: &Link, exe: String) {
         link.send(Msg::Name(exe, name));
     });
 }
+pub fn start_pins(link: &Link) {
+    let link = link.clone();
+    thread("start-pins", move || link.send(Msg::StartPins(os::apps::start_pins())));
+}
 pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
@@ -307,18 +360,37 @@ pub fn programs(link: &Link) {
     let link = link.clone();
     thread("programs", move || link.send(Msg::Programs(os::util::programs())));
 }
+pub fn documents(link: &Link, id: String) {
+    let (link, turn) = (link.clone(), DOCUMENTS.next());
+    thread("documents", move || link.send(Msg::Documents(turn, os::jumps::recent(&id))));
+}
+pub fn forget_recent(link: &Link, path: String) {
+    let link = link.clone();
+    thread("recent", move || {
+        os::apps::forget_recent(&path);
+        link.send(Msg::Recent(os::apps::recent(6)))
+    });
+}
 pub fn wallpapers(link: &Link) {
     let link = link.clone();
     thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);
-pub fn files(link: &Link, query: String) {
+pub fn files(link: &Link, query: String, everything: Option<os::index::Index>) {
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
         const MAX: usize = 8;
         let current = || QUERY.load(SeqCst) == turn;
+        if let Some(index) = everything {
+            match os::files::everything(&query, MAX) {
+                _ if !current() => {}
+                Some(hits) => link.send(Msg::Files(query, hits)),
+                None => index.find(query),
+            }
+            return;
+        }
         let mut hits = os::files::search(&query, MAX).unwrap_or_default();
         if !hits.is_empty() && current() {
             link.send(Msg::Files(query.clone(), hits.clone()));
@@ -334,19 +406,26 @@ pub fn files(link: &Link, query: String) {
 
 pub fn recycle(link: &Link, path: String) {
     let link = link.clone();
-    std::thread::spawn(move || {
+    thread("recycle", move || {
         let done = os::files::recycle(&path).map_err(|e| e.message());
         link.send(Msg::Recycled(path, done));
     });
 }
 
-pub fn weather(link: &Link, t: &Town) {
+pub fn weather(link: &Link, t: &Town, air: bool) {
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
+        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=7",
         t.lat, t.lon
     );
+    let air = air.then(|| format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.3}&longitude={:.3}&current=european_aqi,us_aqi", t.lat, t.lon));
     let (link, t) = (link.clone(), t.clone());
-    thread("weather", move || link.send(Msg::Weather(t, os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
+    thread("weather", move || {
+        let mut w = os::web::get(&url).ok().and_then(|j| feeds::weather(&j));
+        if let (Some(w), Some(air)) = (&mut w, air) {
+            w.air = os::web::get(&air).ok().and_then(|j| feeds::air(&j));
+        }
+        link.send(Msg::Weather(t, w))
+    });
 }
 const WHOLE: usize = 3;
 pub fn towns(link: &Link, name: &str) {
@@ -379,13 +458,18 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
         let _ = std::fs::create_dir_all(&dir);
         let mut all = vec![];
         for u in &urls {
+            let local = std::path::Path::new(u).is_file();
             let copy = dir.join(format!("{:016x}.ics", hash(u)));
-            let text = match os::web::get_up_to(u, LARGEST) {
-                Ok(t) if ics::whole(&t) => {
-                    let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
-                    t
+            let text = if local {
+                ics::read_file(std::path::Path::new(u), LARGEST).unwrap_or_default()
+            } else {
+                match os::web::get_up_to(u, LARGEST) {
+                    Ok(t) if ics::whole(&t) => {
+                        let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
+                        t
+                    }
+                    _ => std::fs::read_to_string(&copy).unwrap_or_default(),
                 }
-                _ => std::fs::read_to_string(&copy).unwrap_or_default(),
             };
             all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
         }
@@ -409,8 +493,8 @@ pub fn github(link: &Link, user: &str) {
     });
 }
 
-pub fn claude_file() -> PathBuf {
-    data_dir().join("claude.json")
+pub fn claude_file(account: &str) -> PathBuf {
+    data_dir().join(if account.is_empty() { "claude.json".into() } else { format!("claude-{account}.json") })
 }
 fn age(p: &Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
@@ -419,20 +503,28 @@ fn age(p: &Path) -> Option<i64> {
 pub struct Found {
     pub codex_since: Option<i64>,
     pub t3: Option<usize>,
+    pub orca: Option<usize>,
     pub claude: bool,
     pub own: Vec<usize>,
+    pub copilot: bool,
+    pub opencode: bool,
+    pub asked: Outcome,
 }
 
-pub fn agents(link: &Link) {
+pub fn agents(link: &Link, by: Maker) {
     let link = link.clone();
     thread("agents", move || {
-        let rows = os::agents::root().and_then(|r| os::agents::read(&r));
-        link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
+        let (all, files) = match by {
+            Maker::T3 => (os::agents::root().and_then(|r| os::agents::read(&r)).map(|r| smooth_core::agents::agents(&r, by)), vec![]),
+            Maker::OpenCode => (os::opencode::database().and_then(|f| os::opencode::read(&f)).map(|r| smooth_core::agents::agents(&r, by)), vec![]),
+            Maker::Copilot => os::copilot::root().map(|r| os::copilot::read(&r)).map_or((None, vec![]), |(all, files)| (Some(all), files)),
+        };
+        link.send(Msg::Agents(by, all, files));
     });
 }
-pub fn ask_claude(link: &Link, cfg: &smooth_core::config::Ai, patience: i64) {
+pub fn ask_claude(link: &Link, cfg: &Ai, patience: i64) {
     static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
-    let young = age(&claude_file()).is_some_and(|t| os::util::now() - t < patience);
+    let young = age(&claude_file("")).is_some_and(|t| os::util::now() - t < patience);
     let mut asked = ASKED.lock().unwrap();
     if young || asked.is_some_and(|t| (t.elapsed().as_secs() as i64) < patience) {
         return;
@@ -444,54 +536,84 @@ pub fn ask_claude(link: &Link, cfg: &smooth_core::config::Ai, patience: i64) {
         c.args(["/c", "claude", "-p", "/usage", "--safe-mode", "--no-session-persistence"]).current_dir(data_dir());
         let out = c.stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output();
         let told = out.ok().and_then(|o| usage::told(&String::from_utf8_lossy(&o.stdout), os::util::now(), &to_local));
-        if told.is_some_and(|t| write_atomic(&claude_file(), t.as_bytes()).is_ok()) {
-            limits(&link, &cfg);
+        if told.is_some_and(|t| write_atomic(&claude_file(""), t.as_bytes()).is_ok()) {
+            limits(&link, &cfg, Audience::Nobody);
         }
     });
 }
-pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
+pub fn limits(link: &Link, cfg: &Ai, by: Audience) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
-        let f = claude_file();
-        let app = claude_app_file();
-        let claude = app.is_some();
-        let mut all = vec![];
-        if cfg.claude {
-            all.extend(os::util::read(&f).and_then(|t| usage::claude(&t, age(&f)?)));
-            all.extend(app.and_then(claude_app));
-        }
-        let home = cfg.codex.then(codex_home).flatten();
-        let codex_since = home.as_ref().and_then(|p| age(&p.join("auth.json")));
-        if let Some(home) = &home {
-            all.extend(codex(home.join("sessions"), codex_since));
-        }
-        let files = os::agents::limits(cfg.t3);
-        let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|t| usage::t3(t)).collect();
-        let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
-        t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![] };
-        if cfg.t3 {
-            all.extend(t3);
-        }
-        for s in &cfg.sources {
-            let own = match s.starts_with("https://") {
-                true => usage::own(&fetched(s), s, os::util::now()),
-                false => os::util::read(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
-            };
-            found.own.push(own.len());
-            all.extend(own);
-        }
-        all = usage::merge(all);
-        let maker: Vec<String> = all.iter().map(|p| p.maker.clone()).collect();
-        all.sort_by_key(|p| match p.id.as_str() {
-            "claude" => 0,
-            "codex" => 1,
-            _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
-        });
-        if home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
-            link.send(Msg::Limits(all, found));
+        let Some((all, found)) = read_limits(&cfg) else { return };
+        let seen = all.iter().find(|p| p.id == "codex").map(|p| p.seen);
+        link.send(Msg::Limits(all, found));
+        if !(cfg.codex && cfg.ask_codex) {
+            ask::forget();
+        } else if ask::ask(seen, by) {
+            link.send(Msg::MoreLimits);
         }
     });
+}
+fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
+    let app = claude_app_file();
+    let claude = app.is_some();
+    let mut all = vec![];
+    if cfg.claude {
+        let recent = os::util::now() - 30 * 86400;
+        let told = smooth_core::store::claude_files(&data_dir()).into_iter().filter_map(|(account, f)| usage::claude_of(&account, &os::util::read(&f)?, age(&f)?));
+        all.extend(told.filter(|p| p.id == "claude" || p.seen > recent));
+        all.extend(app.and_then(claude_app));
+    }
+    let home = cfg.codex.then(codex_home).flatten();
+    let since = || age(&home.as_ref()?.join("auth.json"));
+    let codex_since = since();
+    if let Some(home) = &home {
+        all.extend(codex(home.join("sessions"), codex_since));
+        let (asked, _) = ask::known();
+        if asked.as_ref().is_some_and(|p| codex_since.is_some_and(|t| p.seen < t)) {
+            ask::forget();
+        } else {
+            all.extend(asked.filter(|_| cfg.ask_codex));
+        }
+    }
+    let files = os::agents::limits(cfg.t3);
+    let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|t| usage::t3(t)).collect();
+    let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
+    t3.retain(|p| p.seen > newest - 86400);
+    let orca = orca_file().map(|f| if cfg.orca { orca(f) } else { vec![] });
+    let mut found = Found {
+        codex_since,
+        t3: files.map(|_| t3.len()),
+        orca: orca.as_ref().map(Vec::len),
+        claude,
+        own: vec![],
+        copilot: os::copilot::root().is_some(),
+        opencode: os::opencode::database().is_some(),
+        asked: ask::known().1,
+    };
+    all.extend(t3);
+    all.extend(orca.into_iter().flatten());
+    for s in &cfg.sources {
+        let own = match s.starts_with("https://") {
+            true => usage::own(&fetched(s), s, os::util::now()),
+            false => os::util::read(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
+        };
+        found.own.push(own.len());
+        all.extend(own);
+    }
+    (since() == codex_since).then(|| (usage::in_order(usage::merge(all)), found))
+}
+pub fn watch_source(link: &Link, path: &str) -> Option<os::files::Watch> {
+    let (link, path) = (link.clone(), PathBuf::from(path));
+    let dir = path.parent()?.to_path_buf();
+    let written = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+    let mut last = written(&path);
+    os::files::watch(&dir, move || {
+        let now = written(&path);
+        if now != std::mem::replace(&mut last, now) {
+            link.send(Msg::MoreLimits);
+        }
+    })
 }
 struct Page {
     url: String,
@@ -518,6 +640,21 @@ fn kept(pages: &Mutex<Vec<Page>>, url: &str, get: impl FnOnce() -> String) -> St
     text
 }
 type Dated = (std::time::SystemTime, PathBuf);
+fn orca_file() -> Option<Dated> {
+    let f = PathBuf::from(std::env::var_os("APPDATA")?).join(r"orca\orca-usage-readings.json");
+    Some((f.metadata().ok()?.modified().ok()?, f))
+}
+fn orca(f: Dated) -> Vec<Plan> {
+    static KEPT: Mutex<Option<(Dated, Vec<Plan>)>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap();
+    match &*kept {
+        Some((of, plans)) if *of == f => plans.clone(),
+        _ => {
+            let plans = os::util::read(&f.1).map(|t| usage::orca(&t)).unwrap_or_default();
+            kept.insert((f, plans)).1.clone()
+        }
+    }
+}
 fn claude_app_file() -> Option<Dated> {
     let dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
     claude_app_file_in(dir("LOCALAPPDATA").as_deref(), dir("APPDATA").as_deref())
@@ -617,7 +754,16 @@ pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();
     thread("icon", move || {
         if let Some(p) = crate::pick::picture() {
-            link.send(Msg::ChosenIcon(id, p));
+            link.send(os::image::load(&p, 16).map_or_else(|e| Msg::Kept(Err(e.message())), |_| Msg::ChosenIcon(id, p)));
+        }
+    });
+}
+
+pub fn choose_tool(link: &Link, t: Tool) {
+    let link = link.clone();
+    thread("tool", move || {
+        if let Some(p) = crate::pick::program() {
+            link.send(Msg::ChosenTool(t, p));
         }
     });
 }
@@ -666,6 +812,16 @@ mod tests {
         assert_eq!(found, Some(expected));
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn looks_at_orca_again_when_it_wrote_something() {
+        let f = std::env::temp_dir().join(format!("smooth-orca-{}.json", std::process::id()));
+        let used = |used: i64, secs: u64| {
+            std::fs::write(&f, format!(r#"{{"series":{{"local|codex|default|weekly":{{"points":[[100,{used},500]]}}}}}}"#)).unwrap();
+            orca((std::time::UNIX_EPOCH + Duration::from_secs(secs), f.clone()))[0].windows[0].used
+        };
+        assert_eq!((used(15, 1), used(20, 1), used(20, 2)), (15.0, 15.0, 20.0));
+        let _ = std::fs::remove_file(f);
     }
     #[test]
     fn a_slow_server_holds_up_nobody_else() {

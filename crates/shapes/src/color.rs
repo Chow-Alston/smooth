@@ -65,6 +65,14 @@ impl Color {
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         format!("#{:02x}{:02x}{:02x}", q(self.r), q(self.g), q(self.b))
     }
+    pub fn css_rgb(self) -> String {
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        format!("rgb({}, {}, {})", q(self.r), q(self.g), q(self.b))
+    }
+    pub fn css_hsl(self) -> String {
+        let (h, s, l) = self.hsl();
+        format!("hsl({}, {}%, {}%)", h.round() as u32 % 360, (s * 100.0).round() as u32, (l * 100.0).round() as u32)
+    }
     pub fn parse(s: &str) -> Option<Color> {
         let h = s.trim().trim_start_matches('#');
         (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten().map(rgb)
@@ -243,6 +251,15 @@ const CARD: (Color, Color) = (Color::WHITE.alpha(0.07), Color::WHITE);
 const HAIRLINE: f32 = 0.10;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contrast {
+    pub window: Color,
+    pub text: Color,
+    pub highlight: Color,
+    pub highlight_text: Color,
+    pub link: Color,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
     pub haze: Haze,
@@ -259,7 +276,8 @@ pub struct Palette {
     pub on_accent: Color,
     pub tint: (Color, Color),
     pub solid: Color,
-    pub rim: Color,
+    pub rim: (Color, Color),
+    pub edge: Option<Color>,
     pub good: Color,
     pub warn: Color,
     pub bad: Color,
@@ -289,7 +307,7 @@ impl Palette {
                 on_accent,
                 tint: (rgb(0x2c2c2e).alpha(strength), INK.alpha(deep)),
                 solid: INK,
-                rim: Color::WHITE.alpha(0.86),
+                rim: (Color::WHITE.alpha(0.86), Color::WHITE.alpha(0.258)),
                 good: rgb(0x30d158),
                 warn: rgb(0xff9230),
                 bad: rgb(0xff4245),
@@ -305,7 +323,7 @@ impl Palette {
                 on_accent,
                 tint: (Color::WHITE.alpha(strength), PAPER.alpha(deep)),
                 solid: PAPER,
-                rim: Color::WHITE.alpha(0.95),
+                rim: (Color::WHITE.alpha(0.95), Color::WHITE.alpha(0.285)),
                 good: rgb(0x008932),
                 warn: rgb(0xc55300),
                 bad: rgb(0xe9152d),
@@ -317,7 +335,7 @@ impl Palette {
     }
     pub fn plain(dark: bool, accent: Color, strength: f32) -> Self {
         let (own, usual) = (Self::liquid(dark, accent, strength), Self::new(dark, accent, strength));
-        let (card, rim) = if dark { (CARD.0, Color::WHITE.alpha(HAIRLINE)) } else { (CARD.1, usual.rim) };
+        let (card, rim) = if dark { (CARD.0, (Color::WHITE.alpha(HAIRLINE), Color::WHITE.alpha(HAIRLINE * 0.3))) } else { (CARD.1, usual.rim) };
         Self { card, rim, dim: usual.dim, faint: usual.faint, tint: (own.solid, own.solid), ..own }
     }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
@@ -343,7 +361,8 @@ impl Palette {
                 on_accent,
                 tint: (INK.alpha(strength), INK.mix(Color::BLACK, 0.25).alpha((strength + 0.08 * haze.thick).min(0.97))),
                 solid: INK,
-                rim: Color::WHITE.alpha(0.16),
+                rim: (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.048)),
+                edge: None,
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
                 bad: rgb(0xf87171),
@@ -370,11 +389,39 @@ impl Palette {
                 on_accent: Color::WHITE,
                 tint: (PAPER.alpha(strength), PAPER.mix(Color::BLACK, 0.04).alpha((strength + 0.06 * haze.thick).min(0.97))),
                 solid: PAPER,
-                rim: Color::WHITE.alpha(0.7),
+                rim: (Color::WHITE.alpha(0.7), Color::WHITE.alpha(0.21)),
+                edge: None,
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),
                 bad: rgb(0xdc2626),
             }
+        }
+    }
+    pub fn contrast(c: Contrast) -> Self {
+        let (accent, on_accent) = if c.highlight.contrast(c.window) >= 3.0 { (c.highlight, c.highlight_text) } else { (c.text, c.window) };
+        let warn = if c.link.contrast(c.window) >= 4.5 { c.link } else { c.text };
+        let dark = c.window.luminance() < c.text.luminance();
+        Self {
+            dark,
+            haze: Haze::full(dark),
+            text: c.text,
+            dim: c.text,
+            faint: c.text,
+            card: c.window,
+            track: c.window.mix(c.text, 0.25),
+            well: c.window,
+            raised: c.window,
+            glow: accent.alpha(0.3),
+            line: c.text,
+            accent,
+            on_accent,
+            tint: (c.window, c.window),
+            solid: c.window,
+            rim: (c.text, c.text),
+            edge: Some(c.text),
+            good: c.text,
+            warn,
+            bad: warn,
         }
     }
 }
@@ -382,6 +429,12 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn written_for_style_sheets() {
+        for (c, in_rgb, in_hsl) in [(0x2f7cf6, "rgb(47, 124, 246)", "hsl(217, 92%, 57%)"), (0xffffff, "rgb(255, 255, 255)", "hsl(0, 0%, 100%)"), (0xff0001, "rgb(255, 0, 1)", "hsl(0, 100%, 50%)")] {
+            assert_eq!((rgb(c).css_rgb().as_str(), rgb(c).css_hsl().as_str()), (in_rgb, in_hsl));
+        }
+    }
     #[test]
     fn hsl_round_trip() {
         for c in [0x336699, 0xffcc00, 0x10ff80, 0x7f7f7f, 0xd76689] {
@@ -421,6 +474,32 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn a_contrast_theme_stays_readable() {
+        let theme = |[window, text, highlight, highlight_text, link]: [u32; 5]| Contrast {
+            window: rgb(window),
+            text: rgb(text),
+            highlight: rgb(highlight),
+            highlight_text: rgb(highlight_text),
+            link: rgb(link),
+        };
+        for t in [
+            [0x2d3236, 0xffffff, 0xa1bfde, 0x212d3b, 0x70ebde],
+            [0x000000, 0xffffff, 0xd6b4fd, 0x2b2b2b, 0x8080ff],
+            [0x202020, 0xffffff, 0x8ee3f0, 0x263b50, 0x75e9fc],
+            [0xfffaef, 0x3d3d3d, 0x903909, 0xfff5e3, 0x1c5e75],
+        ] {
+            let p = Palette::contrast(theme(t));
+            assert_eq!((p.text, p.solid, p.accent), (rgb(t[1]), rgb(t[0]), rgb(t[2])), "colours of the theme, not ours");
+            for ink in [p.text, p.dim, p.faint, p.good, p.warn, p.bad] {
+                assert!(ink.contrast(p.solid) >= 4.5, "{t:x?}: {}", ink.contrast(p.solid));
+            }
+            assert!(p.text.contrast(p.track) >= 4.5 && p.on_accent.contrast(p.accent) >= 4.5, "{t:x?}");
+            assert!([p.tint.0, p.tint.1, p.rim.0, p.rim.1, p.card, p.track].iter().all(|c| c.a == 1.0), "nothing shines through");
+        }
+        let p = Palette::contrast(theme([0x000000, 0xffffff, 0x101010, 0x202020, 0x000033]));
+        assert_eq!((p.accent, p.on_accent, p.warn), (Color::WHITE, Color::BLACK, Color::WHITE));
     }
     #[test]
     fn liquid_glass_knows_the_system_blue_of_each_mode() {

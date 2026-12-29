@@ -851,7 +851,7 @@ pub(crate) mod tests {
         let (_a, blue) = wall(&gfx, 0x0000ff);
         let clear = |dark| Palette { tint: (rgb(0).alpha(0.0), rgb(0).alpha(0.0)), ..Palette::liquid(dark, rgb(0x0091ff), 0.5) };
         let style = |b: Backdrop, liquid: bool, fade: u64| {
-            let mut s = GlassStyle::new(&gfx, b, 1.0, 0.5, false).unwrap();
+            let mut s = GlassStyle::new(&gfx, b, 1.0, (0.5, 1.0), (0.0, 1.0)).unwrap();
             (s.liquid, s.fade) = (liquid.then_some(1.0), Duration::from_millis(fade));
             s
         };

@@ -55,7 +55,7 @@ impl App {
                 }
             }
             Event::NotReady(q) if smooth_core::sieve::read(&q, 0, 0).1.active() => {}
-            Event::NotReady(q) => crate::jobs::files(&self.link, q),
+            Event::NotReady(q) => crate::jobs::files(&self.link, q, None),
             Event::Disks(d) if st.storage.open => {
                 st.stats.disks = d;
                 self.dirty |= topic::STORAGE;

@@ -17,7 +17,7 @@ pub(super) fn rows(l: &mut List) {
     l.slider(tr("Size of the pointer"), "", (look.pointer_size - 1.0) / (Look::POINTER_MOST - 1.0), Slide::Pointer);
     let r = l.a.cut_top(SHOWN + GAP);
     if !l.dry {
-        l.ui.p.fill(rect(r.x, r.y, r.w, SHOWN), ROW_RADIUS, l.ui.c.card);
+        l.ui.plate(rect(r.x, r.y, r.w, SHOWN), ROW_RADIUS, l.ui.c.card);
         for (kind, cell) in Kind::ALL.into_iter().zip(rect(r.x, r.y, r.w, SHOWN).columns(Kind::ALL.len(), 0.0)) {
             crate::cursors::show(l.ui.p, look.pointer, kind, (cell.cx() - GRID / 2.0, cell.cy() - GRID / 2.0), GRID, &st.pal);
         }

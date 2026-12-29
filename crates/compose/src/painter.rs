@@ -86,6 +86,33 @@ impl Shared {
             self.widths.borrow_mut().clear();
         }
     }
+    pub fn families(&self) -> Vec<String> {
+        let name = |c: &IDWriteFontCollection, i: u32| -> Result<Option<String>> {
+            unsafe {
+                let f = c.GetFontFamily(i)?;
+                if f.GetFont(0)?.IsSymbolFont().as_bool() {
+                    return Ok(None);
+                }
+                let names = f.GetFamilyNames()?;
+                let (mut at, mut ok) = (0, BOOL(0));
+                for l in [&*self.locale.borrow(), h!("en-us")] {
+                    if !ok.as_bool() {
+                        names.FindLocaleName(l, &mut at, &mut ok)?;
+                    }
+                }
+                let at = if ok.as_bool() { at } else { 0 };
+                let mut text = vec![0; names.GetStringLength(at)? as usize + 1];
+                names.GetString(at, &mut text)?;
+                Ok(Some(String::from_utf16_lossy(&text[..text.len() - 1])))
+            }
+        };
+        let mut c = None;
+        let count = unsafe { self.dwrite.GetSystemFontCollection(&mut c, true).ok().and(c.as_ref()).map_or(0, |c| c.GetFontFamilyCount()) };
+        let mut all: Vec<String> = c.iter().flat_map(|c| (0..count).filter_map(|i| name(c, i).ok().flatten())).collect();
+        all.sort_by_cached_key(|n| n.to_lowercase());
+        all.dedup();
+        all
+    }
     pub fn has_family(&self, name: &str) -> bool {
         unsafe {
             let mut c = None;
@@ -394,6 +421,19 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
+    pub fn contours(&self, all: &[Vec<(f32, f32)>], col: Color) {
+        let g = self.path(|s| unsafe {
+            for o in all {
+                let Some((first, rest)) = o.split_first() else { continue };
+                s.BeginFigure(v2(first.0, first.1), D2D1_FIGURE_BEGIN_FILLED);
+                rest.iter().for_each(|p| s.AddLine(v2(p.0, p.1)));
+                s.EndFigure(D2D1_FIGURE_END_CLOSED);
+            }
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn ring(&self, x: f32, y: f32, radius: f32, width: f32, value: f32, col: Color, track: Color) {
         self.arc(x, y, radius, width, 0.0, 1.0, track);
@@ -436,7 +476,7 @@ impl<'a> Painter<'a> {
     pub fn text(&self, s: &str, a: Rect, t: TextStyle) {
         if let Some(cut) = self.gfx.shared.cut.borrow_mut().as_mut() {
             let (w, h) = self.gfx.shared.measure(s, t.size, t.weight, t.wrap.then_some(a.w));
-            if a.w > 0.0 && if t.wrap { h > a.h + 0.5 } else { w > a.w + 0.5 } {
+            if a.w > 0.0 && if t.wrap { h > a.h + 0.5 } else { w > a.w + 0.05 } {
                 cut.insert(s.to_string());
             }
         }

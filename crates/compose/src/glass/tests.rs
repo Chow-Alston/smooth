@@ -109,7 +109,7 @@ fn every_kind_of_glass_can_be_made() {
         let wall: CompositionBrush = picture.brush().cast().unwrap();
         for wall in [Some(&wall), None] {
             let desktop = crate::desktop::Desktop::new(&gfx, 0, (1920.0, 1080.0), wall, p.solid, p.haze).unwrap();
-            let mut style = GlassStyle::new(&gfx, Backdrop::Desktop(desktop.scene()), 1.5, 0.5, false).unwrap();
+            let mut style = GlassStyle::new(&gfx, Backdrop::Desktop(desktop.scene()), 1.5, (0.5, 1.0), (0.0, 1.0)).unwrap();
             style.liquid = Some(1.5);
             for all in [0.0, 1.0, 2.0] {
                 style.amount = Amount { blur: all, bend: all, fringe: all, flex: all };
@@ -128,7 +128,7 @@ fn every_kind_of_glass_can_be_made() {
             assert!(after.turn().iter().all(|a| a.settled(Instant::now())));
         }
         for backdrop in [Backdrop::Live, Backdrop::Solid, Backdrop::Wallpaper(wall)] {
-            let style = GlassStyle::new(&gfx, backdrop, 1.5, 0.5, false).unwrap();
+            let style = GlassStyle::new(&gfx, backdrop, 1.5, (0.5, 1.0), (0.0, 1.0)).unwrap();
             let glass = Glass::new(&gfx, (1920.0, 1080.0)).unwrap();
             glass.over().unwrap();
             glass.style(&style, &p).unwrap();

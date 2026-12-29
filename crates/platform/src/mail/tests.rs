@@ -184,14 +184,14 @@ fn windows_keeps_a_password_until_it_is_told_not_to() {
     let _gone = Gone;
     let s = Account::default().password("ż one");
     vault::keep("test", "ada@example.com", &s).unwrap();
-    assert_eq!(vault::read("test", "ada@example.com").as_ref(), Some(&s));
+    assert_eq!(vault::recall("test", "ada@example.com").as_ref(), Some(&s));
     vault::forget("test", "ada@example.com");
-    assert_eq!(vault::read("test", "ada@example.com"), None);
+    assert_eq!(vault::recall("test", "ada@example.com"), None);
 
     vault::keep("test", "ada@example.com", &s).unwrap();
     vault::keep("test-kept", "ada@example.com", &s).unwrap();
     vault::forget_all("test");
-    let left = (vault::read("test", "ada@example.com"), vault::read("test-kept", "ada@example.com"));
+    let left = (vault::recall("test", "ada@example.com"), vault::recall("test-kept", "ada@example.com"));
     vault::forget("test-kept", "ada@example.com");
     assert_eq!(left, (None, Some(s)));
 }

@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 const TOGETHER: Duration = Duration::from_millis(400);
-const GOES_ON: Duration = Duration::from_millis(1500);
+pub const GOES_ON: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Default)]
 pub struct Bubble {
@@ -28,9 +28,27 @@ impl Bubble {
     }
 }
 
+pub fn brightness(told: Option<Duration>, taken: Option<Duration>, ends: bool, size: (f32, f32)) -> bool {
+    let within = |t: Option<Duration>, d| t.is_some_and(|t| t <= d);
+    let slider = (160.0..=220.0).contains(&size.0) && (55.0..=67.0).contains(&size.1);
+    within(told, TOGETHER) || slider && (ends || within(taken, GOES_ON))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_brightness_stays_unseen() {
+        let (slider, other) = ((192.0, 61.0), (260.0, 61.0));
+        let ago = |ms| Some(Duration::from_millis(ms));
+        assert!(brightness(ago(20), None, false, slider));
+        assert!(brightness(ago(5000), None, true, slider), "a key at the end");
+        assert!(brightness(ago(900), ago(900), false, slider), "one after the other");
+        assert!(!brightness(ago(5000), ago(5000), false, slider), "the volume");
+        for ends in [true, false] {
+            assert!(!brightness(None, None, ends, other), "flight mode");
+        }
+    }
     fn at(start: Instant, ms: u64) -> Instant {
         start + Duration::from_millis(ms)
     }

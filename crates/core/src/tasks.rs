@@ -50,6 +50,35 @@ pub fn to_show(windows: &[isize], active: isize) -> Option<isize> {
     windows.iter().find(|w| **w == active).or(windows.first()).copied()
 }
 
+pub fn playing(song: &str, windows: &[(isize, &str)], active: isize) -> Option<isize> {
+    let song = song.trim().to_lowercase();
+    let all = |named: bool| windows.iter().filter(|w| !named || !song.is_empty() && w.1.to_lowercase().contains(&song)).map(|w| w.0).collect::<Vec<_>>();
+    to_show(&all(true), active).or_else(|| to_show(&all(false), active))
+}
+
+pub fn switch_menu(open: Option<&str>, requested: Option<&str>) -> bool {
+    matches!((open, requested), (Some(a), Some(b)) if a != b)
+}
+
+pub fn recent<'a>(tasks: &[Task], lately: impl Iterator<Item = &'a str>, n: usize) -> Vec<Task> {
+    let mut out: Vec<Task> = vec![];
+    for id in lately {
+        if out.len() == n {
+            break;
+        }
+        if !tasks.iter().chain(&out).any(|t| t.id == id) {
+            out.push(Task { id: id.into(), ..Default::default() });
+        }
+    }
+    out
+}
+
+pub fn beside(windows: &[isize], now: isize, back: bool) -> Option<isize> {
+    let i = windows.iter().position(|w| *w == now)?;
+    let step = if back { windows.len() - 1 } else { 1 };
+    Some(windows[(i + step) % windows.len()])
+}
+
 pub fn used(recent: &mut Vec<isize>, h: isize) {
     if recent.first() != Some(&h) {
         recent.retain(|w| *w != h);
@@ -63,9 +92,60 @@ pub fn by_use(windows: &[isize], recent: &[isize]) -> Vec<isize> {
     out
 }
 
+pub fn nearby(mut windows: Vec<isize>, here: impl Fn(isize) -> bool) -> Vec<isize> {
+    if windows.iter().any(|w| here(*w)) {
+        windows.retain(|w| here(*w));
+    }
+    windows
+}
+
+pub fn begin(windows: &[isize], recent: &[isize], minimized: bool, back: bool) -> usize {
+    let n = windows.len().max(1);
+    let away = minimized || windows.first() != recent.first();
+    match (back, away) {
+        (true, _) => n - 1,
+        (false, true) => 0,
+        (false, false) => 1 % n,
+    }
+}
+
+pub fn leave(list: &mut Vec<isize>, chosen: usize, gone: isize) -> usize {
+    let before = list.iter().position(|w| *w == gone).is_some_and(|i| i < chosen);
+    list.retain(|w| *w != gone);
+    (chosen - before as usize).min(list.len().saturating_sub(1))
+}
+
+pub fn put(order: &mut Vec<String>, ids: &[String], after: Option<&str>) {
+    let at = after.and_then(|a| order.iter().position(|o| o == a)).map_or(0, |i| order[..=i].iter().filter(|o| !ids.contains(o)).count());
+    order.retain(|o| !ids.contains(o));
+    order.splice(at..at, ids.iter().cloned());
+}
+
+pub fn arguments(own: &str, files: &[String]) -> String {
+    let quoted = files.iter().map(|f| {
+        let end = f.len() - f.trim_end_matches('\\').len();
+        format!("\"{f}{}\"", "\\".repeat(end))
+    });
+    let own = Some(own.trim().to_string()).filter(|o| !o.is_empty());
+    own.into_iter().chain(quoted).collect::<Vec<_>>().join(" ")
+}
+
 pub fn only(tasks: &[Task], pins: bool, here: impl Fn(isize) -> bool) -> Vec<Task> {
     let own = tasks.iter().map(|t| Task { id: t.id.clone(), windows: t.windows.iter().copied().filter(|w| here(*w)).collect(), pinned: t.pinned });
     own.filter(|t| !t.windows.is_empty() || pins && t.pinned).collect()
+}
+
+pub fn apart(tasks: Vec<Task>, opened: &[isize]) -> Vec<Task> {
+    let each = |mut t: Task| {
+        t.windows.sort_by_key(|w| opened.iter().position(|o| o == w));
+        let one = |w: &isize| Task { id: t.id.clone(), windows: vec![*w], pinned: t.pinned };
+        if t.windows.is_empty() {
+            vec![t]
+        } else {
+            t.windows.iter().map(one).collect()
+        }
+    };
+    tasks.into_iter().flat_map(each).collect()
 }
 
 pub fn pins_first(order: &mut [String], pins: &[String]) {
@@ -154,7 +234,9 @@ pub fn match_window(aumid: &str, exe: &str, title: &str, was: &str, apps: &[(&st
         (has(&title, &name) || has(&name, &title)).then_some((short, std::cmp::Reverse(long)))
     };
     let file = program.rsplit('\\').next().unwrap_or_default().to_lowercase();
-    let titled = all().filter(|j| alike(j).is_some()).max_by_key(alike);
+    let best = all().filter_map(|j| alike(&j)).max();
+    let mut titled = all().filter(|j| best.is_some() && alike(j) == best);
+    let titled = titled.next().filter(|first| titled.all(|j| words(shared[j]) == words(shared[*first])));
     titled.or_else(|| all().find(|j| apps[*j].0 == was)).or_else(|| all().find(|j| words(shared[*j]) == words(own_name(&file))))
 }
 
@@ -168,9 +250,9 @@ pub fn media_owner<'a>(source: &str, windows: impl Iterator<Item = (&'a str, &'a
         return exact.all(|id| id == first).then_some(first);
     }
     let file = source.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("exe"));
-    let mut by_exe = windows.filter_map(|(task, _, exe)| (same(exe) || file && exe.rsplit('\\').next().is_some_and(same)).then_some(task));
-    let first = by_exe.next()?;
-    by_exe.all(|id| id == first).then_some(first)
+    let mut others = windows.filter_map(|(task, app, exe)| (is_profile(app, source) || same(exe) || file && exe.rsplit('\\').next().is_some_and(same)).then_some(task));
+    let first = others.next()?;
+    others.all(|id| id == first).then_some(first)
 }
 
 pub fn media_app(source: &str, apps: &[(&str, &str)]) -> Option<usize> {
@@ -201,18 +283,7 @@ pub fn plain(args: &str) -> bool {
 pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)], shared: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for p in pins {
-        let known = apps.iter().any(|a| a.0 == p);
-        let shortcut = shortcuts.iter().find(|s| s.id == *p || s.file == *p);
-        let program = shortcut.map(|s| s.program.as_str()).filter(|s| !s.is_empty());
-        let exe = program.unwrap_or(if p.contains(":\\") { p } else { "" });
-        let app = if known { None } else { match_window("", exe, "", "", apps, shared) };
-        let id = match app {
-            Some(i) => apps[i].0,
-            None if known || apps.is_empty() => p,
-            None if exe.is_empty() => shortcut.map_or(p, |s| &s.file),
-            None => exe,
-        };
-        let id = id.to_string();
+        let id = mend_pin(p, shortcuts, apps, shared);
         if !out.contains(&id) {
             out.push(id);
         }
@@ -220,9 +291,39 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)], shar
     out
 }
 
+pub fn mend_pin(p: &str, shortcuts: &[Shortcut], apps: &[(&str, &str)], shared: &[&str]) -> String {
+    let known = apps.iter().any(|a| a.0 == p);
+    let shortcut = shortcuts.iter().find(|s| s.id == p || s.file == p);
+    let program = shortcut.map(|s| s.program.as_str()).filter(|s| !s.is_empty());
+    let exe = program.unwrap_or(if p.contains(":\\") { p } else { "" });
+    let app = if known { None } else { match_window("", exe, "", "", apps, shared) };
+    match app {
+        Some(i) => apps[i].0,
+        None if known || apps.is_empty() => p,
+        None if exe.is_empty() => shortcut.map_or(p, |s| &s.file),
+        None => exe,
+    }
+    .to_string()
+}
+
+pub fn stands_for(s: &Shortcut, apps: &[(&str, &str)], shared: &[&str]) -> String {
+    let known = |id: &str| apps.iter().position(|a| !id.is_empty() && a.0.eq_ignore_ascii_case(id));
+    let app = known(&s.id).or_else(|| known(&s.file)).or_else(|| match_window("", &s.program, "", "", apps, shared));
+    app.map_or(if s.program.is_empty() { &*s.file } else { &s.program }, |i| apps[i].0).to_string()
+}
+
 pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &str)]) -> Option<&'a str> {
     let s = shortcuts.iter().find(|s| !aumid.is_empty() && s.id.eq_ignore_ascii_case(aumid))?;
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
+}
+
+pub fn is_profile(id: &str, app: &str) -> bool {
+    !app.is_empty() && id.get(..app.len()).is_some_and(|a| a.eq_ignore_ascii_case(app)) && id[app.len()..].starts_with('.')
+}
+
+pub fn icon_file(icon: &str) -> &str {
+    let file = icon.rsplit_once(',').filter(|(_, n)| n.trim().parse::<i32>().is_ok()).map_or(icon, |(f, _)| f);
+    file.trim().trim_matches('"')
 }
 
 pub fn pinned_as<'a>(app: &'a str, pins: &'a [String], shortcuts: &[Shortcut]) -> &'a str {
@@ -237,6 +338,43 @@ pub fn pinned_as<'a>(app: &'a str, pins: &'a [String], shortcuts: &[Shortcut]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alt_tab_goes_back_to_a_window_that_is_out_of_sight() {
+        let windows = [1, 2, 3];
+        let first = |recent: &[isize], minimized| windows[begin(&windows, recent, minimized, false)];
+        assert_eq!(first(&[1, 2, 3], false), 2, "the one before");
+        assert_eq!(first(&[1, 2, 3], true), 1, "it was minimized, and nothing else is in front");
+        assert_eq!(first(&[9, 1, 2, 3], false), 1, "the desktop is in front");
+        assert_eq!(windows[begin(&windows, &[1], false, true)], 3, "backwards");
+        assert_eq!((begin(&[1], &[1], false, false), begin(&[], &[], false, false)), (0, 0));
+    }
+    #[test]
+    fn a_screen_without_windows_offers_those_of_the_others() {
+        assert_eq!(nearby(vec![3, 1, 2], |w| w < 3), [1, 2]);
+        assert_eq!(nearby(vec![3, 1, 2], |w| w > 3), [3, 1, 2]);
+    }
+    #[test]
+    fn closing_a_window_keeps_the_choice() {
+        let left = |chosen, gone| {
+            let mut v = vec![1, 2, 3, 4];
+            let n = leave(&mut v, chosen, gone);
+            v[n]
+        };
+        assert_eq!((left(2, 1), left(2, 4)), (3, 3), "another one: still the same window");
+        assert_eq!((left(1, 2), left(3, 4)), (3, 3), "itself: the next one, or at the end the one before");
+        assert_eq!(left(2, 9), 3, "one that is not there");
+        assert_eq!(leave(&mut vec![1], 0, 1), 0);
+    }
+    #[test]
+    fn one_click_can_replace_an_app_menu_but_not_reopen_it() {
+        let discord = Some("discord");
+        let spotify = Some("spotify");
+        assert!(switch_menu(discord, spotify));
+        assert!(!switch_menu(spotify, spotify));
+        assert!(!switch_menu(spotify, None));
+        assert!(!switch_menu(None, discord));
+    }
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
     }
@@ -294,6 +432,50 @@ mod tests {
             used(&mut recent, h);
         }
         assert_eq!(recent, [1, 2]);
+    }
+    #[test]
+    fn files_are_handed_over_in_quotes() {
+        assert_eq!(arguments("", &s(&[r"C:\a b\c.txt"])), r#""C:\a b\c.txt""#);
+        assert_eq!(arguments(" --profile=\"One Two\" ", &s(&[r"C:\a.txt", r"D:\b.txt"])), r#"--profile="One Two" "C:\a.txt" "D:\b.txt""#);
+        assert_eq!(arguments("", &s(&[r"C:\", r"D:\x"])), r#""C:\\" "D:\x""#, "a disk keeps its quote");
+    }
+    #[test]
+    fn what_is_dropped_between_apps_gets_a_place_there() {
+        let put = |ids: &[&str], after| {
+            let mut order = s(&["a", "b", "c"]);
+            super::put(&mut order, &s(ids), after);
+            order.concat()
+        };
+        assert_eq!([put(&["x"], None), put(&["x", "y"], Some("b")), put(&["x"], Some("c"))], ["xabc", "abxyc", "abcx"]);
+        assert_eq!([put(&["a"], Some("b")), put(&["c"], None), put(&["b"], Some("b"))], ["bac", "cab", "abc"], "one that is there moves");
+        assert_eq!(put(&["x"], Some("gone")), "xabc");
+    }
+    #[test]
+    fn a_shortcut_stands_for_an_app_or_else_for_itself() {
+        let apps = [("Notes", r"C:\Notes\notes.exe"), ("Web", r"C:\Web\web.exe")];
+        let of = |id: &str, program: &str| stands_for(&Shortcut { id: id.into(), program: program.into(), file: r"C:\Desk\x.lnk".into() }, &apps, &["", ""]);
+        assert_eq!([of("notes", ""), of("", r"c:\web\WEB.exe")], ["Notes", "Web"]);
+        assert_eq!(of(r"C:\Tool\t.exe", r"C:\Tool\t.exe"), r"C:\Tool\t.exe", "the program stays when the shortcut is thrown away");
+        assert_eq!(of("Web.Profile2", ""), r"C:\Desk\x.lnk", "with arguments only the shortcut knows them");
+    }
+    #[test]
+    fn apps_used_lately_come_once_and_not_next_to_themselves() {
+        let tasks = [Task { id: "a".into(), pinned: true, ..Default::default() }];
+        let of = |n| ids(&recent(&tasks, ["b", "a", "b", "c", "d"].into_iter(), n));
+        assert_eq!((of(0), of(2), of(9)), (String::new(), "bc".into(), "bcd".into()));
+    }
+    #[test]
+    fn the_wheel_goes_around_the_windows() {
+        let w = [10, 20, 30];
+        assert_eq!((beside(&w, 20, false), beside(&w, 20, true)), (Some(30), Some(10)));
+        assert_eq!((beside(&w, 30, false), beside(&w, 10, true)), (Some(10), Some(30)));
+        assert_eq!((beside(&[7], 7, true), beside(&w, 7, false), beside(&[], 7, true)), (Some(7), None, None));
+    }
+    #[test]
+    fn every_window_can_have_its_own_icon() {
+        let t = |id: &str, windows: &[isize]| Task { id: id.into(), windows: windows.to_vec(), pinned: id == "b" };
+        let all = apart(vec![t("a", &[7, 5]), t("b", &[]), t("c", &[6])], &[5, 6, 7]);
+        assert_eq!(all, [t("a", &[5]), t("a", &[7]), t("b", &[]), t("c", &[6])], "in the order they were opened");
     }
     #[test]
     fn apps_that_were_opened() {
@@ -371,6 +553,20 @@ mod tests {
         assert_eq!(mend(&s(&[window, "Guide"]), &[], &apps, &shared), s(&[window, "Guide"]));
     }
     #[test]
+    fn a_title_that_fits_two_apps_names_none() {
+        let launcher = r"C:\Overwolf\OverwolfLauncher.exe";
+        let window = r"C:\Overwolf\0.300\OverwolfBrowser.exe";
+        let apps = [("Tracker", launcher), ("Overlay", launcher)];
+        let shared = ["Game Tracker", "Game Overlay"];
+        let of = |title: &str, was: &str| match_window("", window, title, was, &apps, &shared).map(|i| apps[i].0);
+        assert_eq!(of("Game", ""), None);
+        assert_eq!(of("Game", "Tracker"), Some("Tracker"), "it stays where it was");
+        assert_eq!(of("Game", "Overlay"), Some("Overlay"));
+        assert_eq!(of("Game Tracker", "Overlay"), Some("Tracker"), "a clear title still counts more");
+        let twice = [("A", launcher), ("B", launcher), ("Safe", launcher)];
+        assert_eq!(match_window("", window, "Paint", "", &twice, &["Paint", "PAINT", "Paint safe mode"]), Some(0));
+    }
+    #[test]
     fn an_app_with_a_second_shortcut_keeps_its_windows() {
         let apps = [("Safe", r"C:\Paint\Paint.exe"), ("Paint", r"C:\Paint\Paint.exe")];
         let shared = ["Paint (safe mode)", "Paint"];
@@ -442,6 +638,18 @@ mod tests {
         assert_eq!(player("", &[""], &exes), None);
     }
     #[test]
+    fn a_profile_is_named_after_its_browser() {
+        assert!(is_profile("Browser.UserData.Profile3", "Browser") && is_profile("browser.Profile 2", "Browser"));
+        for (id, app) in [("Browser", "Browser"), ("BrowserBeta", "Browser"), ("BrowserBeta.Profile1", "Browser"), ("", "Browser"), ("Browser.Profile1", ""), ("é", "x")] {
+            assert!(!is_profile(id, app), "{id} {app}");
+        }
+    }
+    #[test]
+    fn icons_are_files_with_a_number() {
+        let all = [(r"C:\P 3\b.ico,0", r"C:\P 3\b.ico"), (r"C:\b.exe,-12", r"C:\b.exe"), (r"C:\a, b\c.ico", r"C:\a, b\c.ico"), ("", "")];
+        assert!(all.iter().all(|(icon, file)| icon_file(icon) == *file));
+    }
+    #[test]
     fn media_owner_needs_one_task_even_with_several_windows() {
         let work = ("work.lnk", "Browser.Work", r"C:\Apps\Browser.exe");
         let home = ("home.lnk", "Browser.Home", work.2);
@@ -451,6 +659,8 @@ mod tests {
         assert_eq!(media_owner(work.2, windows.into_iter()), None);
         assert_eq!(media_owner("BROWSER.exe", [work, work].into_iter()), Some("work.lnk"));
         assert_eq!(media_owner("", [("task", "", "")].into_iter()), None);
+        assert_eq!(media_owner("Browser", [work].into_iter()), Some("work.lnk"), "its only profile");
+        assert_eq!(media_owner("Browser", windows.into_iter()), None);
     }
 
     #[test]
@@ -466,7 +676,13 @@ mod tests {
         assert_eq!(media_app("Spotify.exe", &[spotify, ("Shortcut", spotify.1)]), Some(0));
         assert_eq!(media_app("Spotify.exe", &[spotify, ("Copy", r"D:\Old\Spotify.exe")]), None);
     }
-
+    #[test]
+    fn the_window_with_the_song_in_its_title() {
+        let all = [(1, "Mail - Browser"), (2, "Northern Lights - Videos - Browser"), (3, "NORTHERN LIGHTS live - Browser")];
+        assert_eq!([1, 2, 3].map(|active| playing("Northern Lights", &all, active)), [Some(2), Some(2), Some(3)]);
+        assert_eq!([1, 3].map(|active| playing("In another tab", &all, active)), [Some(1), Some(3)]);
+        assert_eq!((playing(" ", &all, 9), playing("Northern Lights", &[], 1)), (Some(1), None));
+    }
     #[test]
     fn whose_window() {
         let apps = [

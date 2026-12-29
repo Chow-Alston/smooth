@@ -21,7 +21,7 @@ impl Talk {
 }
 
 impl State {
-    pub fn program(&self, used: &str) -> String {
+    pub fn talker(&self, used: &str) -> String {
         let window = self.wins.iter().find(|w| w.exe.eq_ignore_ascii_case(used)).and_then(|w| self.owner.get(&w.hwnd));
         let app = || self.apps.iter().find(|a| a.target.eq_ignore_ascii_case(used) || a.id.split_once('!').is_some_and(|p| p.0 == used)).map(|a| &a.id);
         window.or_else(app).cloned().unwrap_or_else(|| used.into())
@@ -68,7 +68,7 @@ impl App {
     }
     pub(crate) fn call_clock(&mut self) {
         let Some(t) = &self.st.talk else { return };
-        if self.st.pill() == Pill::Talk && self.screens.iter().any(|s| s.side.shows(Island::Pill)) {
+        if self.screens.iter().any(|s| s.side.shows(Island::Pill) && self.st.pill(s.m.id) == Pill::Talk) {
             let ms = 1000 - u64::from(t.since.elapsed().subsec_millis());
             self.after(Tick::Second, ms + 2);
         }

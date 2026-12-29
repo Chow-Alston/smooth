@@ -37,17 +37,17 @@ pub fn plan_size() -> (f32, f32) {
     (W, PAD * 2.0 + HEAD + 36.0 + 10.0 + CARD + 10.0 + STEP + 10.0 + FIELD)
 }
 
-fn days(a: &Alarm, monday: bool) -> String {
+fn days(a: &Alarm, first: usize) -> String {
     match a.days & WEEK {
         0 => tr("Once").into(),
         WEEK => tr("Every day").into(),
         WORKDAYS => tr("Weekdays").into(),
         WEEKEND => tr("Weekends").into(),
-        d => week(monday).filter(|i| d >> i & 1 == 1).map(|i| weekday_short(i).trim_end_matches('.')).collect::<Vec<_>>().join(", "),
+        d => week(first).filter(|i| d >> i & 1 == 1).map(|i| weekday_short(i).trim_end_matches('.')).collect::<Vec<_>>().join(", "),
     }
 }
-pub fn week(monday: bool) -> impl Iterator<Item = usize> {
-    (0..7).map(move |i| if monday { i } else { (i + 6) % 7 })
+pub fn week(first: usize) -> impl Iterator<Item = usize> {
+    (0..7).map(move |i| (first + i) % 7)
 }
 
 pub fn when(st: &State) -> Option<String> {
@@ -80,13 +80,13 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
 }
 pub fn rows(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let monday = st.cfg.general.week_starts_monday;
+    let first = st.first_day();
     for (i, x) in st.alarms.list.iter().enumerate() {
         let open = st.alarm_open == Some(i);
         let all = a.cut_top(ROW + if open { NAME + DAYS } else { 0.0 }).inset(0.0, 3.0);
         ui.card(all);
         let time = st.clock(x.minutes);
-        let days = days(x, monday);
+        let days = days(x, first);
         ui.spot(all, &format!("{time}, {days}. {}", x.label), 16.0, Act::AlarmOpen(i)).role = Role::Toggle(open);
         let mut r = rect(all.x + 14.0, all.y, all.w - 20.0, ROW - 6.0);
         ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::AlarmDelete(i));
@@ -104,9 +104,9 @@ pub fn rows(ui: &mut Ui, mut a: Rect) {
             let mut line = rect(all.x + 10.0, all.y + ROW - 6.0, all.w - 20.0, NAME + 32.0);
             ui.field(line.cut_top(36.0), Field::AlarmName, tr("Name"), None, 13.0);
             line.cut_top(4.0);
-            for (d, r) in week(monday).zip(line.columns(7, 4.0)) {
+            for (d, r) in week(first).zip(line.columns(7, 4.0)) {
                 let (q, on) = (r.center(34.0, 30.0), x.days >> d & 1 == 1);
-                ui.p.fill(q, 11.0, if on { c.accent } else { c.track });
+                ui.plate(q, 11.0, if on { c.accent } else { c.track });
                 ui.center(weekday_short(d).trim_end_matches('.'), q, 11.0, 600, if on { c.on_accent } else { c.dim });
                 ui.spot(q, weekday(d), 11.0, Act::AlarmDay(i, d as u8)).role = Role::Toggle(on);
             }
@@ -178,9 +178,9 @@ pub(super) fn clocks(f: &mut Flow, st: &State, i: Island) {
     f.icon(glyph, 15.0, ink);
     match text {
         Some(t) => {
-            f.gap(7.0);
+            f.step(7.0);
             f.text(&t, 13.0, 600, c.text);
-            f.gap(14.0);
+            f.gap(if f.down { 9.0 } else { 14.0 });
         }
         None => f.gap(edge),
     }

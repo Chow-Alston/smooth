@@ -21,8 +21,8 @@ fn area(w: &What) -> Option<Area> {
 }
 
 impl Tempo {
-    pub fn new(look: &Look, still: bool) -> Tempo {
-        let style = if look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy };
+    pub fn new(look: &Look, calm: bool, still: bool) -> Tempo {
+        let style = if calm || look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy };
         let mut areas = [Motion::default(); Area::ALL.len()];
         for a in Area::ALL {
             areas[*a as usize] = Motion::new(style, look.speed_of(*a), still).faster(a.lead());

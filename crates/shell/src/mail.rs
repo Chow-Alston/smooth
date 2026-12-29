@@ -156,7 +156,7 @@ impl App {
         }
     }
     fn mail_came(&mut self, address: &str, m: Mail) {
-        let note = notify::Note { id: 0, app: address.into(), aumid: String::new(), title: m.from.clone(), body: m.told(), at: m.at, face: None, link: None, source: None, tray: None };
+        let note = notify::Note { id: 0, app: address.into(), aumid: String::new(), title: m.from.clone(), body: m.told(), at: m.at, face: None, click: None, source: None, tray: None, asks: false };
         let code = self.st.cfg.alerts.codes && codes::find(&format!("{}\n{}", note.title, note.body)).is_some();
         if !code && !self.st.cfg.mail.tell {
             return;

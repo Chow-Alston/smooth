@@ -4,8 +4,9 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Sky;
 use smooth_core::config::{Theme, Tile};
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{pair, tr};
 use smooth_core::{rect, Rect};
+use smooth_platform::drives::Drive;
 use smooth_platform::net::{Bluetooth, Wifi};
 use smooth_platform::power::Mode;
 use smooth_platform::vpn;
@@ -17,7 +18,15 @@ const TRAY_COLS: usize = 8;
 const DEVICES: &str = "ms-settings:bluetooth";
 
 fn tray(st: &State) -> Vec<usize> {
-    st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
+    if st.cfg.bar.tray_arrow {
+        vec![]
+    } else {
+        st.tray_icons()
+    }
+}
+fn every_tray(st: &State) -> Vec<usize> {
+    let hidden = |i: &usize| st.tray[*i].available() && st.cfg.bar.tray_hidden.contains(&st.tray[*i].pin_key);
+    st.tray_icons().into_iter().chain((0..st.tray.len()).filter(hidden)).collect()
 }
 
 fn tray_label(st: &State, i: usize) -> String {
@@ -33,12 +42,49 @@ pub(super) fn toggle_pin(key: String) -> Act {
     Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_pin(&key)))
 }
 
+pub(super) fn toggle_hidden(key: String) -> Act {
+    Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_hidden(&key)))
+}
+
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
-    let tip = tray_label(ui.st, i);
+    let (tip, key) = (tray_label(ui.st, i), ui.st.tray[i].pin_key.clone());
+    if ui.st.tray_drag.as_ref().is_some_and(|d| d.key == key) {
+        ui.p.fill(q.center(26.0, 26.0), 9.0, ui.c.track);
+    } else {
+        ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+    }
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
-    ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+    s.drag = Some(key);
+}
+fn tray_rows(ui: &mut Ui, a: &mut Rect, icons: &[usize], cols: usize) {
+    for row in icons.chunks(cols) {
+        for (i, r) in row.iter().zip(a.cut_top(42.0).columns(cols, 0.0)) {
+            tray_icon(ui, *i, r.center(38.0, 38.0));
+        }
+    }
+}
+fn across(n: usize) -> usize {
+    if n <= 5 {
+        return n.max(1);
+    }
+    (3..=6usize).filter(|c| (2..*c).contains(&n.div_ceil(*c))).min_by_key(|c| (n.next_multiple_of(*c) - n, n.div_ceil(*c))).unwrap_or(6)
+}
+#[test]
+fn icons_behind_the_arrow_take_no_more_room_than_they_need() {
+    let shape = |n: usize| (across(n), n.div_ceil(across(n)));
+    assert_eq!([0, 1, 5, 6, 7, 11, 16, 20, 40].map(shape), [(1, 0), (1, 1), (5, 1), (3, 2), (4, 2), (6, 2), (6, 3), (5, 4), (6, 7)]);
+    assert!((6..25).all(|n| n % across(n) != 1), "none is alone in the last row");
+}
+pub fn tray_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let n = super::bar::other_tray(st, ctx).len().max(1);
+    (across(n) as f32 * 42.0 + 14.0, n.div_ceil(across(n)) as f32 * 42.0 + 14.0)
+}
+pub fn tray_panel(ui: &mut Ui) {
+    let icons = super::bar::other_tray(ui.st, ui.ctx);
+    let mut a = ui.p.area().inset(7.0, 7.0);
+    tray_rows(ui, &mut a, &icons, across(icons.len()));
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     let all = || st.screens.first().filter(|_| st.cfg.quick.all_screens);
@@ -103,6 +149,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::BatterySaver => (g::LEAF, tr("Battery saver")),
         Tile::Microphones => (g::MIC_OFF, tr("Mute microphones")),
         Tile::Cast => (g::CAST, tr("Cast")),
+        Tile::Project => (g::SCREEN, tr("Project")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
         Tile::Recording => (g::RECORD, tr("Record screen")),
     }
@@ -119,6 +166,7 @@ fn page(t: Tile) -> Act {
         Tile::Airplane => "ms-settings:network-airplanemode",
         Tile::Hotspot => smooth_platform::hotspot::PAGE,
         Tile::BatterySaver => "ms-settings:batterysaver",
+        Tile::Project => "ms-settings:display",
         Tile::Accessibility => "ms-settings:easeofaccess",
         _ => return Act::Open(What::Quick(Quick::Tiles)),
     };
@@ -150,6 +198,13 @@ fn small_height(st: &State) -> f32 {
     }
 }
 
+fn drives(st: &State) -> &[Drive] {
+    let n = if st.cfg.quick.drives { st.drives.len().min(4) } else { 0 };
+    &st.drives[..n]
+}
+fn drives_height(st: &State) -> f32 {
+    drives(st).len() as f32 * 54.0
+}
 fn foot_height(st: &State) -> f32 {
     match tray(st).len().div_ceil(TRAY_COLS) {
         0 => 36.0,
@@ -161,12 +216,12 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + foot_height(st)
+            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tiles => (PAD * 2.0 + 48.0 + offered(st).len() as f32 * 46.0).min(500.0),
         Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
-        Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
+        Quick::Tray => (PAD * 2.0 + 48.0 + every_tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => {
             let above = if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 };
@@ -183,7 +238,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Tray => {
             let mut a = a;
             head(ui, &mut a, tr("Show on the bar"), None);
-            let n = tray(ui.st).len();
+            let n = every_tray(ui.st).len();
             if n == 0 {
                 ui.center(tr("No tray icons"), a, 13.0, 400, ui.c.dim);
             } else {
@@ -233,9 +288,13 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 #[allow(clippy::too_many_arguments)]
 fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
-    ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
+    if on {
+        ui.chosen(r, 17.0, 0.24);
+    } else {
+        ui.plate(r, 17.0, c.card);
+    }
     let role = if matches!(act, Act::Open(_) | Act::Url(_)) { Role::Button } else { Role::Toggle(on) };
-    let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
+    let s = ui.spot(r, &pair(title, sub), 17.0, act);
     s.role = role;
     s.alt = page(t);
     let mut a = r.inset(11.0, 0.0);
@@ -246,7 +305,7 @@ fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: 
     if let Some(m) = more {
         let b = a.cut_right(22.0);
         ui.p.icon(g::RIGHT, b, 11.0, c.dim);
-        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &format!("{title}: {}", tr("more")), 17.0, m);
+        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &pair(title, tr("more")), 17.0, m);
     }
     ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), 13.0, 600, c.text);
     ui.text(sub, rect(a.x, a.cy() + 1.0, a.w, 16.0), 11.5, 400, c.dim);
@@ -257,10 +316,14 @@ enum Face {
     Sky(Sky),
 }
 
-fn small(ui: &mut Ui, r: Rect, face: Face, label: &str, on: Option<bool>, act: Act) {
+fn small(ui: &mut Ui, r: Rect, t: Tile, face: Face, label: &str, on: Option<bool>, act: Act) {
     let c = ui.c;
     let lit = on == Some(true);
-    ui.p.fill(r, 15.0, if lit { c.accent } else { c.card });
+    if lit {
+        ui.p.fill(r, 15.0, c.accent);
+    } else {
+        ui.plate(r, 15.0, c.card);
+    }
     let (at, ink) = (rect(r.x, r.y + 9.0, r.w, 24.0), if lit { c.on_accent } else { c.text });
     match face {
         Face::Glyph(g) => ui.p.icon(g, at, 17.0, ink),
@@ -268,10 +331,10 @@ fn small(ui: &mut Ui, r: Rect, face: Face, label: &str, on: Option<bool>, act: A
     }
     let name = rect(r.x + 2.0, r.bottom() - 25.0, r.w - 4.0, 16.0);
     let short = if label == tr("Do not disturb") && ui.p.measure(label, 10.8, 400) > name.w { tr("Quiet") } else { label };
-    let size = (10.8 * name.w / ui.p.measure(short, 10.8, 400)).clamp(9.6, 10.8);
+    let size = (10.8 * (name.w - 1.0) / ui.p.measure(short, 10.8, 400)).clamp(9.6, 10.8);
     ui.center(short, name, size, 400, if lit { c.on_accent } else { c.dim });
     let s = ui.spot(r, label, 15.0, act);
-    s.alt = Act::Open(What::Quick(Quick::Tiles));
+    s.alt = page(t);
     if let Some(v) = on {
         s.role = Role::Toggle(v);
     }
@@ -367,11 +430,12 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
             (st.sound.deaf, st.sound.deaf.map_or(page(t), |on| Act::Deafen(!on)))
         }
         Tile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
+        Tile::Project => (None, Act::Url(smooth_platform::util::system("DisplaySwitch.exe"))),
         Tile::Accessibility => (None, page(t)),
         Tile::Recording => (None, Act::Url("ms-screenclip://capture/video?user-agent=Smooth".into())),
         _ => return,
     };
-    small(ui, r, face, name, on, act);
+    small(ui, r, t, face, name, on, act);
 }
 
 fn small_tiles(ui: &mut Ui, mut a: Rect) {
@@ -416,7 +480,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.tip = Some(label.into());
 
     let all = small_height(st);
-    let mut area = a.cut_top(all.min((a.h - foot_height(st)).max(SMALL.1)));
+    let mut area = a.cut_top(all.min((a.h - drives_height(st) - foot_height(st)).max(SMALL.1)));
     if st.mixer {
         ui.text(label, area.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
         area.cut_bottom(12.0);
@@ -427,6 +491,10 @@ fn main(ui: &mut Ui, mut a: Rect) {
     } else {
         small_tiles(ui, area);
     }
+    for d in drives(st) {
+        drive(ui, a.cut_top(46.0), d);
+        a.cut_top(8.0);
+    }
     let icons = tray(st);
     if !icons.is_empty() {
         let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
@@ -434,11 +502,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let width = ui.p.measure(label, 13.0, 600) + 40.0;
         ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
         ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
-        for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                tray_icon(ui, *i, r.center(38.0, 38.0));
-            }
-        }
+        tray_rows(ui, &mut a, &icons, TRAY_COLS);
         a.cut_top(8.0);
     }
     let mut foot = a.cut_top(36.0);
@@ -466,6 +530,29 @@ fn told(ui: &mut Ui, foot: &mut Rect, s: &str) {
     let w = (ui.p.measure(s, 12.5, 400).ceil() + 1.0).min(foot.w);
     ui.text(s, foot.cut_left(w), 12.5, 400, ui.c.dim);
     foot.cut_left(DEVICE_GAP.min(foot.w));
+}
+
+fn drive(ui: &mut Ui, r: Rect, d: &Drive) {
+    let c = ui.c;
+    let (name, going) = (d.name(), ui.st.ejecting.contains(&d.number));
+    let free = || d.free().map(|n| tr("{} free").replace("{}", &bytes(n))).unwrap_or_default();
+    let sub = if going { tr("Ejecting…").into() } else { free() };
+    ui.card(r);
+    let mut q = r.inset(14.0, 0.0);
+    ui.p.icon(g::USB, q.cut_left(20.0), 16.0, c.text);
+    q.cut_left(12.0);
+    let label = tr("Eject");
+    let b = q.cut_right(ui.p.measure(label, 12.0, 600) + 24.0);
+    let b = b.center(b.w, 28.0);
+    q.cut_right(8.0);
+    ui.text(&name, if sub.is_empty() { q } else { rect(q.x, q.y + 5.0, q.w, 19.0) }, 13.0, 600, c.text);
+    ui.text(&sub, rect(q.x, q.y + 23.0, q.w, 16.0), 11.5, 400, c.dim);
+    if let Some(first) = d.disks.first().filter(|_| !going) {
+        ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", first.letter))).detail = sub;
+        ui.plate(b, 10.0, c.track);
+        ui.center(label, b, 12.0, 600, c.text);
+        ui.spot(b, &pair(label, name), 10.0, Act::Eject(d.number));
+    }
 }
 
 pub fn battery(b: &smooth_platform::power::Battery) -> String {
@@ -585,7 +672,11 @@ fn power(ui: &mut Ui, mut a: Rect) {
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
     let c = ui.c;
-    ui.p.fill(r, 12.0, if on { c.accent.alpha(0.22) } else { c.card });
+    if on {
+        ui.chosen(r, 12.0, 0.22);
+    } else {
+        ui.plate(r, 12.0, c.card);
+    }
     let mut a = r.inset(14.0, 0.0);
     if on {
         ui.p.icon(g::CHECK, a.cut_right(20.0), 13.0, c.accent);
@@ -596,7 +687,7 @@ fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
 
 fn chosen(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) -> Rect {
     let r = r.inset(0.0, 2.0);
-    ui.p.fill(r, 13.0, ui.c.card);
+    ui.plate(r, 13.0, ui.c.card);
     ui.toggle(r, 12.0, 13.0, on, label, act);
     let mut row = r.inset(12.0, 0.0);
     let at = row.cut_left(22.0);
@@ -611,11 +702,28 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let mut a = ui.p.area();
     match q {
         Quick::Tray => {
-            for i in tray(st) {
+            for i in every_tray(st) {
+                let r = a.cut_top(46.0).inset(0.0, 2.0);
                 let key = st.tray[i].pin_key.clone();
                 let on = st.cfg.bar.tray_pins.contains(&key);
-                let at = chosen(ui, a.cut_top(46.0), &tray_label(st, i), on, toggle_pin(key));
-                ui.picture(&IconRef::File(format!("tray:{i}")), at.center(16.0, 16.0));
+                let hidden = st.cfg.bar.tray_hidden.contains(&key);
+                let label = tray_label(st, i);
+                ui.plate(r, 13.0, c.card);
+                let mut row = r.inset(12.0, 0.0);
+                if hidden {
+                    let label = tr("Show again");
+                    let w = ui.p.measure(label, 13.0, 600) + 24.0;
+                    ui.button(row.cut_right(w).center(w, 28.0), None, label, Kind::Normal, toggle_hidden(key));
+                    row.cut_right(8.0);
+                } else {
+                    ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key.clone()));
+                    row.cut_right(50.0);
+                    ui.icon_button(row.cut_right(28.0).center(28.0, 28.0), g::HIDE, tr("Hide this icon"), toggle_hidden(key)).tip = Some(tr("Hide this icon").into());
+                    row.cut_right(6.0);
+                }
+                ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
+                row.cut_left(10.0);
+                ui.text(&label, row, 13.0, 500, if hidden { c.dim } else { c.text });
             }
         }
         Quick::Tiles => {
@@ -727,7 +835,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
 fn part(ui: &mut Ui, r: Rect, title: &str, page: &str) {
     let mut r = r.inset(4.0, 0.0);
     let more = tr("Windows settings");
-    let b = ui.icon_button(r.cut_right(28.0).center(28.0, 28.0), g::SETTINGS, &format!("{title}: {more}"), Act::Url(page.into()));
+    let b = ui.icon_button(r.cut_right(28.0).center(28.0, 28.0), g::SETTINGS, &pair(title, more), Act::Url(page.into()));
     b.tip = Some(more.into());
     ui.text(title, r, 12.5, 600, ui.c.dim);
 }
@@ -750,7 +858,7 @@ fn line(ui: &mut Ui, r: Rect, (t, glyph): (Tile, char), name: &str, (sub, col): 
             let label = if *connect { tr("Connect") } else { tr("Disconnect") };
             let b = q.cut_right(ui.p.measure(label, 12.0, 600) + 22.0);
             let b = b.center(b.w, 28.0);
-            ui.p.fill(b, 10.0, c.track);
+            ui.plate(b, 10.0, c.track);
             ui.center(label, b, 12.0, 600, c.text);
         }
         Some(_) => ui.p.icon(g::RIGHT, q.cut_right(12.0), 11.0, c.faint),
@@ -791,7 +899,11 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         r.cut_left(12.0);
         let button = r.cut_right(36.0).center(34.0, 34.0);
         r.cut_right(12.0);
-        ui.p.fill(button, 17.0, if s.muted { c.bad.alpha(0.2) } else { c.track });
+        if s.muted {
+            ui.p.fill(button, 17.0, c.bad.alpha(0.2));
+        } else {
+            ui.plate(button, 17.0, c.track);
+        }
         ui.p.icon(level_glyph(s.volume, s.muted), button, 15.0, if s.muted { c.bad } else { c.text });
         let label = format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") });
         let spot = ui.spot(button, &label, 17.0, Act::MuteApp(s.exe.clone(), !s.muted));
@@ -859,6 +971,18 @@ mod tests {
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
         assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 560.0);
+    }
+    #[test]
+    fn project_opens_the_windows_chooser_and_offers_display_settings() {
+        use crate::ui::tests::{screen, state, Easel};
+        let mut st = state();
+        st.cfg.quick.tiles = vec![Tile::Project];
+        let ctx = screen(1080.0);
+        let out = Easel::new().draw(&st, ctx, size(&st, ctx, Quick::Main), |ui| draw(ui, Quick::Main));
+        let spot = out.spots.iter().find(|s| s.label == tr("Project")).unwrap();
+        assert!(matches!(spot.role, Role::Button));
+        assert!(matches!(&spot.act, Act::Url(path) if path == &smooth_platform::util::system("DisplaySwitch.exe")));
+        assert!(matches!(&spot.alt, Act::Url(url) if url == "ms-settings:display"));
     }
     #[test]
     fn every_tile_that_was_chosen_is_there_and_answers() {

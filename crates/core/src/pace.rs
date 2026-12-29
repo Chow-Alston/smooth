@@ -37,7 +37,7 @@ impl Look {
         if plain == *o {
             return Redress::Never;
         }
-        let slid = Look { tint: o.tint, blur: o.blur, bend: o.bend, fringe: o.fringe, flex: o.flex, ..plain };
+        let slid = Look { tint: o.tint, blur: o.blur, bend: o.bend, fringe: o.fringe, flex: o.flex, shadows: o.shadows, corners: o.corners, ..plain };
         if slid == *o {
             Redress::AtRest
         } else {

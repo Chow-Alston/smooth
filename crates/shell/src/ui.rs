@@ -56,6 +56,7 @@ pub mod g {
     pub const CPU: char = '\u{E950}';
     pub const MEMORY: char = '\u{EEA0}';
     pub const DISK: char = '\u{EDA2}';
+    pub const USB: char = '\u{E88E}';
     pub const NETWORK: char = '\u{E968}';
     pub const CONTRAST: char = '\u{E793}';
     pub const SLIDERS: char = '\u{E9E9}';
@@ -68,6 +69,7 @@ pub mod g {
     pub const PERSON: char = '\u{E77B}';
     pub const BRUSH: char = '\u{E771}';
     pub const APPS: char = '\u{E71D}';
+    pub const TASK_VIEW: char = '\u{E7C4}';
     pub const BAR: char = '\u{E90E}';
     pub const ISLANDS: char = '\u{F246}';
     pub const INFO: char = '\u{E946}';
@@ -93,6 +95,7 @@ pub mod g {
     pub const PICKER: char = '\u{EF3C}';
     pub const ACCESS: char = '\u{E776}';
     pub const EDIT: char = '\u{E70F}';
+    pub const QR: char = '\u{ED14}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
     pub const HOTSPOT: char = '\u{E88A}';
@@ -140,24 +143,65 @@ pub struct Sprite {
     pub key: String,
     pub r: Rect,
     pub draw: Drawn,
+    pub badge: Option<Badge>,
     pub magnify: bool,
 }
 #[derive(Clone)]
+pub enum Badge {
+    Picture(Rc<Bitmap>),
+    Number(String),
+}
+impl PartialEq for Badge {
+    fn eq(&self, o: &Self) -> bool {
+        match (self, o) {
+            (Badge::Picture(a), Badge::Picture(b)) => Rc::ptr_eq(a, b),
+            (Badge::Number(a), Badge::Number(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+impl Badge {
+    pub fn place(&self, icon: Rect) -> Rect {
+        let n = (icon.w * 0.62).round();
+        let (w, h) = match self {
+            Badge::Number(t) if t.is_empty() => (n * 0.65, n * 0.65),
+            Badge::Number(t) => (n * [1.0, 1.0, 1.25, 1.6][t.len().min(3)], n),
+            Badge::Picture(_) => (n, n),
+        };
+        rect((icon.right() + icon.w * 0.2 - w).round(), (icon.y - icon.w * 0.16).round(), w.round(), h.round())
+    }
+    pub fn draw(&self, p: &Painter, r: Rect) {
+        match self {
+            Badge::Picture(b) => p.image_fit(b, r, 1.0),
+            Badge::Number(t) => {
+                p.fill(r, r.h / 2.0, BADGE);
+                p.text(t, r, Ui::style(r.h * 0.68, 700, Color::WHITE, Align::Center));
+            }
+        }
+    }
+}
+const BADGE: Color = smooth_core::color::rgb(0xd92d3a);
+
+#[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
-    Badged(Box<Drawn>, Rc<Bitmap>),
     Letter(String),
     Dot(Color),
     Mark,
+    Squares,
+}
+impl Drawn {
+    pub fn turns(&self) -> bool {
+        matches!(self, Drawn::Mark | Drawn::Squares)
+    }
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
         match (self, o) {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
-            (Drawn::Badged(a, x), Drawn::Badged(b, y)) => Rc::ptr_eq(x, y) && a == b,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) => true,
             _ => false,
         }
     }
@@ -183,6 +227,7 @@ pub struct Fan {
 #[derive(Default, Clone)]
 pub struct Out {
     pub spots: Vec<Spot>,
+    pub pin_cells: Vec<Rect>,
     pub body: Option<(Rect, f32)>,
     pub follow: Option<f32>,
     pub lit: Option<Lit>,
@@ -264,7 +309,22 @@ impl<'a, 'p> Ui<'a, 'p> {
         h
     }
     pub fn card(&self, r: Rect) {
-        self.p.fill(r, 16.0, self.c.card);
+        self.plate(r, 16.0, self.c.card);
+    }
+    pub fn plate(&self, r: Rect, radius: f32, col: Color) {
+        plate(self.p, &self.c, r, radius, col);
+    }
+    pub fn chosen(&self, r: Rect, radius: f32, strength: f32) {
+        match self.c.edge {
+            Some(_) => self.p.stroke(r.inset(1.0, 1.0), radius - 1.0, 2.0, self.c.accent),
+            None => self.p.fill(r, radius, self.c.accent.alpha(strength)),
+        }
+    }
+    pub fn wash(&self, r: Rect, radius: f32, tint: Color, to: f32) {
+        match self.c.edge {
+            Some(_) => self.plate(r, radius, self.c.card),
+            None => self.p.fill_gradient(r, radius, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(to))], true),
+        }
     }
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
         self.out.spots.push(Spot {
@@ -285,7 +345,9 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         self.p.icon(glyph, r, 15.0, self.c.dim);
-        self.spot(r, label, r.h / 2.0, act)
+        let s = self.spot(r, label, r.h / 2.0, act);
+        s.tip = Some(label.into());
+        s
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {
@@ -294,7 +356,11 @@ impl<'a, 'p> Ui<'a, 'p> {
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
         let q = (r.h / 2.0).min(14.0);
-        self.p.fill(r, q, bg);
+        if kind == Kind::Normal {
+            self.plate(r, q, bg);
+        } else {
+            self.p.fill(r, q, bg);
+        }
         match glyph {
             Some(gl) if label.is_empty() => self.p.icon(gl, r, 14.0, fg),
             Some(gl) => {
@@ -314,7 +380,11 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
         let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
-        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
+        if on {
+            self.p.fill(t, 12.0, self.c.accent);
+        } else {
+            self.plate(t, 12.0, self.c.track);
+        }
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
@@ -327,14 +397,14 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn charging_meter(&mut self, r: Rect, value: f32, color: Color) {
         self.meter(r, value, color);
-        if value > 0.0 && self.st.look.animations {
+        if value > 0.0 && self.st.moves() && !self.st.saving() {
             self.out.glows.push((filled(r, value), color));
         }
     }
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, shown: &str, label: &str, slide: Slide) -> &mut Spot {
         let v = value.clamp(0.0, 1.0);
         let q = r.h / 2.0;
-        self.p.fill(r, q, self.c.track);
+        self.plate(r, q, self.c.track);
         let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
         self.p.fill(fill, q, self.c.accent);
         if let Some(gl) = glyph {
@@ -358,22 +428,34 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.choices(r, items, !self.ctx.flat);
     }
     fn choices(&mut self, r: Rect, items: &[(String, bool, Act)], slides: bool) {
-        self.p.fill(r, 12.0, self.c.well);
-        let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
-        for ((label, on, act), cell) in items.iter().zip(cells) {
+        self.plate(r, 12.0, self.c.well);
+        let (back, ink) = if self.c.edge.is_some() { (self.c.accent, self.c.on_accent) } else { (self.c.raised, self.c.text) };
+        let mut left = r.inset(3.0, 3.0);
+        let need: Vec<f32> = items.iter().map(|i| self.p.measure(&i.0, 12.5, 600) + 10.0).collect();
+        let n = items.len() as f32;
+        let even = (left.w - 3.0 * (n - 1.0)) / n;
+        let spare = even - need.iter().sum::<f32>() / n;
+        let fair = spare < 0.0 || need.iter().all(|w| *w <= even);
+        for ((label, on, act), need) in items.iter().zip(need) {
+            let cell = left.cut_left(if fair { even } else { need + spare });
+            left.cut_left(3.0);
             match *on {
-                true if slides => self.out.chosen = Some((cell, 9.5, self.c.raised)),
-                true => self.p.fill(cell, 9.5, self.c.raised),
+                true if slides => self.out.chosen = Some((cell, 9.5, back)),
+                true => self.p.fill(cell, 9.5, back),
                 false => {}
             }
-            self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
+            self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { ink } else { self.c.dim });
             let s = self.spot(cell, label, 9.5, act.clone());
             s.role = Role::Radio(*on);
         }
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
+        let q = (r.h / 2.0).min(14.0);
+        self.plate(r, q, if on { self.c.raised } else { self.c.well });
+        if on && self.c.edge.is_some() {
+            self.chosen(r, q, 0.0);
+        }
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
@@ -388,13 +470,18 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         self.edit(a, f, placeholder, size);
     }
-    pub fn edit(&mut self, a: Rect, f: Field, placeholder: &str, size: f32) {
+    pub fn edit(&mut self, mut a: Rect, f: Field, placeholder: &str, size: f32) {
         let empty = Default::default();
         let t = self.st.drafts.get(&f).unwrap_or(&empty);
         let on = self.st.field == Some(f);
         let secret = self.st.masked(f);
         let mask = |s: String| if secret { "•".repeat(s.chars().count()) } else { s };
         let shown = mask(if on { t.display_text() } else { t.text.clone() });
+        if f == Field::FolderName {
+            let label = if shown.is_empty() { placeholder } else { &shown };
+            let pad = ((a.w - self.p.measure(label, size, 400)) / 2.0).max(0.0);
+            a.cut_left(pad);
+        }
         if shown.is_empty() {
             self.text(placeholder, a, size, 400, self.c.faint);
         }
@@ -524,13 +611,22 @@ fn icon(p: &Painter, c: &Palette, b: &Bitmap, r: Rect, opacity: f32) {
     }
     p.image_fit(b, r, opacity);
 }
+fn plate(p: &Painter, c: &Palette, r: Rect, radius: f32, col: Color) {
+    match c.edge {
+        Some(e) => {
+            p.fill(r, radius, c.solid);
+            p.stroke(r, radius, 1.0, e);
+        }
+        None => p.fill(r, radius, col),
+    }
+}
+
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
-    p.fill(r, r.h * 0.26, c.track);
+    plate(p, c, r, r.h * 0.26, c.track);
     let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
-const BADGE: f32 = 0.56;
 const MARK: f32 = 0.72;
 
 const PANE: [Step; 10] = [
@@ -569,14 +665,16 @@ pub fn mark(p: &Painter, c: &Palette, r: Rect) {
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => icon(p, c, b, r, *o),
-        Drawn::Badged(d, b) => {
-            draw_sprite(p, c, d, r);
-            let s = r.h * BADGE;
-            p.image_fit(b, rect(r.right() - s, r.y, s, s), 1.0);
-        }
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Mark => mark(p, c, r.center(r.h * MARK, r.h * MARK)),
+        Drawn::Squares => {
+            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let s = r.h * 0.285;
+                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
+                p.fill(q, 0.0, c.text);
+            }
+        }
     }
 }
 
@@ -625,6 +723,10 @@ pub mod tests {
     }
     impl Easel {
         pub fn new() -> Self {
+            static STAYS: std::sync::Once = std::sync::Once::new();
+            STAYS.call_once(|| {
+                let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+            });
             let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
             let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
             Self { gfx: smooth_compose::Gfx::new().unwrap(), _queue }

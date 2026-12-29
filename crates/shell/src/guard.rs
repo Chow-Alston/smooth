@@ -1,5 +1,5 @@
 use smooth_core::config::{Config, Minimise};
-use smooth_platform::{pointer, taskbar, util, wins};
+use smooth_platform::{indicator, pointer, taskbar, util, wins};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -36,7 +36,12 @@ fn again(code: u32, lived: Duration, before: u32) -> Option<u32> {
 
 pub fn restore() {
     pointer::restore();
+    indicator::restore();
+    let rooms = taskbar::hidden().then(taskbar::Rooms::now);
     taskbar::restore();
+    if let Some(rooms) = rooms {
+        rooms.follow_soon();
+    }
 }
 pub fn give_back(time: Duration) {
     pointer::restore();
@@ -68,7 +73,7 @@ pub fn watch(pid: u32) {
     if !running() {
         wins::peek(None);
         if Config::load(&crate::app::file("config.toml")).look.minimise == Minimise::Genie && std::env::var_os("SMOOTH_TEST").is_none() {
-            wins::Lister::default().list().iter().for_each(|(w, _)| wins::animates(w.hwnd, true));
+            wins::Lister::default().list(true).iter().for_each(|(w, _)| wins::animates(w.hwnd, true));
         }
     }
     put_back();

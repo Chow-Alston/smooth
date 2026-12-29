@@ -1,16 +1,21 @@
+use smooth_core::color::{rgb, Contrast};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::Time::*;
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
@@ -117,7 +122,41 @@ pub fn utf16(b: &[u8]) -> String {
     text(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>())
 }
 pub fn win11() -> bool {
-    reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse::<u32>().ok()).is_some_and(|b| b >= 22000)
+    build() >= 22000
+}
+pub fn build() -> u32 {
+    static BUILD: OnceLock<u32> = OnceLock::new();
+    *BUILD.get_or_init(|| reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse().ok()).unwrap_or(0))
+}
+pub fn live_glass() -> bool {
+    win11() || build() >= 19041 && !BLIND.load(Ordering::Relaxed)
+}
+static BLIND: AtomicBool = AtomicBool::new(false);
+pub fn see_behind(h: isize) -> bool {
+    #[repr(C)]
+    struct Accent {
+        state: i32,
+        flags: u32,
+        colour: u32,
+        animation: u32,
+    }
+    #[repr(C)]
+    struct Attribute {
+        which: u32,
+        data: *mut Accent,
+        size: usize,
+    }
+    type Set = unsafe extern "system" fn(HWND, *mut Attribute) -> BOOL;
+    let mut accent = Accent { state: 5, flags: 0, colour: 0, animation: 0 };
+    let mut what = Attribute { which: 19, data: &mut accent, size: size_of::<Accent>() };
+    let ok = !win11()
+        && live_glass()
+        && unsafe {
+            let set = GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("SetWindowCompositionAttribute")));
+            set.is_some_and(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(f)(hwnd(h), &mut what).as_bool())
+        };
+    BLIND.store(!ok, Ordering::Relaxed);
+    ok
 }
 pub fn reg_set_text(root: HKEY, path: &str, name: &str, value: &str) -> Result<()> {
     let v: Vec<u16> = value.encode_utf16().chain([0]).collect();
@@ -156,6 +195,15 @@ pub fn decimal_comma() -> bool {
 }
 pub fn thousand_points() -> bool {
     reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sThousand").is_some_and(|d| d == ".")
+}
+
+fn region(what: u32) -> String {
+    let mut b = [0u16; 80];
+    unsafe { windows::Win32::Globalization::GetLocaleInfoEx(PCWSTR::null(), what, Some(&mut b)) };
+    text(&b)
+}
+pub fn first_day() -> usize {
+    region(windows::Win32::Globalization::LOCALE_IFIRSTDAYOFWEEK).parse().unwrap_or(0)
 }
 
 pub fn short_date(d: smooth_core::date::Date) -> String {
@@ -215,6 +263,20 @@ pub fn set_all_dark(dark: bool) {
     look_changed(1000);
 }
 
+pub fn contrast() -> Option<Contrast> {
+    unsafe {
+        let mut h = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST, h.cbSize, Some(&mut h as *mut _ as _), Default::default()).ok()?;
+        let c = |i| rgb(GetSysColor(i).swap_bytes() >> 8);
+        h.dwFlags.contains(HCF_HIGHCONTRASTON).then(|| Contrast {
+            window: c(COLOR_WINDOW),
+            text: c(COLOR_WINDOWTEXT),
+            highlight: c(COLOR_HIGHLIGHT),
+            highlight_text: c(COLOR_HIGHLIGHTTEXT),
+            link: c(COLOR_HOTLIGHT),
+        })
+    }
+}
 pub fn system_look() -> SystemLook {
     unsafe {
         let mut anim = BOOL(1);
@@ -341,7 +403,8 @@ pub fn open(target: &str) -> bool {
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     unsafe {
-        let r = ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
+        let owner = admin.then(|| GetForegroundWindow()).filter(|w| crate::wins::pid(*w) == GetCurrentProcessId());
+        let r = ShellExecuteW(owner, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
         r.0 as isize > 32
     }
 }
@@ -409,12 +472,44 @@ pub fn explorer() -> String {
     unsafe { GetSystemWindowsDirectoryW(Some(&mut b)) };
     format!("{}\\explorer.exe", text(&b))
 }
-pub fn on_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).filter(|d| d.is_absolute()).map(|d| d.join(name)).find(|p| p.is_file())
+pub fn files() -> String {
+    let taken = |class: &str| reg_text(HKEY_CLASSES_ROOT, &format!(r"{class}\shell\open\command"), "").is_some_and(|c| !by_explorer(&c));
+    let home = std::env::var("USERPROFILE").ok().filter(|p| Path::new(p).is_dir());
+    home.filter(|_| taken("Folder") || taken("Directory")).unwrap_or_else(explorer)
+}
+fn by_explorer(command: &str) -> bool {
+    let program = smooth_core::removal::split(command, |p| Path::new(p).is_file()).0.to_lowercase();
+    program.is_empty() || program.rsplit(['\\', '/']).next() == Some("explorer.exe")
 }
 pub fn reveal(path: &str) {
     run(&explorer(), &format!("/select,\"{path}\""), false);
+}
+
+pub fn empty_recycle_bin() {
+    for_dialogs();
+    unsafe {
+        let _ = SHEmptyRecycleBinW(None, None, 0);
+    }
+}
+pub fn recycle(files: &[String]) -> bool {
+    if files.is_empty() || !files.iter().all(|f| can_go(f)) {
+        return false;
+    }
+    for_dialogs();
+    let list: Vec<u16> = files.iter().flat_map(|f| f.encode_utf16().chain([0])).chain([0]).collect();
+    let flags = FOF_ALLOWUNDO | FOF_WANTNUKEWARNING;
+    let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(list.as_ptr()), fFlags: flags.0 as u16, ..Default::default() };
+    unsafe { SHFileOperationW(&mut op) == 0 && !op.fAnyOperationsAborted.as_bool() }
+}
+fn can_go(file: &str) -> bool {
+    let p = Path::new(file);
+    p.is_absolute() && p.file_name().is_some()
+}
+fn for_dialogs() {
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
 }
 
 pub fn foreground(w: HWND) {
@@ -438,6 +533,16 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+pub fn end_thread() -> ! {
+    unsafe { ExitThread(0) }
+}
+pub fn end_process(code: u32) -> ! {
+    unsafe {
+        let _ = TerminateProcess(GetCurrentProcess(), code);
+    }
+    std::process::abort()
+}
+
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -447,6 +552,45 @@ pub fn process_path(pid: u32) -> Option<String> {
         r.ok()?;
         Some(String::from_utf16_lossy(&b[..n as usize]))
     }
+}
+pub fn started(pid: u32) -> Option<SystemTime> {
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut from, mut to, mut kernel, mut user) = Default::default();
+        let r = GetProcessTimes(p, &mut from, &mut to, &mut kernel, &mut user);
+        let mut code = 0;
+        let ended = GetExitCodeProcess(p, &mut code).is_err() || code != STILL_ACTIVE.0 as u32;
+        let _ = CloseHandle(p);
+        r.ok()?;
+        if ended {
+            return None;
+        }
+        let t = (from.dwHighDateTime as u64) << 32 | from.dwLowDateTime as u64;
+        UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(t.checked_sub(EPOCH as u64 * 10_000_000)? * 100))
+    }
+}
+pub fn ancestry(pid: u32) -> Vec<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut all = std::collections::HashMap::new();
+    unsafe {
+        if let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut more = Process32FirstW(s, &mut e).is_ok();
+            while more {
+                if !text(&e.szExeFile).eq_ignore_ascii_case("explorer.exe") {
+                    all.insert(e.th32ProcessID, e.th32ParentProcessID);
+                }
+                more = Process32NextW(s, &mut e).is_ok();
+            }
+            let _ = CloseHandle(s);
+        }
+    }
+    let (mut out, mut at) = (vec![], pid);
+    while let Some(parent) = all.remove(&at) {
+        out.push(at);
+        at = parent;
+    }
+    out
 }
 pub fn sha256(b: &[u8]) -> String {
     use windows::Win32::Security::Cryptography::*;
@@ -475,6 +619,26 @@ pub fn user_name() -> String {
         }
     }
     std::env::var("USERNAME").unwrap_or_default()
+}
+
+pub fn account_picture() -> Option<String> {
+    let key = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\{}", own_sid()?);
+    ["Image192", "Image208", "Image240", "Image448", "Image96"].into_iter().filter_map(|n| reg_text(HKEY_LOCAL_MACHINE, &key, n)).find(|p| Path::new(p).is_file())
+}
+fn own_sid() -> Option<String> {
+    use windows::Win32::Security::*;
+    unsafe {
+        let mut t = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut t).ok()?;
+        let mut b = [0u64; 16];
+        let r = GetTokenInformation(t, TokenUser, Some(b.as_mut_ptr() as _), size_of_val(&b) as u32, &mut 0);
+        let _ = CloseHandle(t);
+        r.ok()?;
+        let sid = (*(b.as_ptr() as *const TOKEN_USER)).User.Sid;
+        let who = (*GetSidIdentifierAuthority(sid)).Value.iter().fold(0, |n, b| n << 8 | *b as u64);
+        let parts = (0..*GetSidSubAuthorityCount(sid) as u32).map(|i| *GetSidSubAuthority(sid, i));
+        Some(parts.fold(format!("S-1-{who}"), |s, p| format!("{s}-{p}")))
+    }
 }
 
 pub mod session {
@@ -613,12 +777,22 @@ mod tests {
         assert_eq!(expand(r"%smooth_word%\a 5% %no_such_word% b"), r"x y\a 5% %no_such_word% b");
     }
     #[test]
+    fn no_whole_drive_goes_to_the_recycle_bin() {
+        assert!([r"C:\a.txt", r"D:\Old things\", r"\\server\share\a.txt"].iter().all(|f| super::can_go(f)));
+        assert!(![r"D:\", "D:", r"\\server\share", r"\\server\share\", "a.txt", r"\a.txt", r"D:\a\..", ""].iter().any(|f| super::can_go(f)));
+    }
+    #[test]
     fn a_file_that_is_too_long_is_not_read() {
         let p = std::env::temp_dir().join(format!("smooth-read-{}", std::process::id()));
         std::fs::write(&p, "12345").unwrap();
         assert_eq!((super::read_up_to(&p, 5).as_deref(), super::read_up_to(&p, 4)), (Some("12345"), None));
         std::fs::remove_file(&p).unwrap();
         assert_eq!(super::read(&p), None);
+    }
+    #[test]
+    fn the_number_of_the_account_is_the_one_in_the_registry() {
+        let sid = super::own_sid().unwrap();
+        assert!(!super::reg_keys(super::HKEY_USERS, &sid).is_empty());
     }
     #[test]
     fn knows_the_language_of_windows() {
@@ -637,8 +811,15 @@ mod tests {
         for f in ["cmd.exe", "taskmgr.exe", "DisplaySwitch.exe", r"WindowsPowerShell\v1.0\powershell.exe"].map(super::system).into_iter().chain([super::explorer()]) {
             assert!(std::path::Path::new(&f).is_absolute() && std::path::Path::new(&f).is_file(), "{f}");
         }
-        assert_eq!(super::on_path("cmd.exe").and_then(|p| p.file_name().map(|n| n.to_os_string())), Some("cmd.exe".into()));
-        assert_eq!(super::on_path("no-such-program.exe"), None);
+    }
+    #[test]
+    fn folders_may_belong_to_another_program() {
+        for ours in [r"%SystemRoot%\Explorer.exe", r#""C:\Windows\explorer.exe" /root,"%1""#, "explorer.exe", ""] {
+            assert!(super::by_explorer(ours), "{ours}");
+        }
+        for other in [r#""C:\Program Files\Arke\arke.exe" "%1""#, r#"D:\Apps\arke.exe "%1""#] {
+            assert!(!super::by_explorer(other), "{other}");
+        }
     }
     #[test]
     fn sums() {

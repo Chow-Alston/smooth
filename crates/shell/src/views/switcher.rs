@@ -75,6 +75,7 @@ pub fn draw(ui: &mut Ui) {
     }
     let (cols, w, h) = grid(st.switch.room(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;
+    let mut close = None;
     for (i, hwnd) in st.switch.iter().enumerate() {
         let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { continue };
         let id = st.owner.get(hwnd).cloned().unwrap_or_default();
@@ -86,20 +87,25 @@ pub fn draw(ui: &mut Ui) {
         }
         let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
         s.role = Role::Radio(on);
-        s.glow = None;
+        s.glow = st.cfg.switcher.by_click.then_some(16.0);
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
-        if i < 9 {
+        if st.pointed == Some(*hwnd) {
+            close = Some((t.cut_right(24.0).center(24.0, 24.0), format!("{} {}", tr("Close"), win.title), *hwnd));
+        } else if i < 9 {
             ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
         }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
-        ui.p.fill(shot, 11.0, c.card);
+        ui.plate(shot, 11.0, c.card);
         if win.minimized {
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
         }
         ui.out.thumbs.push((*hwnd, shot));
+    }
+    if let Some((r, label, hwnd)) = close {
+        ui.icon_button(r, g::CLOSE, &label, Act::CloseWindow(hwnd));
     }
 }
 
@@ -152,17 +158,27 @@ mod tests {
     use crate::ui::tests::{screen, state, Easel};
     use smooth_core::places::Places;
     fn drawn(st: &mut State, windows: &[(isize, &str, bool)]) -> Vec<isize> {
+        out(st, windows).thumbs.iter().map(|t| t.0).collect()
+    }
+    fn out(st: &mut State, windows: &[(isize, &str, bool)]) -> Out {
         for &(hwnd, id, minimized) in windows {
             st.wins.push(smooth_platform::wins::Win { hwnd, title: "Files".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized, monitor: 0 });
             st.owner.insert(hwnd, id.into());
         }
         st.switch = Places::of(windows.iter().map(|w| w.0).collect());
         let ctx = screen(1080.0);
-        Easel::new().draw(st, ctx, size(st, ctx), draw).thumbs.iter().map(|t| t.0).collect()
+        Easel::new().draw(st, ctx, size(st, ctx), draw)
     }
     #[test]
     fn minimized_windows_have_a_picture_too() {
         assert_eq!(drawn(&mut state(), &[(1, "", false), (2, "", true)]), [1, 2]);
+    }
+    #[test]
+    fn the_window_under_the_pointer_can_be_closed() {
+        let mut st = state();
+        st.pointed = Some(1);
+        let is = out(&mut st, &[(1, "", false), (2, "", false)]).spots.into_iter().map(|s| s.act).collect::<Vec<_>>();
+        assert!(matches!(is[..], [Act::Window(1), Act::Window(2), Act::CloseWindow(1)]), "the windows keep their places");
     }
     #[test]
     fn a_chosen_icon_is_shown_here_too() {
@@ -171,7 +187,7 @@ mod tests {
         drawn(&mut st, &[(1, "a", false), (2, "b", false)]);
         let mut asked: Vec<String> = st.wanted.borrow_mut().drain().collect();
         asked.sort();
-        assert_eq!(asked, [r"C:\a.png", "b"]);
+        assert_eq!(asked, [r"C:\a.png", "a", "b"], "its own one as well, until the chosen one is there");
     }
 
     #[test]

@@ -137,7 +137,7 @@ impl App {
         let usual = self.st.cfg.alerts.remind;
         let own = self.st.own.iter().map(|e| (e.start, e.title.as_str(), e.remind, None));
         let tools = self.st.tool_reminders();
-        let feeds = self.st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str(), Remind::Usual, None));
+        let feeds = self.st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str(), Remind::Usual, e.link.clone().map(|l| To::Event(Some(l)))));
         let falls = |x: &(i64, &str, Remind, Option<To>)| x.2.at(x.0, usual).is_some_and(|t| falls(t, &passed));
         let mut soon: Vec<(i64, String, Option<To>)> = own.chain(feeds).chain(tools).filter(falls).map(|(start, title, _, to)| (start, title.into(), to)).collect();
         soon.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
@@ -159,6 +159,9 @@ impl App {
         }
     }
     fn remind(&mut self, start: i64, title: &str, to: To) {
+        if self.shared() {
+            return;
+        }
         let (now, day) = (self.st.now, Date::of(start));
         let all_day = minutes(start) == 0;
         let lead = match day.days() - Date::of(now).days() {

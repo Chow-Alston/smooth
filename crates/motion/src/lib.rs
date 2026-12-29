@@ -207,6 +207,9 @@ impl Motion {
     pub fn sink(&self) -> Option<Spring> {
         self.spring(18.0, 1.0)
     }
+    pub fn run_up(&self, near: f32) -> Option<f32> {
+        self.sink().filter(|_| self.style != Style::Calm).map(|s| s.omega * (0.36 + 0.22 * near))
+    }
     pub fn sinking(&self) -> Duration {
         self.time(260.0)
     }
@@ -294,6 +297,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_bar_lifts_a_little_and_leaves_as_soon_as_before() {
+        for rate in [0.72, 1.0, 1.4] {
+            let m = Motion { rate, ..Default::default() };
+            for (near, height) in [(0.0, 2.0..4.0), (1.0, 5.0..8.0)] {
+                let at = |part| m.sink().unwrap().sample(0.0, -76.0 * m.run_up(near).unwrap(), 76.0, m.sinking().as_secs_f32() * part);
+                assert!(height.contains(&-at(0.08).0), "{:?}", at(0.08));
+                assert!(at(0.25).1 > 0.0, "on its way after a quarter of the time");
+                assert!((0.9..=1.0).contains(&(at(1.0).0 / 76.0)));
+            }
+        }
+        for m in [Motion { reduced: true, ..Default::default() }, Motion { style: Style::Calm, ..Default::default() }] {
+            assert_eq!(m.run_up(1.0), None);
+        }
+    }
     #[test]
     fn it_is_there_when_it_says_so() {
         let t0 = Instant::now();

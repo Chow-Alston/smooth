@@ -1,12 +1,12 @@
 use crate::gfx::{Gfx, Layer};
-use crate::glass::{fade, go, put, span, ui_color};
+use crate::glass::{fade, go, put, single, span, ui_color};
 use crate::painter::TextStyle;
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
@@ -33,12 +33,31 @@ pub fn glide(v: &impl Interface, x: f32, y: f32, on: Option<Spring>) -> Result<(
     }
 }
 
+pub fn push(v: &impl Interface, y: f32, speed: f32, s: Spring) -> Result<()> {
+    let v: CompositionObject = v.cast()?;
+    let a = v.Compositor()?.CreateSpringScalarAnimation()?;
+    a.SetDampingRatio(s.zeta)?;
+    a.SetPeriod(span(s.period()))?;
+    a.SetInitialVelocity(speed)?;
+    a.SetFinalValue(&single(y)?)?;
+    v.StartAnimation(h!("Offset.Y"), &a)
+}
+
+pub(crate) fn round_clip(c: &Compositor, r: Rect, radius: f32) -> Result<CompositionGeometricClip> {
+    let geo = c.CreateRoundedRectangleGeometry()?;
+    geo.SetOffset(v2(r.x, r.y))?;
+    geo.SetSize(v2(r.w, r.h))?;
+    let q = radius.min(r.w / 2.0).min(r.h / 2.0);
+    geo.SetCornerRadius(v2(q, q))?;
+    c.CreateGeometricClipWithGeometry(&geo)
+}
+
 pub struct Frame {
     pub visual: ShapeVisual,
     geo: CompositionRoundedRectangleGeometry,
     shape: CompositionSpriteShape,
     line: f32,
-    at: Cell<Option<Rect>>,
+    at: Cell<Option<(Rect, Option<Instant>)>>,
 }
 
 impl Frame {
@@ -66,10 +85,17 @@ impl Frame {
         }
     }
     pub fn at(&self) -> Option<Rect> {
-        self.at.get()
+        self.at.get().filter(|a| a.1.is_none()).map(|a| a.0)
+    }
+    pub fn seen(&self) -> Option<Rect> {
+        self.at.get().filter(|a| a.1.is_none_or(|end| Instant::now() < end)).map(|a| a.0)
     }
     pub fn go(&self, r: Rect, radius: f32, on: Option<Spring>, time: Duration) -> Result<()> {
-        let was = self.at.replace(Some(r));
+        let (was, shown) = (self.seen(), self.at().is_some());
+        self.at.set(Some((r, None)));
+        if !shown {
+            fade(&self.visual, None, 1.0, time, Duration::ZERO)?;
+        }
         if was == Some(r) {
             return Ok(());
         }
@@ -85,9 +111,6 @@ impl Frame {
                 Self::parts(a).into_iter().try_for_each(|(n, v)| put(&self.geo, n, v))?;
             }
         }
-        if was.is_none() {
-            fade(&self.visual, None, 1.0, time, Duration::ZERO)?;
-        }
         Ok(())
     }
     fn shape_to(&self, a: Rect, on: Spring) -> Result<()> {
@@ -98,16 +121,22 @@ impl Frame {
     }
     pub fn squeeze(&self, by: f32, on: Option<Spring>) -> Result<()> {
         let i = self.line / 2.0 + by;
-        match (self.at.get(), on) {
+        match (self.at(), on) {
             (Some(r), Some(s)) => self.shape_to(r.inset(i, i), s),
             _ => Ok(()),
         }
     }
     pub fn hide(&self, time: Duration) -> Result<()> {
-        if self.at.take().is_some() {
-            fade(&self.visual, None, 0.0, time, Duration::ZERO)?;
+        self.hide_after(time, Duration::ZERO)
+    }
+    pub fn hide_after(&self, time: Duration, wait: Duration) -> Result<()> {
+        let Some((r, end)) = self.at.get() else { return Ok(()) };
+        let gone = Instant::now() + wait + time;
+        if end.is_some_and(|t| t <= gone) {
+            return Ok(());
         }
-        Ok(())
+        self.at.set(Some((r, Some(gone))));
+        fade(&self.visual, None, 0.0, time, wait)
     }
 }
 
@@ -402,9 +431,10 @@ impl Lens {
         props.InsertScalar(h!("k"), 0.0)?;
         Ok(Lens { props })
     }
-    pub fn attach(&self, v: &Visual, reach: f32, max: f32) -> Result<()> {
+    pub fn attach(&self, v: &Visual, reach: f32, max: f32, down: bool) -> Result<()> {
         let c = v.Compositor()?;
-        let near = "Max(0, 1 - Abs(this.Target.Offset.X + this.Target.Size.X / 2 - l.x) / r)";
+        let d = if down { 'Y' } else { 'X' };
+        let near = format!("Max(0, 1 - Abs(this.Target.Offset.{d} + this.Target.Size.{d} / 2 - l.x) / r)");
         let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1)")))?;
         e.SetReferenceParameter(h!("l"), &self.props)?;
         e.SetScalarParameter(h!("r"), reach)?;

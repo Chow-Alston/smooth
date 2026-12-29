@@ -56,6 +56,10 @@ fn using(what: &str) -> Vec<String> {
     out
 }
 
+pub fn shared() -> bool {
+    crate::wins::presenting() || crate::power::duplicated() || !using("graphicsCaptureProgrammatic").is_empty()
+}
+
 type Watched = Arc<Mutex<Vec<u32>>>;
 
 #[implement(IMFSensorActivitiesReportCallback)]

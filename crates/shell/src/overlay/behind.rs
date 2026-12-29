@@ -56,7 +56,7 @@ impl Overlay {
     pub(super) fn glass(&self, now: Instant) -> Option<Rect> {
         let seen = |i: Island| self.side.shows(i) || self.carriers.iter().any(|c| c.0 == i && c.1.seen(now));
         let bar = self.bar.iter().filter(|b| seen(b.0)).map(|b| &b.1);
-        let rest = [&self.pop, &self.sheet, &self.menu, &self.tip, &self.notice, &self.cargo].into_iter().flatten().chain(self.leaving.iter().map(|l| &l.0));
+        let rest = [&self.pop, &self.folder, &self.sheet, &self.menu, &self.tip, &self.notice, &self.cargo].into_iter().flatten().chain(self.leaving.iter().map(|l| &l.0));
         let glass = bar.chain(rest).map(|s| &s.glass).filter(|g| g.visible() || g.leaving());
         area(glass.map(|g| (g.shape(now).rect, g.target().rect)), self.scale, self.style.amount.bend, (self.m.w as f32, self.m.h as f32))
     }

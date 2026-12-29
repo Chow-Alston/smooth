@@ -34,16 +34,19 @@ pub struct Sound {
     pub device: String,
     pub devices: Vec<Device>,
     pub sessions: Vec<Session>,
+    pub stepped: Option<(String, f32)>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Refresh,
     Volume(f32),
     Step(i32),
+    Chime,
     ToggleMute,
     Microphones(bool),
     Device(String),
     Session(String, f32),
+    SessionStep(String, i32),
     SessionMute(String, bool),
     App(Turn),
     Watch(bool),
@@ -343,8 +346,18 @@ impl Ears {
     }
 }
 
-pub fn chime() {
-    let _ = unsafe { PlaySoundW(w!("SystemDefault"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT) };
+fn chime() {
+    let _ = unsafe { PlaySoundW(w!("SystemDefault"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM) };
+}
+pub fn ring(on: bool) {
+    let file = HSTRING::from(crate::util::system("..\\Media\\Alarm01.wav"));
+    let _ = unsafe {
+        if on {
+            PlaySoundW(&file, None, SND_FILENAME | SND_ASYNC)
+        } else {
+            PlaySoundW(None, None, SND_PURGE)
+        }
+    };
 }
 
 pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
@@ -382,6 +395,7 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                     }
                 }
             }
+            let mut moved = None;
             if let Some((d, v, _)) = &open {
                 match &next {
                     Cmd::Volume(x) => {
@@ -394,6 +408,11 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                         let _ = v.SetMasterVolumeLevelScalar(x, std::ptr::null());
                         let _ = v.SetMute(x <= SILENT, std::ptr::null());
                     }
+                    Cmd::Chime => {
+                        if v.GetMute().is_ok_and(|m| !m.as_bool()) {
+                            chime();
+                        }
+                    }
                     Cmd::ToggleMute => {
                         let m = v.GetMute().is_ok_and(|m| m.as_bool());
                         let _ = v.SetMute(!m, std::ptr::null());
@@ -402,6 +421,14 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                         for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
                             let _ = s.SetMasterVolume(x.clamp(0.0, 1.0), std::ptr::null());
                             let _ = s.SetMute(false, std::ptr::null());
+                        }
+                    }
+                    Cmd::SessionStep(exe, n) => {
+                        for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
+                            let x = stepped(s.GetMasterVolume().unwrap_or(1.0), *n);
+                            let _ = s.SetMasterVolume(x, std::ptr::null());
+                            let _ = s.SetMute(x <= SILENT, std::ptr::null());
+                            moved = Some((exe.clone(), x));
                         }
                     }
                     Cmd::SessionMute(exe, m) => {
@@ -443,8 +470,13 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now =
-                Sound { device: id, devices: devices(&e).unwrap_or_default(), deaf: (!ears.is_empty()).then(|| ears.iter().all(|x| x.0.GetMute().is_ok_and(|m| m.as_bool()))), ..Default::default() };
+            let mut now = Sound {
+                device: id,
+                devices: devices(&e).unwrap_or_default(),
+                deaf: (!ears.is_empty()).then(|| ears.iter().all(|x| x.0.GetMute().is_ok_and(|m| m.as_bool()))),
+                stepped: moved,
+                ..Default::default()
+            };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
@@ -471,6 +503,7 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                     (Cmd::Session(a, _), Cmd::Session(b, _)) if a == b => next = c,
                     (Cmd::Step(a), Cmd::Step(b)) => next = Cmd::Step(a + b),
                     (Cmd::App(a), Cmd::App(b)) if a.app == b.app => next = Cmd::App(Turn { by: a.by + b.by, ..b.clone() }),
+                    (Cmd::SessionStep(a, m), Cmd::SessionStep(b, n)) if a == b => next = Cmd::SessionStep(b.clone(), m + n),
                     _ => {
                         kept = Some(c);
                         break;
@@ -541,6 +574,11 @@ fn rank(app: &str, playing: &[Session], peak: f32, usual: bool) -> (bool, bool, 
     (playing.iter().any(its), usual && peak > 0.0, peak)
 }
 
+fn together(frame: &[f32]) -> f32 {
+    let (sum, loud) = frame.iter().filter(|s| **s != 0.0).fold((0.0, 0), |(sum, n), s| (sum + s, n + 1));
+    sum / loud.max(frame.len().min(2)) as f32
+}
+
 const N: usize = 1024;
 const ELSEWHERE: Duration = Duration::from_secs(2);
 fn capture<E: Ear>(me: u32, app: &str, post: &Post<E::Heard>, flat: &mut bool) -> Result<()> {
@@ -570,7 +608,7 @@ fn capture<E: Ear>(me: u32, app: &str, post: &Post<E::Heard>, flat: &mut bool) -
                 let (mut p, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
                 cap.GetBuffer(&mut p, &mut n, &mut flags, None, None)?;
                 let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || p.is_null();
-                fresh.extend((0..n as usize).map(|i| if silent { 0.0 } else { (0..channels).map(|k| *(p as *const f32).add(i * channels + k)).sum::<f32>() / channels as f32 }));
+                fresh.extend((0..n as usize).map(|i| if silent { 0.0 } else { together(std::slice::from_raw_parts((p as *const f32).add(i * channels), channels)) }));
                 cap.ReleaseBuffer(n)?;
             }
             if let Some(heard) = ear.hear(&fresh, rate) {
@@ -885,6 +923,12 @@ mod tests {
         println!("bass at rest {calm:.3}, with kicks {lively:.3}, surges at {surges:?}");
         assert!(calm < 0.08 && lively > calm * 3.0);
         assert!(surges.len() == 1 && (13.0..13.1).contains(&surges[0]));
+    }
+    #[test]
+    fn music_is_as_loud_on_eight_channels_as_on_two() {
+        assert_eq!(together(&[0.5, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), together(&[0.5, 0.3]));
+        assert_eq!((together(&[0.5, 0.0]), together(&[0.4]), together(&[0.0; 6])), (0.25, 0.4, 0.0));
+        assert!((together(&[0.4; 8]) - 0.4).abs() < 1e-6);
     }
     #[test]
     fn silence_settles_to_exact_zero_and_goes_idle() {
