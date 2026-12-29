@@ -162,9 +162,29 @@ method writes (あ or A) has to be asked of the other window; that waits 100 ms 
 
 Windows keeps the battery of a headset, and of anything with the battery service of Bluetooth, as a property of a device that its driver has made.
 Reading it asks nothing of the device itself. `core/bluetooth.rs` finds out which device that belongs to: both carry the same container number, and only
-without one the names decide. It is read when the quick settings open. While there are rings on the bar, Windows also tells when a device comes or
-goes, and the levels are read then and every ten minutes. Without the rings nothing listens. What makers send in their own way, mostly
-to a receiver in a USB port, is not known to Windows and not shown.
+without one the names decide. It is read when the quick settings open; while the Bluetooth list is open, Windows also tells when a device comes or
+goes. There are no rings beside the clock.
+
+The island *Device charge*, the row in quick settings and the warning are a second way (`platform/charge.rs`, `core/charge`): it also asks receivers
+in a USB port in the language of their maker, and takes what Windows knows for the rest. Every 5 minutes while shown, every 15 for the
+warning alone, never without either.
+
+## Wallpapers
+
+A process of its own, `smooth --live <pid>` (`shell/live.rs`), below normal priority, started by `live::keep` once `live.picture` is set. It ends with the
+main one, or when the picture is taken away. An event named after the guard tells it to read `config.toml` again. Only one runs per data folder.
+
+- `platform/backdrop.rs` puts a window per screen between the picture of Windows and the icons of the desktop, so nothing of the user's is changed.
+  `taken` sees the wallpaper of another program there; ours goes until that is gone.
+- `compose/live.rs` has the lists: `ALL` are shaders (`live/<key>.hlsl`, compiled by `build.rs`, with previews dark and light), `STILLS` are pictures
+  (`still/<key>.jpg`), painted once. New previews: `tools/wallpaper-previews.py`.
+- It draws at `live.rate` (0: that of the screen) and only on screens where the desktop can be seen (`backdrop::seen`, looked at every 250 ms). It rests
+  while locked, with the screen off, in games and full screen, with the battery saver, on battery without `on_battery`, and without animations in Windows.
+- Sound is only heard while `live.music` is on and something moves (`audio::Pulse`: loudness of three bands and the beat).
+- `live.png` is a small copy for the glass and the accent, which would otherwise take the picture of Windows.
+
+While something is dragged, a thread gives one `Msg::Beat` per frame of the screen (`Beat` in `shell/take.rs`), and only the last place of the pointer
+counts. Without a drag it does not exist.
 
 ## Handing on the keyboard
 
@@ -296,7 +316,7 @@ that screen go right below it. A window the taskbar would show does not have tha
 
 `core/search.rs` gives every name points for what was typed: the name itself, its beginning, the beginning of a word, first letters, letters
 with gaps, and least of all one slip of the fingers. Accents do not count in any language. Commands that end a session and the titles of windows
-only match what was typed right. `core/habits.rs` lifts what was chosen before for the same letters.
+only match what was typed right. `core/choices.rs` lifts what was chosen before for the same letters (`core/habits.rs` is the habit tracker, not this).
 
 Pages of the settings and tools of Windows are one short table in `shell/search.rs`, with more words for each in every language. Windows keeps a
 longer list for its own search, but it took 17 seconds to read the first time and is full of things this computer does not have.
@@ -418,6 +438,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 
 | | |
 |---|---|
+| `live.png` | only while a wallpaper of ours is shown: a small copy of it |
 | `config.toml` | settings; read again when somebody else changes it; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `notes.json`, `habits.json`, `subscriptions.json`, `stopwatch.json` | what the tools keep |
@@ -434,13 +455,15 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `claude.json` | the last plan limits Claude Code reported |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
-Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
+Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version. `core/store.rs` also puts
+aside what it cannot read, as `.bad`, `.bad2` and so on, before anything is written over it; callers need not. Of a list only the broken entries are lost.
 
 ## Trying things
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+- `smooth --render live <key or file.hlsl> out.png [light] [time=40] [mouse=x,y] [music=0.5] [screen=2560x1440]` paints a live wallpaper.
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

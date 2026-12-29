@@ -3,6 +3,43 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- Wallpapers: seven still ones and sixteen that move, drawn by Smooth. Choose one under *Settings, Wallpaper*. *None* brings your own picture back.
+- The live wallpapers can follow the mouse and the music. Switch on *React to the mouse* and *React to music* on the same page, where you also set the frame rate. They rest while windows or a game cover them, and on battery unless you switch on *Move on battery*.
+- Islands can be on the left, in the middle or on the right of the bar. Drag them there, or choose under *Settings, Islands*. *As in Windows* under *Settings, Bar* puts Start and the apps on the left and the clock on the right, and *Lock the layout* keeps everything in its place.
+- With several screens, each can have its own bar: none at all, hidden in its own way, or with fewer islands. Choose the screen at the top of *Settings, Bar* and *Settings, Islands*.
+- *Settings, Bar* sets how far the bar is from the edge, puts a strip of glass behind it, and can leave a thin line where it hides.
+- Quick settings have a page of their own, *Settings, Quick settings*, to choose the tiles and their order. New tiles are the dark mode of Windows, *Battery saver* and *Mute microphones*. VPN and airplane mode are now switched right there.
+- The Bluetooth list in quick settings shows how full headphones, mice, keyboards and controllers are, and connects headphones and speakers.
+- The language of the keyboard stands beside the clock as soon as you have more than one. A click lists them all. *Settings, Islands, Keyboard language* changes that, and *Name it in the pill* there takes the place of the old switch under *Notifications*.
+- The clock can show seconds and other dates, and you choose the symbols beside it, under *Settings, Islands*.
+- Drag a file onto an app on the bar and wait: its window comes forward, so that you can drop the file there.
+- Pointing at a preview can show the window whole. Switch on *Peek at windows* under *Settings, Apps and windows*. Windows that stay out of the taskbar can be shown there too.
+- Settings can be saved in a file and loaded from one, under *Settings, Privacy*.
+- The pill can show every new song for a moment. Switch it on under *Settings, Home panel, Music*.
+- Hibernate is in the power menu where Windows offers it, and Shift with Restart opens the recovery options.
+- There is a version for ARM processors, `smooth-arm64.exe`, and *Settings, General, Install Smooth* puts Smooth among your apps.
+
+### Better
+
+- Search forgives one wrong letter, takes names without their accents, and puts first what you chose for the same letters before. It also finds programs that are only on your desktop, and tools of Windows such as Device Manager.
+- Dragging windows of Smooth, cards and sliders keeps step with the refresh rate of the screen.
+- Alt+Tab lists windows by when you last used them.
+- The size is a slider from 70 to 150 %, under *Settings, General*.
+- Events and to-dos understand dates such as "Dentist 5 January", in every language.
+- The settings have new pages: *Islands*, *Apps and windows* and *Quick settings*. What was under *Bar* before is partly there now.
+
+### Fixed
+
+- Smooth could keep one core of the processor busy all the time after windows had been minimised. It rests again.
+- Smooth no longer keeps Windows writing to the disk while there are notifications.
+- Settings, to-dos and the clipboard list are no longer lost when another program holds their file.
+- The Windows key opens our Start also over a game or a program that runs as administrator.
+- Smooth starts on a fresh Windows, without anything else to install.
+
 ## 0.10.0
 
 - New launcher: one field in the middle of the screen for apps, files, settings and sums. Alt+Space opens it. `> ipconfig` runs a command in a terminal, Ctrl+Enter runs it as administrator, and the up arrow brings back earlier ones. Names and paths such as `regedit` or `%appdata%` open too. Under *Settings, Shortcuts, Launcher* you can switch it off or take Ctrl+Space, which programs that need it themselves keep. The shortcut is off in games.

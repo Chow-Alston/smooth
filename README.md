@@ -5,7 +5,7 @@
 
 <p align="center"><a href="https://github.com/basarersek/smooth/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="CHANGELOG.md">What is new</a></p>
 
-<p align="center"><sub>One 7 MB file · no account · no browser inside · free and open source · your Windows taskbar comes back when you quit</sub></p>
+<p align="center"><sub>One 17 MB file · no account · no browser inside · free and open source · your Windows taskbar comes back when you quit</sub></p>
 
 <p align="center"><a href="https://youtu.be/dNYw9PMTtBI"><img src="docs/images/film.webp" width="100%" alt="Play the film on YouTube: This is a taskbar, over the bar on a wallpaper of red and blue light"></a></p>
 
@@ -18,6 +18,14 @@ Open apps and files, work out sums, or run a command with <code>&gt;</code>, all
 <img src="docs/images/fork-launcher.gif" width="100%" alt="Animation: the launcher opens in the middle of the screen and finds apps, files, a sum and a command, all made up">
 
 <sub><kbd>Alt</kbd>+<kbd>Space</kbd>, on by default · <a href="#launcher">more</a></sub>
+
+### Live wallpapers
+
+Sixteen moving wallpapers and seven still ones, drawn by Smooth itself. The moving ones can follow your mouse and your music.
+
+<img src="docs/images/fork-wallpapers.webp" width="100%" alt="Twelve of the wallpapers: glass, light, metal and soft shapes in many colours">
+
+<sub>where: <i>Settings → Wallpaper</i>, off by default · <a href="#wallpapers">more</a></sub>
 
 ### Genie effect
 
@@ -53,11 +61,11 @@ Clear, live glass that bends the windows behind it and moves like a liquid.
 
 ### Your bar, your way
 
-Add mute buttons, merge islands, and see the charge of your devices and the keyboard language.
+Put islands on the left, in the middle or on the right, merge them, add mute buttons, and give every screen a bar of its own.
 
 <img src="docs/images/fork-islands.gif" width="100%" alt="Animation: islands of the bar merge into one capsule, the microphone is muted, and the pill shows the keyboard language and the volume">
 
-<sub>where: <i>Settings → Bar</i> and <i>Notifications</i>, off by default. The charge is in quick settings · <a href="#more-to-adjust">more</a></sub>
+<sub>where: <i>Settings → Bar</i> and <i>Settings → Islands</i> · <a href="#more-to-adjust">more</a></sub>
 
 ### And more
 
@@ -80,11 +88,13 @@ Add mute buttons, merge islands, and see the charge of your devices and the keyb
 
 ## Compared with the original
 
-This version is made from [Smooth 0.6.0 by fursonek](https://github.com/fursonek/smooth), and everything in it is still here.
+This version is made from [Smooth by fursonek](https://github.com/fursonek/smooth). It has everything of its version 0.6.0 and
+[most of what is planned for its 0.7](#more-from-the-original).
 
 | Feature | Smooth 0.6.0 | This version |
 |---|---|---|
 | Launcher | no | yes |
+| Live wallpapers | no | yes |
 | Genie effect | no | yes |
 | 3D cards for Alt+Tab | no | yes |
 | Liquid Glass look | no | yes |
@@ -100,13 +110,14 @@ This version is made from [Smooth 0.6.0 by fursonek](https://github.com/fursonek
 
 ## Install
 
-Smooth needs Windows 11 on a 64 bit Intel or AMD processor. Start the downloaded file like this:
+Smooth needs Windows 11. Take `smooth.exe` for a 64 bit Intel or AMD processor and `smooth-arm64.exe` for an ARM processor. Start the
+downloaded file like this:
 
 | Command | What it does |
 |---|---|
 | `smooth.exe --try` | runs beside the Windows taskbar and changes nothing. Good for a first look |
 | `smooth.exe` | takes the place of the taskbar |
-| `smooth.exe --install` | copies itself to your programs, with a shortcut |
+| `smooth.exe --install` | copies itself to your programs, with a shortcut. *Settings → General → Install Smooth* does the same |
 | `smooth.exe --quit` | ends it |
 | `smooth.exe --uninstall` | removes it. *Installed apps* in Windows does the same |
 
@@ -128,7 +139,8 @@ Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick set
 
 ![The home panel opens from the pill and shows the notifications, then Start opens and finds files, in the dark theme](docs/images/dark.avif)
 
-- **The bar** holds your apps and islands such as the clock, weather, network and AI usage. Drag them to reorder them, the pill too.
+- **The bar** holds your apps and islands such as the clock, weather, network and AI usage. Drag them to reorder them, also to
+  the left or right end of the bar, the pill too.
 - **The pill** shows what matters now: a song, a timer, the next event, a notification or a login code. Click it for the home panel
   with the player, your copied things, to-dos, notifications and the calendar.
 - **Start** finds apps, files and settings, and works out sums.
@@ -150,7 +162,8 @@ Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick set
 | <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | open the [space](#spaces-and-tiling) with that number, once you have saved one |
 | <kbd>Alt</kbd>+<kbd>0</kbd> | arrange the windows of this screen, once you switch it on |
 | wheel over an app on the bar | volume of that app; over the pill, the clock or the volume in quick settings, the volume of the computer |
-| middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
+| middle click on an app | new window by default. Turn on *Settings → Apps and windows → Middle-click to close an app* to close all its windows instead |
+| drag a file onto an app and wait | its window comes forward, or its windows to choose from, so that you can drop the file there |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
@@ -163,19 +176,20 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | Addition | Where to find it |
 |---|---|
 | [Spaces and tiling](#spaces-and-tiling) | *Settings → Spaces*. Tiling is off by default |
+| [Wallpapers](#wallpapers) | *Settings → Wallpaper*. Off by default |
 | [Mail](#mail) | *Settings → Weather and accounts → Mail*. Off by default |
 | [Phone](#phone) | *Settings → Phone*. Off by default |
-| [Tools](#tools) | *Settings → Home panel → Tools*, or *Settings → Bar → Islands*. Off by default |
+| [Tools](#tools) | *Settings → Home panel → Tools*, or *Settings → Islands*. Off by default |
 | [Calls on this computer](#calls-on-this-computer) | *Settings → Notifications → Show calls*. Off by default |
 | [3D cards for Alt+Tab](#3d-cards-for-alttab) | *Settings → Appearance → Look of Alt+Tab*. Off by default |
 | Own menu on the desktop | *Settings → Appearance → Desktop*. Off by default |
 | [Genie Animation](#genie-animation) | *Settings → Appearance → Motion → Minimise effect*. Off by default |
-| Settings button on the bar | *Settings → Bar → Islands → Settings*. Off by default |
-| Mute buttons on the bar | *Settings → Bar → Islands → Microphone and sound*. Off by default |
+| Settings button on the bar | *Settings → Islands → Settings*. Off by default |
+| Mute buttons on the bar | *Settings → Islands → Microphone and sound*. Off by default |
 | Islands that share one capsule | *Settings → Bar → Merge islands*. Off by default |
-| Keyboard language in the pill | *Settings → Notifications → Keyboard language*. Off by default |
+| Keyboard language in the pill | *Settings → Islands → Name it in the pill*. Off by default |
 | Mouse pointers | *Settings → Appearance → Mouse pointer*: three sets in the colours of your theme. Off by default |
-| [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Bar* |
+| [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Islands* |
 | [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files*. *Filter buttons* there are off by default |
 | [Launcher](#launcher) | <kbd>Alt</kbd>+<kbd>Space</kbd>. *Settings → Shortcuts → Launcher*. On by default |
 | [Storage map](#storage-map) | type `storage` in Start, or *Free up space* in the disk widget |
@@ -192,13 +206,28 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | [Calendar travel](#calendar-travel) | home panel, a click on the month |
 | [Reminders and alarms](#reminders-and-alarms) | bell in the calendar, *Settings → Notifications* |
 | [To-dos for agents](#to-dos-for-agents) | *Settings → Privacy*. Off by default |
-| [Shut down timer](#shut-down-timer) | power menu, search, or an island you switch on under *Settings → Bar* |
+| [Shut down timer](#shut-down-timer) | power menu, search, or an island you switch on under *Settings → Islands* |
 | [Silent updates](#silent-updates) | *Settings → About*. On by default |
 | [More to adjust](#more-to-adjust) | *Settings → Appearance*, and the end of every settings page |
 | [Smaller changes](#smaller-changes) | always on |
 
 The pictures are drawn by the program itself with made up data. The animations of the launcher, the search, the bar and the panels
 are put together from such pictures. They are not recordings.
+
+### Wallpapers
+
+*Settings → Wallpaper* has seven still pictures under *Static* and sixteen moving ones under *Live*. Smooth shows them on every screen,
+in front of your own picture. *None* brings yours back.
+
+- **Frame rate:** from 10 pictures a second up to what your screen can show. It starts at 60. Less needs less power.
+- **React to the mouse** and **React to music** are for all live wallpapers, and off by default. For the music Smooth listens to the
+  sound of your PC, turns it into loudness and beat, and keeps nothing of it.
+- **Dark and light:** the live ones have a look for each theme.
+- **They rest** while a game or a film fills the screen, while windows cover the desktop, and while the screen is off or locked. On
+  battery they stand still too, unless you switch on *Move on battery*.
+- **Another program** with a wallpaper of its own, such as Wallpaper Engine, goes first. Smooth then makes room.
+
+![The page Wallpaper with live wallpapers, the frame rate and the switches for the mouse and for music](docs/images/fork-wallpaper-page.webp)
 
 ### Spaces and tiling
 
@@ -273,7 +302,7 @@ It says so once when one of them runs low.
 - It knows devices of many brands, and all those that report their charge to Windows.
 - It only asks, and only devices it knows. It never changes anything on them.
 - You can leave a device out: click the crossed out eye beside it in the panel. It then gives no warning about a low charge either.
-  *Show again* under *Settings → Bar → Islands* brings it back.
+  *Show again* under *Settings → Islands* brings it back.
 - A few devices do not tell their level. The AJAZZ AK820 Pro tells it only over Bluetooth, not over its receiver.
 
 ### Instant file search
@@ -285,6 +314,8 @@ other program and no administrator rights.
 - **Sort and narrow down:** by date, size, type, folder and drive. Type `type:picture changed:week sort:new`, `size:>1gb` or
   `in:Documents not:backup`, with or without other words. *Settings → Start and search → Filter buttons* adds buttons for it under
   the search field. They are off by default.
+- **Slips:** one wrong letter in the name of an app or a setting is forgiven, accents do not matter, and what you chose for the same
+  letters before comes first.
 - **Order:** your own files come before what programs brought along, unless you sort by size.
 - **First time:** Smooth reads each drive once. After that it follows what changes.
 
@@ -533,20 +564,20 @@ long Alt+Tab, the bar and the previews wait. The sliders show speeds in percent 
 
 ![The page Appearance with the minimise effect and the sliders for the speeds](docs/images/fork-motion.webp)
 
-*Settings → Bar → Islands → Settings* puts a gear on the bar. A click opens the settings, a second one closes them.
+*Settings → Islands → Settings* puts a gear on the bar. A click opens the settings, a second one closes them.
 
 ![The bar with the gear, in dark and in light](docs/images/fork-gear.webp)
 
-*Settings → Bar → Islands → Microphone and sound* puts two buttons on the bar. One mutes every microphone, the other mutes the sound. A
+*Settings → Islands → Microphone and sound* puts two buttons on the bar. One mutes every microphone, the other mutes the sound. A
 muted one is red and crossed out.
 
 With *Settings → Bar → Merge islands*, islands can share one capsule. Drop one onto another to join them, and drag it out to separate it.
 
-*Settings → Notifications → Keyboard language* lets the pill show the language of the keyboard for a moment when you switch it, with
-<kbd>Win</kbd>+<kbd>Space</kbd> or any other shortcut. All three are off by default.
+*Settings → Islands → Name it in the pill* lets the pill show the language of the keyboard for a moment when you switch it, with
+<kbd>Win</kbd>+<kbd>Space</kbd> or any other shortcut. All of these are off by default.
 
-*Settings → Bar → Quick settings → Tiles* chooses the tiles. The hotspot, VPN, airplane mode and recording the screen can be added. Only
-the hotspot is switched directly, the other three open what Windows has for them.
+*Settings → Quick settings* chooses the tiles and their order. VPN, the hotspot, airplane mode, the dark mode of Windows and *Mute
+microphones* can be added and are switched right there. *Battery saver* and *Record screen* open what Windows has for them.
 
 A settings page you have changed ends with *Reset this page*. *Settings → About* can reset all of them. Your name, pins,
 spaces, calendars and accounts stay, and *Undo* brings the old settings back until you change something else or leave the page.
@@ -557,7 +588,7 @@ spaces, calendars and accounts stay, and *Undo* brings the old settings back unt
 
 - A new logo.
 - A new bar starts simple: apps, the song, and the clock with network and sound at the right end. More can be added under
-  *Settings → Bar*.
+  *Settings → Islands*.
 - Start searches only your PC. *Settings → Start and search → Search the web* adds a search engine.
 - A new bar hides while you do not use it. Touch the edge of the screen and it is back. *Settings → Bar → Hide by itself* keeps it
   there, or lets it leave only for windows that reach it.
@@ -588,11 +619,26 @@ spaces, calendars and accounts stay, and *Undo* brings the old settings back unt
 
 These were made by the original project and its contributors.
 
-Sixteen languages. Additions of this fork still show in English in the new ones.
+Newer than its version 0.6.0:
+
+- **Places for islands:** each can be on the left, in the middle or on the right, under *Settings → Islands*. *As in Windows* under
+  *Settings → Bar* puts Start and the apps on the left and the clock on the right, and *Lock the layout* keeps it that way.
+- **A bar for each screen:** with several screens, *Settings for* at the top of the pages *Bar* and *Islands* chooses one. It can have
+  no bar, hide it in its own way or leave out islands.
+- **The bar itself:** its distance from the edge, one strip of glass behind it, and a thin line where it hides, under *Settings → Bar*.
+- **Clock and status:** seconds, other dates, and which symbols show, under *Settings → Islands*. The language of the keyboard
+  stands there as soon as you have more than one.
+- **Bluetooth:** the list in quick settings shows how full your devices are, and connects headphones and speakers.
+- **Peek at windows:** pointing at a preview shows the window whole. *Settings → Apps and windows*. Off by default.
+- **Settings in a file:** save them and load them on another PC, under *Settings → Privacy*.
+
+![The page Bar in the settings](docs/images/fork-bar-options.webp)
+
+Sixteen languages. Some additions of this fork still show in English in most of them.
 
 ![The list of languages, and the home panel in Turkish and in German](docs/images/fork-languages.webp)
 
-Icons of programs in the background can be pinned to the bar.
+Icons of programs in the background can be pinned to the bar, under *Settings → Islands → Tray icons*.
 
 ![The list of icons to show on the bar, in dark and in light](docs/images/fork-pins.webp)
 
@@ -603,10 +649,6 @@ The volume of each app is one click away in quick settings.
 The preview of a player has buttons.
 
 ![The preview of a player with previous, pause and next, in dark and in light](docs/images/fork-preview.webp)
-
-More options for the bar, floating panels among them.
-
-![The page Bar in the settings](docs/images/fork-bar-options.webp)
 
 ## Privacy
 
@@ -656,11 +698,11 @@ own](docs/limits.md) works too.
 - Tiling leaves out games, windows in full screen and windows that run as administrator.
 - Casting has no public interface, so its tile opens the page Windows has for it. Night light has none either; its tile changes what the
   settings of Windows keep, and opens their page if that looks different from what it knows.
-- While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
-  Alt+Tab behave as usual there.
+- While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so Alt+Tab and
+  the other shortcuts behave as usual there. The Windows key opens the Start of Windows first, and Smooth puts its own in its place.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
-- Not tried at all: touch screens, input method editors, games in exclusive full screen, ARM64.
+- Not tried at all: touch screens, input method editors, games in exclusive full screen, and the ARM64 version in daily use.
 
 ## Build it yourself
 
