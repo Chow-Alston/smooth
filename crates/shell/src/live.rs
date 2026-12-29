@@ -1,9 +1,10 @@
 use crate::guard;
 use smooth_compose::live::{self, Canvas, Inputs, Live, Motif};
 use smooth_core::config::{Config, Theme};
+use smooth_core::store::Writer;
+use smooth_platform::audio::{self, Pulse, Rhythm};
 use smooth_platform::backdrop::{self, Pane};
 use smooth_platform::image::{save_png, Pixels};
-use smooth_platform::audio::{self, Pulse, Rhythm};
 use smooth_platform::{power, util, wallpaper};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -35,16 +36,18 @@ pub fn picture(cfg: &Config) -> Option<String> {
     (!cfg.live.picture.is_empty()).then(copy).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
 }
 
-pub fn keep(cfg: &Config, changed: bool) {
+pub fn keep(cfg: &Config, changed: Option<&Writer>) {
     unsafe {
         match OpenEventW(EVENT_MODIFY_STATE, false, &event()) {
             Ok(e) => {
-                if changed {
+                if let Some(w) = changed {
+                    w.finish();
                     let _ = SetEvent(e);
                 }
                 let _ = CloseHandle(e);
             }
             Err(_) if live::find(&cfg.live.picture).is_some() => {
+                changed.into_iter().for_each(Writer::finish);
                 if let Ok(exe) = std::env::current_exe() {
                     let _ = Command::new(exe).args(["--live", &std::process::id().to_string()]).creation_flags(DETACHED_PROCESS.0 | BELOW_NORMAL_PRIORITY_CLASS.0).spawn();
                 }
@@ -148,7 +151,9 @@ impl Show {
     fn copy(&mut self, with: &Inputs) {
         self.copied = Instant::now();
         let small = match &self.engine {
-            Some((gpu, program)) => gpu.picture(program, self.screens.first().and_then(|s| s.canvas.as_ref()).map_or(&None, |c| &c.pool), COPY.0, COPY.1, *with).map(|bgra| Pixels { w: COPY.0, h: COPY.1, bgra }),
+            Some((gpu, program)) => {
+                gpu.picture(program, self.screens.first().and_then(|s| s.canvas.as_ref()).map_or(&None, |c| &c.pool), COPY.0, COPY.1, *with).map(|bgra| Pixels { w: COPY.0, h: COPY.1, bgra })
+            }
             None => wallpaper::filling(self.motif.preview[0], COPY.0, COPY.1),
         };
         if let Ok(small) = small {

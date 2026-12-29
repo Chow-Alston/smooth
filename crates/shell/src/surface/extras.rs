@@ -125,7 +125,10 @@ impl Page {
                 p.go(at, on)?;
                 self.previews.push(p);
             } else if let Ok(p) = Preview::new(cx.gfx, cx.win, *source, at, PICTURE_RADIUS * k) {
-                kids.InsertAtTop(&p.visual)?;
+                match &self.ring {
+                    Some(f) => kids.InsertBelow(&p.visual, &f.visual)?,
+                    None => kids.InsertAtTop(&p.visual)?,
+                }
                 self.previews.push(p);
             }
         }

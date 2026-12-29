@@ -89,7 +89,6 @@ pub struct Tools {
     pub habit: Option<u64>,
     pub subs: Vec<Sub>,
     pub sub: Option<u64>,
-    unread: Vec<PathBuf>,
 }
 
 pub fn millis() -> i64 {
@@ -103,15 +102,13 @@ impl Tools {
         self.habits = store::load(&habits);
         self.subs = store::load(&subs);
         self.watch = store::load(&watch);
-        self.unread = [notes, habits, subs, watch].into_iter().filter(|p| store::unread(p)).collect();
     }
     pub fn save(&self, u: &Unsaved, file: fn(&str) -> PathBuf) -> bool {
         let [notes, habits, subs, watch] = FILES.map(file);
-        let free = |p: &PathBuf| !self.unread.contains(p) || !store::unread(p) || store::set_aside(p);
-        (!u.notes || free(&notes) && store::save(&notes, &self.notes).is_ok())
-            & (!u.habits || free(&habits) && store::save(&habits, &self.habits).is_ok())
-            & (!u.subs || free(&subs) && store::save(&subs, &self.subs).is_ok())
-            & (!u.watch || free(&watch) && store::save(&watch, &self.watch).is_ok())
+        (!u.notes || store::save(&notes, &self.notes).is_ok())
+            & (!u.habits || store::save(&habits, &self.habits).is_ok())
+            & (!u.subs || store::save(&subs, &self.subs).is_ok())
+            & (!u.watch || store::save(&watch, &self.watch).is_ok())
     }
     pub fn field(&self, i: Island) -> Option<ToolField> {
         match i {
@@ -152,10 +149,15 @@ impl State {
     }
 }
 
+pub fn sum(text: &str) -> Option<String> {
+    let comma = util::decimal_comma();
+    calc::eval(text, comma, util::thousand_points()).map(|v| calc::show(v, comma))
+}
+
 impl App {
     pub fn watch(&mut self, panel: bool, bar: bool) {
         let watch = &self.st.tools.watch;
-        let seen = panel || bar && self.st.cfg.bar.order.contains(&Island::Stopwatch);
+        let seen = panel || bar && self.st.cfg.bar.zone(Island::Stopwatch).is_some();
         if watch.since.is_none() || !seen {
             return self.cancel(Tick::Watch);
         }
@@ -430,7 +432,7 @@ impl App {
     pub fn submit_tool(&mut self, f: ToolField, text: &str) {
         match f {
             ToolField::Sum => {
-                let Some(v) = calc::eval(text, util::decimal_comma()).map(calc::show) else { return };
+                let Some(v) = sum(text) else { return };
                 let t = &mut self.st.tools;
                 t.sums.insert(0, (text.into(), v.clone()));
                 t.sums.truncate(SUMS);

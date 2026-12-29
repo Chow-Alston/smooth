@@ -2,7 +2,6 @@ use super::tools::{FIELD, HEAD, PAD};
 use super::widgets::title;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::calc;
 use smooth_core::i18n::tr;
 use smooth_core::Rect;
 use smooth_platform::util::decimal_comma;
@@ -26,7 +25,7 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
     title(ui, &mut a, tr("Calculator"), "");
     ui.field(a.cut_top(FIELD), Field::Tool(ToolField::Sum), "0", None, 16.0);
     let mut r = a.cut_top(RESULT);
-    if let Some(v) = calc::eval(st.tool_draft(ToolField::Sum), decimal_comma()).map(calc::show) {
+    if let Some(v) = crate::tools::sum(st.tool_draft(ToolField::Sum)) {
         copy(ui, r.cut_right(34.0), &v);
         ui.right(&v, r.inset(6.0, 0.0), 24.0, 600, c.text);
     }

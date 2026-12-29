@@ -11,7 +11,7 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, GetWindowRect, IsIconic, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED};
 use windows::UI::Composition::*;
-use windows_numerics::{Vector2, Vector3};
+use windows_numerics::Vector2;
 
 pub(crate) type Shared = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PROPERTIES, *mut c_void, *mut *mut c_void, *mut isize) -> HRESULT;
 
@@ -24,13 +24,13 @@ pub(crate) fn shared() -> Option<Shared> {
 }
 
 /// `from`: where the picture begins in the window, its invisible border included.
-fn part(from: POINT, size: SIZE) -> DWM_THUMBNAIL_PROPERTIES {
+fn part(from: POINT, size: SIZE, to: SIZE) -> DWM_THUMBNAIL_PROPERTIES {
     const ENABLE_3D: u32 = 0x400_0000;
-    let at = |p: POINT| RECT { left: p.x, top: p.y, right: p.x + size.cx, bottom: p.y + size.cy };
+    let at = |p: POINT, s: SIZE| RECT { left: p.x, top: p.y, right: p.x + s.cx, bottom: p.y + s.cy };
     DWM_THUMBNAIL_PROPERTIES {
         dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
-        rcDestination: at(POINT::default()),
-        rcSource: at(from),
+        rcDestination: at(POINT::default(), to),
+        rcSource: at(from, size),
         opacity: 255,
         fVisible: true.into(),
         ..Default::default()
@@ -44,10 +44,13 @@ pub struct Live {
 
 impl Live {
     pub(crate) fn new(gfx: &Gfx, win: HWND, source: isize, from: POINT, size: SIZE) -> Result<Live> {
+        Live::drawn(gfx, win, source, from, size, size)
+    }
+    fn drawn(gfx: &Gfx, win: HWND, source: isize, from: POINT, size: SIZE, to: SIZE) -> Result<Live> {
         let (Some(make), Some(device)) = (shared(), gfx.device()) else { return Err(E_NOINTERFACE.into()) };
         let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
         unsafe {
-            make(win, HWND(source as _), 2, &part(from, size), device.as_raw(), &mut v, &mut id).ok()?;
+            make(win, HWND(source as _), 2, &part(from, size, to), device.as_raw(), &mut v, &mut id).ok()?;
             let visual = if v.is_null() { Err(E_NOINTERFACE.into()) } else { IUnknown::from_raw(v).cast::<Visual>() };
             if visual.is_err() {
                 let _ = DwmUnregisterThumbnail(id);
@@ -56,7 +59,7 @@ impl Live {
         }
     }
     pub(crate) fn resize(&self, from: POINT, size: SIZE) -> Result<()> {
-        unsafe { DwmUpdateThumbnailProperties(self.id, &part(from, size)) }
+        unsafe { DwmUpdateThumbnailProperties(self.id, &part(from, size, size)) }
     }
 }
 impl Drop for Live {
@@ -92,6 +95,10 @@ pub(crate) fn start_of(source: isize) -> POINT {
     }
 }
 
+fn on_pixels(q: Rect) -> Rect {
+    rect(q.x.round(), q.y.round(), q.w, q.h)
+}
+
 pub struct Preview {
     pub visual: ContainerVisual,
     source: isize,
@@ -106,11 +113,11 @@ impl Preview {
         let size = size_of(win, source)?;
         let (w, h) = (size.cx as f32, size.cy as f32);
         let k = (at.w / w).min(at.h / h).min(1.0);
-        let q = at.center((w * k).round(), (h * k).round());
-        let fills = rect(q.x.round(), q.y.round(), q.w, q.h);
+        let q = at.center((w * k).round().max(1.0), (h * k).round().max(1.0));
+        let fills = on_pixels(q);
 
-        let live = Live::new(gfx, win, source, start_of(source), size)?;
-        live.visual.SetScale(Vector3 { X: k, Y: k, Z: 1.0 })?;
+        // Windows makes it small. Shrunk by the compositor, text loses whole rows of pixels.
+        let live = Live::drawn(gfx, win, source, start_of(source), size, SIZE { cx: q.w as i32, cy: q.h as i32 })?;
         let c = &gfx.compositor;
         let visual = c.CreateContainerVisual()?;
         visual.SetSize(Vector2 { X: q.w, Y: q.h })?;
@@ -128,7 +135,7 @@ impl Preview {
         if self.at == at {
             return Ok(());
         }
-        self.fills = self.fills.offset(at.x - self.at.x, at.y - self.at.y);
+        self.fills = on_pixels(at.center(self.fills.w, self.fills.h));
         self.at = at;
         self.put(on)
     }
@@ -143,9 +150,9 @@ mod tests {
 
     #[test]
     fn a_picture_leaves_out_the_invisible_border() {
-        let p = part(POINT { x: 8, y: 8 }, SIZE { cx: 2560, cy: 1392 });
+        let p = part(POINT { x: 8, y: 8 }, SIZE { cx: 2560, cy: 1392 }, SIZE { cx: 640, cy: 348 });
         let (source, drawn) = (p.rcSource, p.rcDestination);
         assert_eq!(source, RECT { left: 8, top: 8, right: 2568, bottom: 1400 });
-        assert_eq!(drawn, RECT { left: 0, top: 0, right: 2560, bottom: 1392 });
+        assert_eq!(drawn, RECT { left: 0, top: 0, right: 640, bottom: 348 });
     }
 }

@@ -1,5 +1,4 @@
 use super::*;
-use smooth_compose::glass::{Glass, Shape};
 
 const FADE: Duration = Duration::from_millis(120);
 
@@ -13,7 +12,7 @@ pub(super) struct Capsule {
 
 impl Overlay {
     /// Where an island leaves from and comes back to: as a part of its capsule, if it is in one.
-    pub(super) fn whole(&self, i: Island, own: Rect) -> Rect {
+    pub(super) fn united(&self, i: Island, own: Rect) -> Rect {
         self.capsules.iter().find(|c| c.who.contains(&i)).map_or(own, |c| c.rect)
     }
     pub(super) fn merge(&mut self, st: &State, tempo: Tempo, mut want: Vec<(Vec<Island>, Rect)>, edge: (f32, f32), jump: bool) -> Result<()> {
@@ -58,19 +57,20 @@ impl Overlay {
             self.bars.Children()?.Remove(&c.carrier.visual)?;
         }
         for (i, s) in &self.bar {
-            let shared = self.capsules.iter().find(|c| c.who.contains(i));
-            if shared.is_none() || self.loose == Some(*i) || !matches!(s.what, What::Island(_)) {
-                s.glass.bare(false, Duration::ZERO)?;
-            }
             if let Some(c) = self.carriers.iter().find(|c| c.0 == *i) {
-                c.1.around(shared.map_or(&s.glass, |c| &c.glass))?;
+                c.1.around(self.capsules.iter().find(|c| c.who.contains(i)).map_or(&s.glass, |c| &c.glass))?;
             }
         }
         Ok(())
     }
+    /// Whether this island lies on the glass of a capsule.
+    pub(super) fn joins(&self, i: Island) -> bool {
+        self.loose != Some(i) && self.capsules.iter().any(|c| c.who.contains(&i)) && self.bar.iter().any(|b| b.0 == i && matches!(b.1.what, What::Island(_)))
+    }
     /// Those that have reached their place give up their own glass. Returns when to look again.
-    pub(super) fn settle(&mut self, now: Instant) -> Option<Instant> {
+    pub(super) fn rest(&mut self, now: Instant) -> Option<Instant> {
         let (bar, loose, bars) = (&self.bar, self.loose, &self.bars);
+        let band = self.band.as_ref().is_some_and(Glass::visible);
         let mut next: Option<Instant> = None;
         self.capsules.retain(|c| {
             let settled = c.glass.settled(now);
@@ -83,7 +83,7 @@ impl Overlay {
             }
             let mine = || bar.iter().filter(|b| c.who.contains(&b.0) && loose != Some(b.0)).map(|b| &b.1);
             if settled && c.who.len() == 1 {
-                let _ = mine().try_for_each(|s| s.glass.bare(false, Duration::ZERO));
+                let _ = mine().try_for_each(|s| s.glass.bare(band, Duration::ZERO));
                 let _ = bars.Children().and_then(|k| k.Remove(&c.carrier.visual));
                 return false;
             }

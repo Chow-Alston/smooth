@@ -6,7 +6,7 @@ use smooth_core::charge::{Charge, Kind};
 use smooth_core::i18n::tr;
 use smooth_core::phone::{self as says, Heard, Note, NOTES_MOST};
 use smooth_core::toast::Face;
-use smooth_platform::clipboard::{self, Clip};
+use smooth_platform::clipboard;
 use smooth_platform::notify;
 use smooth_platform::phone::{self, Cmd, Event, Net, Phone, Places, Service};
 use smooth_platform::util;
@@ -89,7 +89,7 @@ impl Told {
     fn shown(&self) -> notify::Note {
         let n = &self.note;
         let face = self.icon.clone().map(|path| Face { path, round: false });
-        notify::Note { id: self.id, app: n.app.clone(), aumid: String::new(), title: n.title.clone(), body: n.text.clone(), at: self.at, face, link: None }
+        notify::Note { id: self.id, app: n.app.clone(), aumid: String::new(), title: n.title.clone(), body: n.text.clone(), at: self.at, face, link: None, source: None, tray: None }
     }
 }
 
@@ -247,9 +247,9 @@ impl App {
                     }
                 });
             }
-            Do::Clip(id) => match clipboard::read(self.link_host()) {
-                Some(Clip::Text(t)) => self.tell_phone(Cmd::Say(id, says::paste(&t))),
-                _ => self.say(tr("No text was copied"), ""),
+            Do::Clip(id) => match clipboard::read_text(self.link_host()) {
+                Some(t) => self.tell_phone(Cmd::Say(id, says::paste(&t))),
+                None => self.say(tr("No text was copied"), ""),
             },
             Do::Press(id, action) => {
                 if let Some(t) = self.st.phone.told(id) {

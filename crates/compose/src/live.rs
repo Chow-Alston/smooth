@@ -201,7 +201,11 @@ impl Live {
         }
     }
     pub fn sharp(&self, m: &Motif) -> f32 {
-        if self.shares { m.sharp } else { 1.0 }
+        if self.shares {
+            m.sharp
+        } else {
+            1.0
+        }
     }
     pub fn load(&self, m: &Motif) -> Result<Program> {
         self.made(m.code)

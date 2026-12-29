@@ -17,8 +17,8 @@ pub(super) fn mailboxes(l: &mut List) {
         }
     }
     if !cfg.mail.accounts.is_empty() {
-        let on = cfg.bar.order.contains(&Island::Mail);
-        l.switch(tr("Show on the bar"), "", on, Act::Set(Rc::new(move |c| c.bar.show(Island::Mail, !on))));
+        let on = cfg.bar.zone(Island::Mail).is_some();
+        l.switch(tr("Show on the bar"), "", on, Act::Set(Rc::new(move |c| c.bar.put(Island::Mail, (!on).then_some(Zone::Middle)))));
         l.toggle(tr("Tell about new mail"), tr("Like a notification, with the sender and the subject"), cfg.mail.tell, |c| c.mail.tell ^= true);
     }
     let address = st.draft(Field::Mail(MailField::Address));

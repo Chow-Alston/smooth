@@ -17,9 +17,34 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
         Page::Wallpaper => c.live = usual.live,
         Page::Bar => {
             let b = c.bar;
-            c.bar = Bar { pins: b.pins, hidden_apps: b.hidden_apps, hidden_devices: b.hidden_devices, icons: b.icons, start_pins: b.start_pins, ..usual.bar };
-            c.quick = usual.quick;
+            c.bar = Bar {
+                icon_size: b.icon_size,
+                magnify: b.magnify,
+                middle_click_closes: b.middle_click_closes,
+                labels: b.labels,
+                peek: b.peek,
+                disk: b.disk,
+                pins: b.pins,
+                hidden_apps: b.hidden_apps,
+                hidden_devices: b.hidden_devices,
+                always_show: b.always_show,
+                icons: b.icons,
+                start_pins: b.start_pins,
+                tray_pins: b.tray_pins,
+                ..usual.bar
+            };
+            c.bar.reset_layout();
         }
+        Page::Islands => {
+            c.bar.reset_layout();
+            c.bar.screens.retain(|_, s| *s != OnScreen::default());
+            (c.bar.disk, c.status) = (usual.bar.disk, usual.status);
+        }
+        Page::Apps => {
+            let (b, u) = (&mut c.bar, usual.bar);
+            (b.icon_size, b.magnify, b.middle_click_closes, b.labels, b.peek) = (u.icon_size, u.magnify, u.middle_click_closes, u.labels, u.peek);
+        }
+        Page::Quick => c.quick = usual.quick,
         Page::Scroll => c.scroll = Scroll { own: c.scroll.own, ..usual.scroll },
         Page::Home => c.home = Home { agents: c.home.agents, ..usual.home },
         Page::Search => c.search = usual.search,
@@ -34,8 +59,8 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
         }
         Page::Ai => {
             c.ai = Ai { sources: c.ai.sources, accounts: c.ai.accounts, ..usual.ai };
-            if !usual.bar.order.contains(&Island::Ai) {
-                c.bar.show(Island::Ai, false);
+            if usual.bar.zone(Island::Ai).is_none() {
+                c.bar.put(Island::Ai, None);
             }
         }
         Page::Feeds => {
@@ -63,6 +88,8 @@ mod tests {
         c.bar.icons.insert("a".into(), "a.png".into());
         c.bar.hidden_apps = vec!["c".into()];
         c.bar.hidden_devices.insert("d".into(), "Mouse".into());
+        c.bar.always_show = vec!["h".into()];
+        c.bar.toggle_tray_pin("i");
         c.weather.town = Some(Town { name: "Oslo".into(), region: "NO".into(), lat: 59.9, lon: 10.7 });
         c.feeds.calendars = vec!["https://example.com/a.ics".into()];
         c.feeds.github = "ada".into();
@@ -81,7 +108,7 @@ mod tests {
         Config {
             general: General {
                 language: "pl".into(),
-                size: Size::Larger,
+                size: 130.0,
                 replace_taskbar: false,
                 win_key: false,
                 alt_tab: false,
@@ -119,16 +146,29 @@ mod tests {
             bar: Bar {
                 edge: Edge::Top,
                 order: vec![Island::Ai, Island::Status, Island::Pill, Island::Apps],
+                right: vec![Island::ShowDesktop],
+                locked: true,
                 all_screens: false,
-                hide: Hide::Always,
+                screens: [("a".into(), OnScreen { off: true, ..Default::default() }), ("b".into(), OnScreen { without: vec![Island::Status], ..Default::default() })].into(),
+                apps_on: AppsOn::Own,
+                floating_panels: true,
+                hide: Hide::Covered,
+                line: true,
                 reserve_space: true,
+                distance: 0.0,
+                backing: Backing::Always,
+                icon_size: 32.0,
                 magnify: false,
+                middle_click_closes: true,
                 labels: false,
+                peek: true,
+                disk: DiskShows::Activity,
                 merge: true,
                 joined: vec![Island::Apps],
                 ..own.bar
             },
-            home: Home { media: false, focus_minutes: 90, agents: true, player: Player::Waves, lyrics: true, ..own.home },
+            status: Status { seconds: true, date: DateShows::Off, two_lines: true, hidden: vec![Symbol::Sound], battery_percent: Percentage::Never, keyboard: Shows::Never, keyboard_pill: true },
+            home: Home { media: false, new_songs: true, focus_minutes: 90, agents: true, player: Player::Waves, lyrics: true, ..own.home },
             weather: WeatherCfg { units: Units::Fahrenheit, here: true, found: Some(Town::around(1.0, 2.0)), ..own.weather },
             search: SearchCfg { web: true, engine: Engine::Brave, files: false, recent: false, all_apps: false, sieve: true, launcher: LaunchKey::CtrlSpace, launcher_except: vec!["e.exe".into()] },
             alerts: Alerts {
@@ -141,13 +181,12 @@ mod tests {
                 shots: false,
                 remind: -1,
                 low_charge: false,
-                language: true,
                 muted: vec!["d".into()],
                 calls: true,
                 call_apps: vec![],
             },
             games: Games { step_aside: false, ..own.games },
-            quick: QuickCfg { tiles: vec![Tile::Vpn] },
+            quick: QuickCfg { tiles: vec![Tile::Vpn], percent: true, all_screens: true, chime: true },
             feeds: Feeds { clipboard: false, ..own.feeds },
             phone: Phone { on: true },
             mail: Mail { tell: true, ..own.mail },
@@ -162,7 +201,7 @@ mod tests {
     fn kept(c: &Config) -> impl PartialEq + std::fmt::Debug {
         let (g, b, c) = (c.general.clone(), c.bar.clone(), c.clone());
         (
-            (g.name, g.welcomed, b.pins, b.start_pins, b.icons, b.hidden_apps, b.hidden_devices),
+            (g.name, g.welcomed, b.pins, b.start_pins, b.icons, b.hidden_apps, b.hidden_devices, b.always_show, b.tray_pins),
             (c.weather.town, c.feeds.calendars, c.feeds.github, c.ai.sources, c.ai.accounts, c.scroll.own, c.games.exes),
             (c.spaces, c.reopen.except, c.tiling.except, c.mail.accounts),
         )

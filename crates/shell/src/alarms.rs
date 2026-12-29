@@ -22,6 +22,7 @@ pub fn session_name(s: Session) -> &'static str {
     match s {
         Session::Lock => tr("Lock"),
         Session::Sleep => tr("Sleep"),
+        Session::Hibernate => tr("Hibernate"),
         Session::SignOut => tr("Sign out"),
         Session::Restart => tr("Restart"),
         Session::ShutDown => tr("Shut down"),
@@ -267,7 +268,7 @@ impl App {
                 if self.silent() {
                     self.say(session_name(act), tr("Only a trial: nothing happens"));
                 } else {
-                    self.session(act);
+                    self.session(act, false);
                 }
                 return;
             }

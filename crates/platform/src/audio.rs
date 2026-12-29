@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
-use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Foundation::{E_ACCESSDENIED, PROPERTYKEY};
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
@@ -158,8 +158,10 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
 
 type Control = (IAudioSessionControl2, ISimpleAudioVolume, String);
 fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
+    controls_of(&unsafe { d.Activate(CLSCTX_ALL, None)? })
+}
+fn controls_of(m: &IAudioSessionManager2) -> Result<Vec<Control>> {
     unsafe {
-        let m: IAudioSessionManager2 = d.Activate(CLSCTX_ALL, None)?;
         let l = m.GetSessionEnumerator()?;
         let mut out = vec![];
         for i in 0..l.GetCount()? {
@@ -235,10 +237,11 @@ fn in_use(d: &IMMDevice) -> bool {
 fn endpoint(d: &IMMDevice) -> Result<IAudioEndpointVolume> {
     unsafe { d.Activate(CLSCTX_ALL, None) }
 }
-fn microphones(e: &IMMDeviceEnumerator) -> Vec<IMMDevice> {
+/// The microphones that are there, with their ids. This does not listen to any of them.
+fn microphones(e: &IMMDeviceEnumerator) -> Vec<(String, IMMDevice)> {
     unsafe {
         let Ok(all) = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return vec![] };
-        (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()).collect()
+        (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()).filter_map(|d| Some((take(d.GetId().ok()?), d))).collect()
     }
 }
 pub fn mute_microphones(on: bool, kept: &Path) -> Result<()> {
@@ -248,16 +251,15 @@ pub fn mute_microphones(on: bool, kept: &Path) -> Result<()> {
         give_back(kept, true)?;
     }
     let e = enumerator()?;
-    for d in microphones(&e).iter().filter(|d| in_use(d)) {
+    for (id, d) in microphones(&e).iter().filter(|m| in_use(&m.1)) {
         let v = endpoint(d)?;
         unsafe {
             if v.GetMute()?.as_bool() == on {
                 continue;
             }
             if on {
-                let id = take(d.GetId()?);
                 let mut ids = smooth_core::store::peek(kept).unwrap_or_default();
-                ids.push_str(&id);
+                ids.push_str(id);
                 ids.push('\n');
                 smooth_core::store::write_atomic(kept, ids.as_bytes())?;
             }
@@ -271,7 +273,7 @@ pub fn give_back(kept: &Path, always: bool) -> Result<()> {
         return Ok(());
     }
     let e = enumerator()?;
-    if !always && microphones(&e).iter().any(in_use) {
+    if !always && microphones(&e).iter().any(|m| in_use(&m.1)) {
         return Ok(());
     }
     for id in smooth_core::store::peek(kept)?.lines() {
@@ -290,13 +292,16 @@ pub struct Ears {
     volumes: Vec<(IAudioEndpointVolume, IAudioEndpointVolumeCallback)>,
     /// Our event subscriptions. Must be kept alive, and renewed on each call to `recording`.
     held: Vec<(IAudioSessionManager2, Vec<Control>)>,
+    /// Microphones Windows or a security program keeps from us. Some ask the user every time, so they are left alone
+    /// until they are plugged in anew.
+    refused: Vec<String>,
 }
 impl Ears {
     /// `changed` is called on other threads and must return at once. After it, ask `recording` again.
     pub fn new(changed: impl Fn() + 'static) -> Result<Ears> {
         let changed: Arc<dyn Fn()> = Arc::new(changed);
         let on_change = changed.clone();
-        let ears = Ears { e: enumerator()?, listener: ComObject::new(Listener(Box::new(move || on_change()))), changed, volumes: vec![], held: vec![] };
+        let ears = Ears { e: enumerator()?, listener: ComObject::new(Listener(Box::new(move || on_change()))), changed, volumes: vec![], held: vec![], refused: vec![] };
         unsafe { ears.e.RegisterEndpointNotificationCallback(&ears.listener.to_interface::<IMMNotificationClient>())? };
         Ok(ears)
     }
@@ -312,15 +317,31 @@ impl Ears {
                 let _ = m.UnregisterSessionNotification(&on_new);
                 list.iter().for_each(|c| drop(c.0.UnregisterAudioSessionNotification(&on_state)));
             }
-            for d in microphones(&self.e) {
-                let Ok(m) = d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+            let all = microphones(&self.e);
+            self.refused.retain(|r| all.iter().any(|d| d.0 == *r));
+            for (id, d) in all {
+                if self.refused.contains(&id) {
+                    continue;
+                }
+                let m = match d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        if e.code() == E_ACCESSDENIED {
+                            self.refused.push(id);
+                        }
+                        continue;
+                    }
+                };
                 let _ = m.RegisterSessionNotification(&on_new);
-                // Looks unused, but Windows only reports new sessions after we've counted the existing ones...
-                let _ = m.GetSessionEnumerator().and_then(|l| l.GetCount());
-                let list = controls(&d).unwrap_or_default();
-                list.iter().for_each(|c| drop(c.0.RegisterAudioSessionNotification(&on_state)));
+                // Windows only reports new sessions after the existing ones have been counted, which this does.
+                let list = controls_of(&m).unwrap_or_default();
                 let used = out.len();
-                out.extend(sessions(&d).into_iter().filter(|s| s.playing && !s.exe.is_empty()).map(|s| s.exe));
+                for (c, _, exe) in &list {
+                    let _ = c.RegisterAudioSessionNotification(&on_state);
+                    if !exe.is_empty() && c.GetState().is_ok_and(|s| s == AudioSessionStateActive) {
+                        out.push(exe.clone());
+                    }
+                }
                 if let Some(v) = endpoint(&d).ok().filter(|_| out.len() > used) {
                     let on: IAudioEndpointVolumeCallback = Muted { last: AtomicBool::new(v.GetMute().is_ok_and(|m| m.as_bool())), changed: self.changed.clone() }.into();
                     let _ = v.RegisterControlChangeNotify(&on);
@@ -334,6 +355,11 @@ impl Ears {
         out.dedup();
         (out, !muted.is_empty() && muted.iter().all(|m| *m))
     }
+}
+
+/// The sound Windows plays for a new volume. Whoever has chosen none there hears none.
+pub fn chime() {
+    let _ = unsafe { PlaySoundW(w!("SystemDefault"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT) };
 }
 
 /// Runs until the sender is dropped.
@@ -352,7 +378,8 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
         let own_ears = own.clone();
         let on_mute: Arc<dyn Fn()> = Arc::new(move || drop(own_ears.send(Cmd::Refresh)));
-        let mut ears: Vec<(String, IAudioEndpointVolume, IAudioEndpointVolumeCallback)> = vec![];
+        let mut ears: Vec<(IAudioEndpointVolume, IAudioEndpointVolumeCallback)> = vec![];
+        let mut there: Vec<String> = vec![];
         let mut last = Sound::default();
         let mut watch = false;
         let mut next = Cmd::Refresh;
@@ -407,20 +434,21 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                     _ => {}
                 }
             }
-            let present: Vec<_> = microphones(&e).into_iter().filter_map(|d| Some((take(d.GetId().ok()?), d))).collect();
-            if !present.iter().map(|p| &p.0).eq(ears.iter().map(|x| &x.0)) {
-                for (_, v, on) in ears.drain(..) {
+            let present = microphones(&e);
+            if !present.iter().map(|p| &p.0).eq(&there) {
+                for (v, on) in ears.drain(..) {
                     let _ = v.UnregisterControlChangeNotify(&on);
                 }
-                for (id, d) in present {
-                    let Ok(v) = endpoint(&d) else { continue };
+                for (_, d) in &present {
+                    let Ok(v) = endpoint(d) else { continue };
                     let on: IAudioEndpointVolumeCallback = Muted { last: AtomicBool::new(v.GetMute().is_ok_and(|m| m.as_bool())), changed: on_mute.clone() }.into();
                     let _ = v.RegisterControlChangeNotify(&on);
-                    ears.push((id, v, on));
+                    ears.push((v, on));
                 }
+                there = present.into_iter().map(|p| p.0).collect();
             }
             match &next {
-                Cmd::Microphones(mute) => ears.iter().for_each(|x| drop(x.1.SetMute(*mute, std::ptr::null()))),
+                Cmd::Microphones(mute) => ears.iter().for_each(|x| drop(x.0.SetMute(*mute, std::ptr::null()))),
                 Cmd::Device(id) => {
                     if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) {
                         let id = HSTRING::from(id);
@@ -433,7 +461,7 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                 _ => {}
             }
             let mut now =
-                Sound { device: id, devices: devices(&e).unwrap_or_default(), deaf: (!ears.is_empty()).then(|| ears.iter().all(|x| x.1.GetMute().is_ok_and(|m| m.as_bool()))), ..Default::default() };
+                Sound { device: id, devices: devices(&e).unwrap_or_default(), deaf: (!ears.is_empty()).then(|| ears.iter().all(|x| x.0.GetMute().is_ok_and(|m| m.as_bool()))), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
@@ -645,7 +673,20 @@ pub struct Pulse {
 }
 impl Default for Pulse {
     fn default() -> Pulse {
-        Pulse { heard: vec![], missing: 0, top: [SILENCE; 3], usual: [SILENCE; 3], before: Default::default(), most: 0.0, kick: 0.0, since: GAP, thin: 0.0, calm: 0.0, age: 0.0, out: Rhythm::default() }
+        Pulse {
+            heard: vec![],
+            missing: 0,
+            top: [SILENCE; 3],
+            usual: [SILENCE; 3],
+            before: Default::default(),
+            most: 0.0,
+            kick: 0.0,
+            since: GAP,
+            thin: 0.0,
+            calm: 0.0,
+            age: 0.0,
+            out: Rhythm::default(),
+        }
     }
 }
 impl Ear for Pulse {
@@ -854,7 +895,13 @@ mod tests {
             let kicks: Vec<f32> = kicks.into_iter().filter(|t| *t > 2.0).collect();
             let late: Vec<f32> = kicks.iter().filter_map(|k| found.iter().map(|f| f - k).find(|d| (0.0..0.05).contains(d))).collect();
             let wrong = found.iter().filter(|f| **f > 2.0 && !kicks.iter().any(|k| (0.0..0.05).contains(&(*f - k)))).count();
-            println!("{bpm} bpm: {} of {} kicks, {wrong} wrong, late by {:.0} ms, at most {:.0}", late.len(), kicks.len(), 1000.0 * late.iter().sum::<f32>() / late.len().max(1) as f32, 1000.0 * late.iter().copied().fold(0.0, f32::max));
+            println!(
+                "{bpm} bpm: {} of {} kicks, {wrong} wrong, late by {:.0} ms, at most {:.0}",
+                late.len(),
+                kicks.len(),
+                1000.0 * late.iter().sum::<f32>() / late.len().max(1) as f32,
+                1000.0 * late.iter().copied().fold(0.0, f32::max)
+            );
             assert!(late.len() == kicks.len() && wrong == 0);
         }
     }

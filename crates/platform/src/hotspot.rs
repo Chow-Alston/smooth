@@ -1,6 +1,8 @@
 use windows::Networking::Connectivity::NetworkInformation;
 use windows::Networking::NetworkOperators::{NetworkOperatorTetheringManager, TetheringCapability, TetheringOperationStatus, TetheringOperationalState};
 
+pub const PAGE: &str = "ms-settings:network-mobilehotspot";
+
 fn manager() -> Option<NetworkOperatorTetheringManager> {
     let shared = NetworkInformation::GetInternetConnectionProfile().ok()?;
     let can = NetworkOperatorTetheringManager::GetTetheringCapabilityFromConnectionProfile(&shared).ok()?;

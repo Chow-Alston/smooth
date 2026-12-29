@@ -1,20 +1,25 @@
 //! Everything the shell decides without asking Windows. All of it is unit-tested.
 pub mod agents;
 pub mod alarm;
+pub mod bluetooth;
 pub mod bubble;
 pub mod calc;
 pub mod calls;
 pub mod charge;
+pub mod choices;
 pub mod codes;
 pub mod config;
 pub mod date;
 pub mod edit;
 pub mod fan;
 pub mod feeds;
+pub mod flow;
 pub mod habits;
+pub mod hush;
 pub mod i18n;
 pub mod ics;
 pub mod index;
+pub mod keyboard;
 pub mod knob;
 pub mod layout;
 pub mod looks;
