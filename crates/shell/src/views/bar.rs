@@ -107,7 +107,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
+        s.alt = Act::Open(What::Menu(Menu::Bar(Some(i))));
         s.detail = detail(st, i);
         s.take = shot(st, &st.pill()).filter(|_| i == Island::Pill);
         s.tip = match i {
@@ -151,6 +151,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
         Island::Pill => tells(st, &st.pill()),
+        Island::Music => Some((song_name(st)?, Act::Toggle(What::Widget(i)))),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
@@ -170,6 +171,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     }
 }
 
+fn song_name(st: &State) -> Option<String> {
+    st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))
+}
 fn tells(st: &State, p: &Pill) -> Option<(String, Act)> {
     Some(match p {
         Pill::Toast => {
@@ -198,7 +202,7 @@ fn tells(st: &State, p: &Pill) -> Option<(String, Act)> {
         Pill::Back => (tr("Open your apps again?").into(), Act::Open(What::Settings(Page::Spaces))),
         Pill::Shot => (tr("Screenshot copied").into(), Act::Open(What::Shot)),
         Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-        Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+        Pill::Media => (song_name(st)?, Act::Toggle(What::Home)),
         _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
     })
 }
@@ -441,10 +445,43 @@ fn mutes(f: &mut Flow, st: &State) {
             }
             let s = ui.spot(r, label, 15.0, act);
             s.tip = Some(label.into());
-            s.alt = Act::Open(What::Menu(Menu::Bar));
+            s.alt = Act::Open(What::Menu(Menu::Bar(Some(Island::Mutes))));
         });
     }
     f.gap(5.0);
+}
+
+fn song(f: &mut Flow, st: &State) {
+    let (c, top) = (f.c, ((f.h - 34.0) / 2.0).floor());
+    let Some(t) = &st.track else { return };
+    f.gap(8.0);
+    f.add(30.0, |ui, r| {
+        let r = r.center(30.0, 30.0);
+        match &st.cover {
+            Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
+            None => ui.picture(&IconRef::App(t.app.clone()), r),
+        }
+    });
+    f.gap(10.0);
+    let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+    let shown = w.clamp(60.0, 210.0);
+    f.add(shown, |ui, r| {
+        let full = ui.p.measure(&t.title, 13.0, 600);
+        let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, top, r.w, 18.0), Some(rect(r.x, top + 17.0, r.w, 16.0))) };
+        let style = Ui::style(13.0, 600, c.text, Align::Left);
+        if full > r.w && st.cfg.look.marquee && st.look.animations {
+            ui.out.marquee = Some((title, t.title.clone(), style));
+        } else {
+            ui.p.text(&t.title, title, style);
+        }
+        if let Some(a) = artist {
+            ui.text(&t.artist, a, 11.5, 400, c.dim);
+        }
+    });
+    f.gap(14.0);
+    let (wide, bars) = super::player::looks(st.cfg.home.player).wave;
+    f.add(wide, |ui, r| ui.out.wave = Some((r.center(wide, 20.0), music_color(st, &ui.c), bars)));
+    f.gap(16.0);
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
@@ -456,6 +493,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::Charge => return charge_rings(f, st),
         Island::Mutes => return mutes(f, st),
+        Island::Music => return song(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Spaces => return f.add(H, |ui, r| ui.p.icon(g::WINDOW, r, 17.0, c.text)),
         Island::Settings => return f.add(H, |ui, r| ui.p.icon(g::SETTINGS, r, 17.0, c.text)),
@@ -470,7 +508,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
-                    s.alt = Act::Open(What::Menu(Menu::Bar));
+                    s.alt = Act::Open(What::Menu(Menu::Bar(Some(Island::Status))));
                     s.detail = detail;
                     s.tip = tip;
                 }
@@ -837,37 +875,7 @@ fn pill(f: &mut Flow, st: &State, what: Pill) {
             });
             f.gap(18.0);
         }
-        Pill::Media => {
-            let Some(t) = &st.track else { return };
-            f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
-                match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
-                    None => ui.picture(&IconRef::App(t.app.clone()), r),
-                }
-            });
-            f.gap(10.0);
-            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
-            f.add(shown, |ui, r| {
-                let full = ui.p.measure(&t.title, 13.0, 600);
-                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
-                let style = Ui::style(13.0, 600, c.text, Align::Left);
-                if full > r.w && st.cfg.look.marquee && st.look.animations {
-                    ui.out.marquee = Some((title, t.title.clone(), style));
-                } else {
-                    ui.p.text(&t.title, title, style);
-                }
-                if let Some(a) = artist {
-                    ui.text(&t.artist, a, 11.5, 400, c.dim);
-                }
-            });
-            f.gap(14.0);
-            let (wide, bars) = super::player::looks(st.cfg.home.player).wave;
-            f.add(wide, |ui, r| ui.out.wave = Some((r.center(wide, 20.0), music_color(st, &ui.c), bars)));
-            f.gap(16.0);
-        }
+        Pill::Media => song(f, st),
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
             let left = t.left().as_secs_f32();

@@ -82,7 +82,8 @@ pub enum Menu {
     File(String),
     Stored(String, bool),
     Recycle(String),
-    Bar,
+    /// The bar, and the island that was clicked.
+    Bar(Option<Island>),
     Power,
     /// The languages to choose from.
     Language,
@@ -1173,8 +1174,13 @@ impl State {
             self.back.as_ref().map(|_| Pill::Back)
         }
     }
+    /// The music has an island of its own, so neither the pill nor Home shows it too.
+    pub fn music_alone(&self) -> bool {
+        self.cfg.bar.zone(Island::Music).is_some()
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
+        let track = self.track.as_ref().filter(|_| !self.music_alone());
         let news = self.news().filter(|p| !self.apart() || *p == Pill::Code && !self.code_is_new());
         if let Some(p @ (Pill::Ring | Pill::Call | Pill::Later)) = news {
             p
@@ -1186,17 +1192,17 @@ impl State {
             p
         } else if self.talk.is_some() {
             Pill::Talk
-        } else if self.track.is_some() && self.song_until.is_some_and(|t| t > now) {
+        } else if track.is_some() && self.song_until.is_some_and(|t| t > now) {
             Pill::Media
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if track.is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if track.is_some() {
             Pill::Media
         } else {
             Pill::Idle
@@ -1476,6 +1482,10 @@ mod tests {
         assert!(st.pill() == Pill::Timer);
         st.song_until = Some(Instant::now() + Duration::from_secs(9));
         assert!(st.pill() == Pill::Media);
+        st.cfg.bar.put(Island::Music, Some(smooth_core::config::Zone::Middle));
+        assert!(st.pill() == Pill::Timer, "the music has an island of its own");
+        st.timer = None;
+        assert!(st.pill() != Pill::Media);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

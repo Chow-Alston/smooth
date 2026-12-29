@@ -161,6 +161,7 @@ pub enum Island {
     Mail,
     Settings,
     Mutes,
+    Music,
 }
 
 impl Island {
@@ -168,6 +169,7 @@ impl Island {
         Island::Status,
         Island::Pill,
         Island::Apps,
+        Island::Music,
         Island::Memory,
         Island::Cpu,
         Island::Disk,

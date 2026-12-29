@@ -245,6 +245,7 @@ Paired = Sparowane
 Play through = Odtwarzaj przez
 Apps = Aplikacje
 Nothing is playing = Nic nie gra
+No lyrics for this song = Brak tekstu tej piosenki
 System sounds = Dźwięki systemowe
 Unmute = Wyłącz wyciszenie
 Mute = Wycisz

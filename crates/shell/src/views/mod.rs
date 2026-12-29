@@ -98,6 +98,10 @@ pub fn title(st: &State, w: &What) -> String {
     }
 }
 
+pub fn has_player(w: &What) -> bool {
+    matches!(w, What::Home | What::Widget(smooth_core::config::Island::Music))
+}
+
 pub fn topics(w: &What) -> u64 {
     use smooth_core::config::Island as I;
     use topic::*;
@@ -105,6 +109,8 @@ pub fn topics(w: &What) -> u64 {
         What::Island(I::Pill) | What::Notice => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD,
         What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Mutes) => SOUND,
+        What::Island(I::Music) => MEDIA | ICONS,
+        What::Widget(I::Music) => MEDIA | ICONS | SOUND | APPS,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Charge) | What::Widget(I::Charge) => CHARGE,
         What::Island(I::ShowDesktop | I::Spaces | I::Settings) => 0,

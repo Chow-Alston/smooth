@@ -439,6 +439,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Mail => tr("Mail"),
         Island::Settings => tr("Settings"),
         Island::Mutes => tr("Microphone and sound"),
+        Island::Music => tr("Music"),
     }
 }
 
@@ -525,8 +526,11 @@ fn rows(l: &mut List, p: Page) {
         Page::Spaces => spaces::page(l),
         Page::Home => {
             l.section(tr("What the pill opens"));
-            l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
-            if cfg.home.media {
+            let alone = l.ui.st.music_alone();
+            if !alone {
+                l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
+            }
+            if cfg.home.media || alone {
                 l.pick(
                     tr("Player"),
                     "",

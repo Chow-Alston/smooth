@@ -204,6 +204,9 @@ pub struct Out {
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
+    /// How far down that part goes by itself, whenever this changes.
+    pub follow: Option<f32>,
+    pub lit: Option<Lit>,
     pub rows: Option<Rows>,
     /// The same for the list of the day.
     pub day: Option<(Rect, f32)>,
@@ -228,6 +231,14 @@ impl Out {
     pub fn list(&self) -> Option<Tab> {
         self.rows.as_ref().map(|r| r.list)
     }
+}
+
+/// Words in the scrolled part that stand out. When others take over, the light fades from one to the other.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lit {
+    pub r: Rect,
+    pub text: String,
+    pub style: TextStyle,
 }
 
 fn filled(r: Rect, value: f32) -> Rect {

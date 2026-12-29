@@ -16,7 +16,8 @@ const JUST_AFTER: u64 = 5;
 #[derive(Default)]
 pub struct Lyrics {
     pub song: Option<Song>,
-    pub lines: Vec<Line>,
+    /// Nothing while nobody has answered, and empty if there are none.
+    pub lines: Option<Vec<Line>>,
     pub tries: u8,
     pub failed: bool,
 }
@@ -25,12 +26,12 @@ fn song(t: &Track) -> Option<Song> {
 }
 impl Lyrics {
     pub fn lines_of(&self, t: &Track) -> Option<&[Line]> {
-        (!self.lines.is_empty() && self.song == song(t)).then_some(&self.lines)
+        self.lines.as_deref().filter(|_| self.song == song(t))
     }
-    fn due(&self, wanted: &Song) -> Option<u64> {
+    fn due(&self, wanted: &Song, played: u64) -> Option<u64> {
         let known = self.song.as_ref().filter(|s| s.same_name(wanted));
         match known {
-            None => Some(SETTLED),
+            None => Some(SETTLED.saturating_sub(played)),
             Some(s) if s == wanted && !self.failed || self.tries >= TRIES => None,
             Some(_) => Some(AFTER_FAILURE),
         }
@@ -41,11 +42,16 @@ impl App {
     pub fn lyrics_look(&mut self) {
         self.cancel(Tick::Line);
         let home = &self.st.cfg.home;
-        let on = home.media && home.lyrics && self.panel() == Some(&What::Home);
+        let here = match self.panel() {
+            Some(What::Home) => home.media && !self.st.music_alone(),
+            Some(What::Widget(smooth_core::config::Island::Music)) => true,
+            _ => false,
+        };
+        let on = home.lyrics && here;
         let track = self.st.track.as_ref().filter(|_| on);
-        let due = track.and_then(song).and_then(|s| self.st.lyrics.due(&s));
+        let due = track.and_then(|t| self.st.lyrics.due(&song(t)?, (t.now() * 1000.0) as u64));
         let next = player::verse(&self.st).zip(track).filter(|(_, t)| t.playing).and_then(|(lines, t)| {
-            let at = t.now();
+            let at = t.now() + player::AHEAD;
             Some(((lines.get(passed(lines, at))?.at - at) * 1000.0) as u64 + JUST_AFTER)
         });
         match due {
@@ -68,7 +74,7 @@ impl App {
         let l = &mut self.st.lyrics;
         if l.song.as_ref() == Some(&song) {
             l.failed = lines.is_none();
-            l.lines = lines.unwrap_or_default();
+            l.lines = lines;
             self.dirty |= topic::MEDIA;
         }
     }
@@ -87,7 +93,7 @@ fn look_up(link: &Link, song: Song) {
             }
             Some(found)
         });
-        link.send(Msg::Lyrics(song, text.map(|t| lyrics::parse(&t))));
+        link.send(Msg::Lyrics(song, text.map(|t| lyrics::read(&t))));
     });
 }
 fn known(kept: &Path) -> Option<String> {
@@ -105,7 +111,8 @@ fn fetch(song: &Song) -> Option<String> {
         Err(e) if web::missing(&e) => {}
         Err(_) => return None,
     }
-    web::get(&song.search()).ok().map(|j| lyrics::closest(&j, song.length).unwrap_or_default())
+    let j = web::get(&song.search()).ok()?;
+    Some(lyrics::closest(&j, song.length).or_else(|| lyrics::untimed(&j, song.length)).unwrap_or_default())
 }
 fn thin_out(dir: &Path, most: usize) {
     let all = std::fs::read_dir(dir).into_iter().flatten().flatten();
@@ -123,15 +130,15 @@ mod tests {
     fn a_song_is_not_asked_for_again_and_again() {
         let s = |album: &str| Song::of("Title", "Artist", album, 200.0).unwrap();
         let mut l = Lyrics::default();
-        assert_eq!(l.due(&s("")), Some(SETTLED));
+        assert_eq!((l.due(&s(""), 0), l.due(&s(""), 60_000)), (Some(SETTLED), Some(0)));
         l = Lyrics { song: Some(s("")), tries: 1, ..Default::default() };
-        assert_eq!(l.due(&s("")), None);
-        assert_eq!(l.due(&s("Late")), Some(AFTER_FAILURE));
+        assert_eq!(l.due(&s(""), 0), None);
+        assert_eq!(l.due(&s("Late"), 0), Some(AFTER_FAILURE));
         l.failed = true;
-        assert_eq!(l.due(&s("")), Some(AFTER_FAILURE));
+        assert_eq!(l.due(&s(""), 0), Some(AFTER_FAILURE));
         l.tries = TRIES;
-        assert_eq!((l.due(&s("")), l.due(&s("Late"))), (None, None));
-        assert_eq!(l.due(&Song { title: "Next".into(), ..s("") }), Some(SETTLED));
+        assert_eq!((l.due(&s(""), 0), l.due(&s("Late"), 0)), (None, None));
+        assert_eq!(l.due(&Song { title: "Next".into(), ..s("") }, 0), Some(SETTLED));
     }
     #[test]
     fn the_folder_keeps_the_newest_and_an_empty_file_means_nobody_has_them() {

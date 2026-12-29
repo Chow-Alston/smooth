@@ -566,7 +566,7 @@ impl App {
             // Between the islands of a bar in one piece. Next to a panel this is outside, as anywhere else.
             if self.screens[n].on_band(&self.st, x, y) {
                 if button == Button::Right {
-                    self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, rect(x, y, 0.0, 0.0));
+                    self.open_menu(What::Menu(Menu::Bar(None)), self.screens[n].m.id, rect(x, y, 0.0, 0.0));
                 } else if !self.panel().is_some_and(in_the_middle) {
                     self.close(true);
                 }
@@ -585,7 +585,7 @@ impl App {
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
-                self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, rect(x, y, 0.0, 0.0));
+                self.open_menu(What::Menu(Menu::Bar(None)), self.screens[n].m.id, rect(x, y, 0.0, 0.0));
             } else if button == Button::Left && self.pulls(n, slot) {
                 win::capture(Some(h));
                 self.take_cards(x);
@@ -702,7 +702,7 @@ impl App {
                             self.dirty |= topic::SEARCH;
                         }
                         let act = match (&spot.alt, slot) {
-                            (Act::None, _) if self.is_island(n, slot) => Act::Open(What::Menu(Menu::Bar)),
+                            (Act::None, Slot::Bar(i)) if self.is_island(n, slot) => Act::Open(What::Menu(Menu::Bar(Some(i)))),
                             (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => {
                                 let Some(icon) = self.st.tray.get(*i) else { return };
                                 let pid = smooth_platform::tray::owner_pid(icon);
@@ -928,7 +928,7 @@ impl App {
         let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
         let shown = self.screens[n].surface(slot);
         let dial = shown.zip(place).and_then(|(s, p)| match (&s.what, &s.page.spot(p)?.act) {
-            (What::Home, Act::Slide(to @ (Slide::App(_) | Slide::Volume))) => Some(to.clone()),
+            (what, Act::Slide(to @ (Slide::App(_) | Slide::Volume))) if crate::views::has_player(what) => Some(to.clone()),
             (What::Quick(Quick::Main), Act::Slide(Slide::Volume) | Act::Mixer) => Some(Slide::Volume),
             _ => None,
         });

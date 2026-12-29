@@ -78,6 +78,7 @@ pub fn panel_owner(st: &State, w: &What) -> Option<Island> {
         What::Code | What::Shot if st.apart() => None,
         What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
+        What::Widget(Island::Music) => Some(Island::Music),
         _ => None,
     }
 }

@@ -50,21 +50,32 @@ impl Song {
 struct Entry {
     duration: Option<f64>,
     synced_lyrics: Option<String>,
+    plain_lyrics: Option<String>,
 }
 impl Entry {
     fn timed(self) -> Option<String> {
         self.synced_lyrics.filter(|l| !parse(l).is_empty())
     }
+    fn untimed(self) -> Option<String> {
+        self.plain_lyrics.filter(|l| !l.trim().is_empty())
+    }
 }
 pub fn exact(json: &str) -> Option<String> {
     serde_json::from_str::<Entry>(json).ok()?.timed()
 }
-pub fn closest(json: &str, length: i64) -> Option<String> {
+fn near(json: &str, length: i64) -> Option<Vec<Entry>> {
     let off = |e: &Entry| e.duration.map_or(f64::MAX, |d| (d - length as f64).abs());
     let mut all: Vec<Entry> = serde_json::from_str(json).ok()?;
     all.retain(|e| off(e) <= NEAR);
     all.sort_by(|a, b| off(a).total_cmp(&off(b)));
-    all.into_iter().find_map(Entry::timed)
+    Some(all)
+}
+pub fn closest(json: &str, length: i64) -> Option<String> {
+    near(json, length)?.into_iter().find_map(Entry::timed)
+}
+/// Words that nobody has put times to yet.
+pub fn untimed(json: &str, length: i64) -> Option<String> {
+    near(json, length)?.into_iter().find_map(Entry::untimed)
 }
 
 fn number(s: &str) -> Option<f64> {
@@ -121,6 +132,19 @@ pub fn parse(lrc: &str) -> Vec<Line> {
     out
 }
 
+/// What was kept of a song, with times if it has any.
+pub fn read(text: &str) -> Vec<Line> {
+    let timed = parse(text);
+    if timed.is_empty() {
+        text.trim().lines().map(|l| Line { at: 0.0, text: l.trim().into() }).collect()
+    } else {
+        timed
+    }
+}
+pub fn timed(lines: &[Line]) -> bool {
+    lines.last().is_some_and(|l| l.at > 0.0)
+}
+
 pub fn passed(lines: &[Line], at: f64) -> usize {
     lines.partition_point(|l| l.at <= at)
 }
@@ -153,6 +177,9 @@ mod tests {
         assert!(parse("First\nSecond\n").is_empty() && parse("").is_empty());
         assert_eq!(exact(r#"{"duration":100.0,"plainLyrics":"First","syncedLyrics":null}"#), None);
         assert_eq!(exact(r#"{"duration":100.0,"syncedLyrics":"First"}"#), None);
+        assert_eq!(untimed(r#"[{"duration":100.0,"plainLyrics":" "},{"duration":101.0,"plainLyrics":"First"}]"#, 100).as_deref(), Some("First"));
+        let l = super::read("First\n\nSecond\n");
+        assert!(l.len() == 3 && !timed(&l) && timed(&parse("[00:02.00]a")) && super::read("").is_empty());
     }
     #[test]
     fn a_line_counts_from_its_first_moment() {

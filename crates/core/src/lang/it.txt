@@ -240,6 +240,7 @@ Paired = Associato
 Play through = Riproduci tramite
 Apps = App
 Nothing is playing = Nulla in riproduzione
+No lyrics for this song = Nessun testo per questo brano
 System sounds = Suoni di sistema
 Unmute = Riattiva audio
 Mute = Disattiva audio

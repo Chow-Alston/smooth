@@ -248,6 +248,7 @@ Paired = Emparejado
 Play through = Reproducir a través de
 Apps = Aplicaciones
 Nothing is playing = No se está reproduciendo nada
+No lyrics for this song = No hay letra para esta canción
 System sounds = Sonidos del sistema
 Unmute = Activar sonido
 Mute = Silenciar

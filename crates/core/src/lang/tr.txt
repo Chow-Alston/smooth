@@ -246,6 +246,7 @@ Paired = Eşleştirildi
 Play through = Ses çıkışı
 Apps = Uygulamalar
 Nothing is playing = Şu anda bir şey çalmıyor
+No lyrics for this song = Bu şarkının sözleri yok
 System sounds = Sistem sesleri
 Unmute = Sesi aç
 Mute = Sesi kapat

@@ -2,7 +2,7 @@
 //! moves is handed to the compositor.
 use crate::state::{Field, State, Tab, What};
 use crate::tempo::Tempo;
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, Rows, Spot, Sprite, Ui};
+use crate::ui::{draw_sprite, Ctx, Drawn, Lit, Out, Rows, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::orb::Turn;
@@ -115,6 +115,8 @@ struct Body {
     area: Rect,
     total: f32,
     scroll: f32,
+    followed: Option<f32>,
+    lit: Option<(Lit, Layer)>,
     /// Whose list it is, if it is the list of a day.
     day: Option<Date>,
     out: Out,
@@ -140,7 +142,26 @@ impl Body {
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
         let (list, parts) = (rows.map(|r| r.list), parts(rows, total, cx.scale));
-        Ok(Body { clip, scroller, list, parts, painted: HashMap::new(), hover, ring: None, focus: None, caret: None, thumb, held: false, area, total, scroll: 0.0, day, out: Out::default() })
+        Ok(Body {
+            clip,
+            scroller,
+            list,
+            parts,
+            painted: HashMap::new(),
+            hover,
+            ring: None,
+            focus: None,
+            caret: None,
+            thumb,
+            held: false,
+            area,
+            total,
+            scroll: 0.0,
+            followed: None,
+            lit: None,
+            day,
+            out: Out::default(),
+        })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool, was: Option<&HashMap<u64, f32>>) -> Result<()> {
         let k = cx.scale;
@@ -291,10 +312,7 @@ impl Body {
         if to == self.scroll {
             return Ok(());
         }
-        self.scroll = to;
-        self.paint(cx, w, false, None)?;
-        glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
-        self.mark(cx.scale, spring)?;
+        self.slide(cx, w, to, spring)?;
         if self.held {
             return Ok(());
         }
@@ -305,6 +323,49 @@ impl Body {
         }
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
         self.thumb.StartAnimation(h!("Opacity"), &a)
+    }
+    fn slide(&mut self, cx: &Cx, w: &What, to: f32, spring: Option<Spring>) -> Result<()> {
+        self.scroll = to;
+        self.paint(cx, w, false, None)?;
+        glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
+        self.mark(cx.scale, spring)
+    }
+    /// Keep to what the page is about, and come back to it with the next step after somebody has scrolled away.
+    fn follow(&mut self, cx: &Cx, w: &What, to: Option<f32>) -> Result<()> {
+        let first = self.followed.is_none();
+        if self.followed == to {
+            return Ok(());
+        }
+        self.followed = to;
+        let Some(to) = to.map(|y| y.clamp(0.0, self.limit())) else { return Ok(()) };
+        let spring = cx.motion.glide().filter(|_| !first).map(|s| Spring::new(s.omega * 0.5, 1.0));
+        self.slide(cx, w, to, spring)
+    }
+    /// Move the light to other words. Returns what it leaves behind.
+    fn light(&mut self, cx: &Cx, to: Option<&Lit>) -> Result<Option<Gone>> {
+        if self.lit.as_ref().map(|l| &l.0) == to && !self.lit.as_ref().is_some_and(|l| l.1.stale()) {
+            return Ok(None);
+        }
+        // Letters may reach over the edge of their place.
+        const ROOM: f32 = 6.0;
+        let (k, time, first) = (cx.scale, cx.motion.content_in() * 2, self.followed.is_none());
+        let next = to.map(|l| -> Result<_> {
+            let layer = cx.gfx.layer()?;
+            let (x, y) = (((l.r.x - ROOM) * k).floor(), ((l.r.y - ROOM) * k).floor());
+            layer.paint(l.r.w + ROOM * 2.0, l.r.h + ROOM * 2.0, k, |p| p.text(&l.text, l.r.offset(-x / k, -y / k), l.style))?;
+            glide(&layer.visual, x, y, None)?;
+            if self.limit() > 0.0 {
+                soft_edges(cx.gfx, &layer, &self.scroller.cast()?, self.area.h * k, 26.0 * k)?;
+            }
+            self.scroller.Children()?.InsertAtTop(&layer.visual)?;
+            if !first {
+                fade(&layer.visual, Some(0.0), 1.0, time, Duration::ZERO)?;
+            }
+            Ok((l.clone(), layer))
+        });
+        let Some((_, old)) = std::mem::replace(&mut self.lit, next.transpose()?) else { return Ok(None) };
+        fade(&old.visual, None, 0.0, time, Duration::ZERO)?;
+        Ok(Some((self.scroller.clone(), old.visual.cast()?, Instant::now() + time)))
     }
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
@@ -467,7 +528,9 @@ impl Page {
                 b
             }
         };
-        b.paint(cx, w, true, None).inspect_err(|_| self.drop_part(&b.clip))?;
+        let (follow, lit) = (self.out.follow.filter(|_| day.is_none()), self.out.lit.as_ref().filter(|_| day.is_none()));
+        let left = b.paint(cx, w, true, None).and_then(|_| b.light(cx, lit)).and_then(|g| b.follow(cx, w, follow).map(|_| g));
+        self.gone.extend(left.inspect_err(|_| self.drop_part(&b.clip))?);
         Ok(Some(b))
     }
 
@@ -1159,7 +1222,7 @@ impl Surface {
         let how = match change {
             views::Change::Content => Step::Swap,
             views::Change::Page => Step::Turn,
-            _ if sized && *what == What::Home || dirty & views::topics(what) & views::topic::TURN != 0 => Step::Blend,
+            _ if sized && views::has_player(what) || dirty & views::topics(what) & views::topic::TURN != 0 => Step::Blend,
             _ if sized || other || dirty & views::topics(what) != 0 => Step::Paint,
             _ => Step::Stay,
         };

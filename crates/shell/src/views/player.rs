@@ -1,12 +1,12 @@
 use super::bar::{level_glyph, music_color, music_wash};
 use crate::state::*;
 use crate::ui::*;
-use smooth_compose::{Align, TextStyle};
+use smooth_compose::{Align, Painter, TextStyle};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::Player;
+use smooth_core::config::{Island, Player};
 use smooth_core::date::countdown;
 use smooth_core::i18n::tr;
-use smooth_core::lyrics::{passed, Line};
+use smooth_core::lyrics::{passed, timed, Line};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Cmd, Track};
 
@@ -32,9 +32,16 @@ pub fn looks(p: Player) -> Looks {
     Looks { height, wave }
 }
 
+/// The next line starts to come a little before it is sung, so that it is there in time.
+pub const AHEAD: f64 = 0.2;
+fn sung(lines: &[Line], t: &Track) -> usize {
+    passed(lines, t.now() + AHEAD)
+}
+fn known(st: &State) -> Option<&[Line]> {
+    st.lyrics.lines_of(st.track.as_ref().filter(|_| st.cfg.home.lyrics)?)
+}
 pub fn verse(st: &State) -> Option<&[Line]> {
-    let on = st.cfg.home.media && st.cfg.home.lyrics;
-    st.lyrics.lines_of(st.track.as_ref().filter(|_| on)?)
+    known(st).filter(|l| timed(l))
 }
 pub fn verse_height(st: &State) -> f32 {
     verse(st).map_or(0.0, |_| VERSE)
@@ -44,7 +51,7 @@ pub fn draw_verse(ui: &mut Ui, r: Rect) {
     let Some((lines, t)) = verse(st).zip(st.track.as_ref()) else { return };
     ui.p.fill(r, ROUND, c.card);
     let mut a = r.inset(16.0, 8.0);
-    let n = passed(lines, t.now());
+    let n = sung(lines, t);
     let text = |i: Option<usize>| i.and_then(|i| lines.get(i)).map_or("", |l| if l.text.is_empty() { "♪" } else { &l.text });
     let faint = |r: Rect, s: &str| ui.center(s, r, 12.0, 400, c.faint);
     faint(a.cut_top(17.0), text(n.checked_sub(2)));
@@ -53,6 +60,95 @@ pub fn draw_verse(ui: &mut Ui, r: Rect) {
     let wide = ui.p.measure(now, 15.0, 600) > a.w;
     let size = if wide { 13.0 } else { 15.0 };
     ui.p.text(now, a, TextStyle { size, weight: 600, align: Align::Center, color: c.text, wrap: wide });
+}
+
+const CARD: (f32, f32) = (456.0, 36.0);
+const APART: f32 = 12.0;
+const WORDS: f32 = 372.0;
+const NOTE: f32 = 26.0;
+const LINES: f32 = 12.0;
+/// How much of the words is above the line that is sung.
+const EYE: f32 = 0.4;
+
+/// How tall the part above the player is.
+fn words_height(st: &State, room: f32) -> f32 {
+    known(st).map_or(0.0, |l| if l.is_empty() { NOTE } else { WORDS.min(room - APART) })
+}
+fn above(st: &State, most: f32) -> f32 {
+    let h = words_height(st, most - CARD.1 - looks(st.cfg.home.player).height);
+    if h > 0.0 {
+        h + APART
+    } else {
+        0.0
+    }
+}
+pub fn card_size(st: &State, most: f32) -> (f32, f32) {
+    (CARD.0, CARD.1 + looks(st.cfg.home.player).height + above(st, most))
+}
+pub fn card(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let style = st.cfg.home.player;
+    let Some(t) = &st.track else { return ui.empty(a, g::PLAY, tr("Nothing is playing")) };
+    let whole = ui.p.area();
+    wash(ui, whole, super::radius(&What::Widget(Island::Music), whole.h));
+    draw(ui, a.cut_bottom(looks(style).height), style);
+    a.cut_bottom(APART);
+    let Some(lines) = known(st) else { return };
+    if lines.is_empty() {
+        return ui.center(tr("No lyrics for this song"), a, 12.5, 400, c.dim);
+    }
+    let rows = rows(ui.p, lines, a.w);
+    let end = rows.last().map_or(0.0, |r| r.0 + r.1);
+    ui.out.body = Some((a, (end + LINES).max(a.h)));
+    if timed(lines) {
+        let now = sung(lines, t).checked_sub(1);
+        let (y, h) = rows[now.unwrap_or(0)];
+        ui.out.follow = Some(y + h / 2.0 - a.h * EYE);
+        let (size, weight) = face(lines);
+        let style = TextStyle { size, weight, align: Align::Left, color: c.text, wrap: true };
+        ui.out.lit = now.map(|i| Lit { r: rect(0.0, y, a.w, h), text: said(&lines[i], true).into(), style });
+    }
+}
+fn face(lines: &[Line]) -> (f32, u16) {
+    if timed(lines) {
+        (20.0, 700)
+    } else {
+        (15.0, 400)
+    }
+}
+fn said(l: &Line, timed: bool) -> &str {
+    if l.text.is_empty() && timed {
+        "♪"
+    } else {
+        &l.text
+    }
+}
+/// Where each line starts and how tall it is.
+fn rows(p: &Painter, lines: &[Line], w: f32) -> Vec<(f32, f32)> {
+    let ((size, weight), timed) = (face(lines), timed(lines));
+    let (one, gap) = (p.height("♪", size, weight, w), if timed { LINES } else { 4.0 });
+    let mut y = LINES;
+    let row = |l: &Line| {
+        let text = said(l, timed);
+        let h = if p.measure(text, size, weight) > w { p.height(text, size, weight, w) } else { one };
+        let at = y;
+        y += h + gap;
+        (at, h)
+    };
+    lines.iter().map(row).collect()
+}
+pub fn words(ui: &mut Ui, a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some((lines, t)) = known(st).zip(st.track.as_ref()) else { return };
+    let ((size, weight), timed) = (face(lines), timed(lines));
+    let color = if timed { c.text.alpha(0.5) } else { c.text };
+    for (l, (y, h)) in lines.iter().zip(rows(ui.p, lines, a.w)) {
+        let r = rect(a.x, a.y + y, a.w, h);
+        ui.p.text(said(l, timed), r, TextStyle { size, weight, align: Align::Left, color, wrap: true });
+        if timed && t.can_seek && !l.text.is_empty() {
+            ui.spot(r.inset(0.0, -4.0), &l.text, 8.0, Act::Media(Cmd::Seek(l.at)));
+        }
+    }
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -68,6 +164,13 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
+/// The colours of the cover, from one side to the other.
+fn wash(ui: &mut Ui, r: Rect, radius: f32) {
+    let wash = music_wash(ui.st, &ui.c);
+    let last = (wash.len() - 1).max(1) as f32;
+    let stops: Vec<_> = wash.into_iter().enumerate().map(|(i, c)| (i as f32 / last, c)).collect();
+    ui.p.fill_gradient(r, radius, &stops, true);
+}
 pub fn draw(ui: &mut Ui, r: Rect, style: Player) {
     let st = ui.st;
     let Some(t) = &st.track else { return };
@@ -81,10 +184,7 @@ pub fn draw(ui: &mut Ui, r: Rect, style: Player) {
             big(ui, r.inset(16.0, 14.0), t, Color::WHITE);
         }
         (style, _) => {
-            let wash = music_wash(st, &usual);
-            let last = (wash.len() - 1).max(1) as f32;
-            let stops: Vec<_> = wash.into_iter().enumerate().map(|(i, c)| (i as f32 / last, c)).collect();
-            ui.p.fill_gradient(r, ROUND, &stops, true);
+            wash(ui, r, ROUND);
             let tint = music_color(st, &usual);
             match style {
                 Player::Classic => classic(ui, r.inset(12.0, 12.0), t, tint),

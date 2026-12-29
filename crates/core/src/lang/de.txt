@@ -241,6 +241,7 @@ Paired = Gekoppelt
 Play through = Ausgabegerät
 Apps = Apps
 Nothing is playing = Es läuft nichts
+No lyrics for this song = Kein Liedtext für diesen Song
 System sounds = Systemsounds
 Unmute = Stummschaltung aufheben
 Mute = Stummschalten

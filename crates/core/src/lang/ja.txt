@@ -244,6 +244,7 @@ Paired = ペアリング済み
 Play through = 出力先
 Apps = アプリ
 Nothing is playing = 再生中のものはありません
+No lyrics for this song = この曲の歌詞はありません
 System sounds = システム音
 Unmute = ミュート解除
 Mute = ミュート

@@ -208,6 +208,10 @@ impl App {
                         self.dirty |= topic::MEDIA;
                     }
                 }
+                if let (media::Cmd::Seek(at), Some(t)) = (&c, &mut self.st.track) {
+                    (t.position, t.at) = (*at, Instant::now());
+                    self.dirty |= topic::MEDIA;
+                }
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),

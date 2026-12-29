@@ -38,6 +38,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Alarms => super::alarms::size(st, max),
+            Island::Music => super::player::card_size(st, max),
             Island::Shutdown => super::alarms::plan_size(),
             Island::Spaces => super::spaces::size(st, max),
             Island::Apps => {
@@ -141,6 +142,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Alarms => super::alarms::draw(ui, a),
+        Island::Music => super::player::card(ui, a),
         Island::Shutdown => super::alarms::plan(ui, a),
         Island::Spaces => super::spaces::draw(ui, a),
         i if Island::TOOLS.contains(&i) => super::tools::draw(ui, a, i),
@@ -566,6 +568,9 @@ pub fn body(ui: &mut Ui, w: &What) {
             plan(ui, a.cut_top(plan_height(p, now)), p);
         }
         return;
+    }
+    if *w == What::Widget(Island::Music) {
+        return super::player::words(ui, a);
     }
     if *w == What::Widget(Island::Alarms) {
         return super::alarms::rows(ui, a);

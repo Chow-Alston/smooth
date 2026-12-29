@@ -243,6 +243,7 @@ Paired = 페어링됨
 Play through = 재생 장치
 Apps = 앱
 Nothing is playing = 재생 중인 항목 없음
+No lyrics for this song = 이 곡의 가사가 없습니다
 System sounds = 시스템 소리
 Unmute = 음소거 해제
 Mute = 음소거

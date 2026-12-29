@@ -241,6 +241,7 @@ Paired = Spárované
 Play through = Přehrávat přes
 Apps = Aplikace
 Nothing is playing = Nic nehraje
+No lyrics for this song = K této skladbě není text
 System sounds = Systémové zvuky
 Unmute = Zrušit ztlumení
 Mute = Ztlumit

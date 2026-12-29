@@ -747,7 +747,7 @@ impl App {
         self.watch(widget == Some(Island::Stopwatch), bar);
         self.phone_look();
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shown.panel.as_ref().is_some_and(|p| views::has_player(&p.what));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -826,7 +826,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| views::has_player(&p.what)) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 self.looks = self.looks.saturating_add(1);
@@ -2462,7 +2462,7 @@ impl App {
     fn prepare(&mut self, w: &What) {
         self.watch_tiles(Some(w));
         self.st.mixer = false;
-        let watch = matches!(w, What::Quick(Quick::Sound) | What::Home);
+        let watch = matches!(w, What::Quick(Quick::Sound)) || views::has_player(w);
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         if self.window() != Some(&What::Storage) {
             self.leave_storage();

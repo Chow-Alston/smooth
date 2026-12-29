@@ -27,7 +27,7 @@ pub fn sink(st: &State) -> f32 {
 }
 
 fn can_be_empty(i: Island) -> bool {
-    matches!(i, Island::Tray | Island::Charge)
+    matches!(i, Island::Tray | Island::Charge | Island::Music)
 }
 fn gap(st: &State, open: Option<Island>) -> impl Fn(Island, Island) -> f32 + Copy + '_ {
     move |a, b| if open != Some(a) && open != Some(b) && st.cfg.bar.together(a, b) { 0.0 } else { GAP }
@@ -43,7 +43,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let from_pill = |i: Island| at(i).abs_diff(at(Island::Pill));
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| !can_be_empty(i.kind) || i.w > 0.0);
+    let open = |i: Island| grown.is_some_and(|g| g.0 == i);
+    items.retain(|i| !can_be_empty(i.kind) || i.w > 0.0 || open(i.kind));
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -56,7 +57,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first. What only is to be
         // clicked goes after all that is to be read.
         let rank = |i: Island| (!matches!(i, Island::Tray | Island::ShowDesktop), from_pill(i));
-        let Some(out) = items.iter().map(|i| i.kind).filter(|i| !i.fixed()).max_by_key(|i| rank(*i)) else { break };
+        let Some(out) = items.iter().map(|i| i.kind).filter(|i| !i.fixed() && !open(*i)).max_by_key(|i| rank(*i)) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {

@@ -246,6 +246,7 @@ Paired = Đã ghép nối
 Play through = Phát qua
 Apps = Ứng dụng
 Nothing is playing = Không có gì đang phát
+No lyrics for this song = Không có lời cho bài hát này
 System sounds = Âm thanh hệ thống
 Unmute = Bật tiếng
 Mute = Tắt tiếng

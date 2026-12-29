@@ -244,6 +244,7 @@ Paired = 已配对
 Play through = 播放设备
 Apps = 应用
 Nothing is playing = 暂无播放内容
+No lyrics for this song = 这首歌没有歌词
 System sounds = 系统声音
 Unmute = 取消静音
 Mute = 静音

@@ -84,7 +84,7 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
     let list = st.agenda(st.day);
     let bell = belled(st, &list).is_some() as usize;
     let wanted = (list.len() + bell).clamp(1, EVENTS + bell);
-    let player = (h.media && st.track.is_some()).then_some(h.player);
+    let player = (h.media && !st.music_alone() && st.track.is_some()).then_some(h.player);
     let mut p = Parts { player, verse: 0.0, timer: h.timer, tools: !h.tools.is_empty(), list: tab(st).map(|_| SHORT), events: wanted };
     let tall = |p: Player| player::looks(p).height > player::looks(Player::Classic).height;
     if player.is_some_and(tall) && p.height(st, weeks) > room {

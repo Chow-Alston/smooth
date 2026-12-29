@@ -120,13 +120,16 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let first = Item { glyph: QUESTION, label: bin_question(path), act: Act::None, bad: false };
             vec![Some(first), None, bad(g::DELETE, tr("Move to the recycle bin"), Act::Recycle(path.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
-        Menu::Bar => {
+        Menu::Bar(island) => {
             let mut v = vec![];
             if st.offer().is_some() {
                 v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
             }
             if !super::bar::opens_quick(st) {
                 v.extend([i(g::WIFI[4], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))), None]);
+            }
+            if let Some(x) = island.filter(|x| !x.fixed() && *x != Island::Tray) {
+                v.extend([i(g::HIDE, tr("Hide from the bar"), Act::Set(Rc::new(move |c| c.bar.put(x, None)))), None]);
             }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),

@@ -243,6 +243,7 @@ Paired = Párosítva
 Play through = Lejátszás itt:
 Apps = Alkalmazások
 Nothing is playing = Semmi nem játszik
+No lyrics for this song = Ehhez a dalhoz nincs dalszöveg
 System sounds = Rendszerhangok
 Unmute = Némítás feloldása
 Mute = Némítás

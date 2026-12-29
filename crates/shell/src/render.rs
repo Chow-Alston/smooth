@@ -221,6 +221,11 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             }
             return Some(vec![]);
         }
+        "bar-music" => {
+            st.code = None;
+            st.cfg.bar.order = vec![Island::Status, Island::Apps, Island::Pill, Island::Music];
+            return Some(vec![]);
+        }
         "bar-windows" => {
             st.cfg.bar.put(Island::Wallpaper, None);
             st.cfg.bar.arrange(Arrangement::Windows);
@@ -236,9 +241,9 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             st.travel = Some(if name == "years" { Travel::Years } else { Travel::Months });
             What::Home
         }
-        "player-waves" | "player-picture" | "player-compact" | "player-classic" => {
+        "player-waves" | "player-picture" | "player-compact" | "player-classic" | "music" => {
             st.cfg.home.player = match name {
-                "player-waves" => Player::Waves,
+                "player-waves" | "music" => Player::Waves,
                 "player-picture" => Player::Picture,
                 "player-compact" => Player::Compact,
                 _ => Player::Classic,
@@ -247,8 +252,26 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             let t = st.track.as_ref()?;
             let line = |at, text: &str| smooth_core::lyrics::Line { at, text: text.into() };
             st.lyrics.song = smooth_core::lyrics::Song::of(&t.title, &t.artist, &t.album, t.duration);
-            st.lyrics.lines = vec![line(70.0, "The harbour sleeps below"), line(80.0, "And we are walking slowly home, under a sky that turns from blue to green"), line(90.0, "")];
-            What::Home
+            let mut lines = vec![line(70.0, "The harbour sleeps below"), line(80.0, "And we are walking slowly home, under a sky that turns from blue to green"), line(90.0, "")];
+            if name == "music" {
+                let more = [
+                    "The lanterns lead the way",
+                    "Past the boats and the empty quay",
+                    "Hold on to the quiet hours",
+                    "They are all we need to keep",
+                    "",
+                    "Northern lights above the roofs",
+                    "Green on the windows, green on the snow",
+                ];
+                lines.extend(more.iter().zip(0..).map(|(text, i)| line(95.0 + i as f64 * 5.0, text)));
+                st.cfg.bar.put(Island::Music, Some(smooth_core::config::Zone::Middle));
+            }
+            st.lyrics.lines = Some(lines);
+            if name == "music" {
+                What::Widget(Island::Music)
+            } else {
+                What::Home
+            }
         }
         "reminder" => {
             st.bell = st.agenda(st.day).iter().find_map(|e| e.4);
@@ -505,7 +528,7 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
         "menu-language" => What::Menu(Menu::Language),
         "menu-screens" => What::Menu(Menu::Screens),
         "menu-power" => What::Menu(Menu::Power),
-        "menu-bar" => What::Menu(Menu::Bar),
+        "menu-bar" => What::Menu(Menu::Bar(Some(Island::Music))),
         "menu-date" => What::Menu(Menu::Date),
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
@@ -774,6 +797,9 @@ fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f32) -
                 let mut ui = Ui::new(p, st, &st.pal, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
+                if let Some(l) = &out.lit {
+                    p.text(&l.text, l.r, l.style);
+                }
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, st.pal.accent);
                 }
