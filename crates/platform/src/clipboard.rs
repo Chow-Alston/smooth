@@ -52,7 +52,7 @@ pub fn watch(h: isize) {
     }
 }
 
-const LONGEST: usize = 200_000;
+pub const LONGEST: usize = 200_000;
 const MOST_FILES: u32 = 2_000;
 const PNG: PCWSTR = w!("PNG");
 

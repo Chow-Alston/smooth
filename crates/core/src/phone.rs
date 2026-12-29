@@ -37,7 +37,7 @@ mod kind {
     pub const CALL: &str = "kdeconnect.telephony";
     pub const MUTE: &str = "kdeconnect.telephony.request_mute";
 }
-const HEARS: [&str; 4] = [kind::NOTE, kind::SHARE, kind::BATTERY, kind::CALL];
+const HEARS: [&str; 5] = [kind::NOTE, kind::SHARE, kind::CLIPBOARD, kind::BATTERY, kind::CALL];
 const SAYS: [&str; 7] = [kind::NOTE_REQUEST, kind::NOTE_REPLY, kind::NOTE_ACTION, kind::SHARE, kind::CLIPBOARD, kind::RING, kind::MUTE];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +89,10 @@ impl Packet {
     }
     fn exact(&self, key: &str) -> Option<String> {
         self.body.get(key).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= KEY_TEXT).map(String::from)
+    }
+    fn copied(&self, key: &str) -> Option<Heard> {
+        let text = self.body.get(key)?.as_str()?.replace('\0', "");
+        (!text.trim().is_empty()).then_some(Heard::Copied(text))
     }
     fn truth(&self, key: &str) -> bool {
         match self.body.get(key) {
@@ -320,6 +324,7 @@ pub enum Heard {
     Call { who: String, ringing: bool },
     CallOver,
     File { name: String },
+    Copied(String),
 }
 
 fn icon_name(s: String) -> Option<String> {
@@ -377,7 +382,11 @@ impl Heard {
                     _ => None,
                 }
             }
-            kind::SHARE => Some(Heard::File { name: file_name(p.body.get("filename")?.as_str()?) }),
+            kind::SHARE => match p.body.get("filename") {
+                Some(name) => Some(Heard::File { name: file_name(name.as_str()?) }),
+                None => p.copied("text").or_else(|| p.copied("url")),
+            },
+            kind::CLIPBOARD => p.copied("content"),
             _ => None,
         }
     }
@@ -551,6 +560,11 @@ mod tests {
         assert_eq!((n.text.as_str(), n.at, n.actions.len(), n.icon, n.clearable, n.silent), ("Hi", Some(1_700_000_000), 2, None, true, false));
         assert_eq!(Heard::of(&packet(kind::NOTE, json!({ "id": "k", "isCancel": true }))), Some(Heard::NoteGone("k".into())));
         assert_eq!(Heard::of(&packet(kind::NOTE, json!({ "title": "no key" }))), None);
+        let copied = |t: &str| Some(Heard::Copied(t.into()));
+        assert_eq!(Heard::of(&packet(kind::CLIPBOARD, json!({ "content": "DE89 3704\n0044 " }))), copied("DE89 3704\n0044 "));
+        assert_eq!(Heard::of(&packet(kind::SHARE, json!({ "text": "Hi" }))), copied("Hi"));
+        assert_eq!(Heard::of(&packet(kind::SHARE, json!({ "url": "https://example.com" }))), copied("https://example.com"));
+        assert_eq!(Heard::of(&packet(kind::CLIPBOARD, json!({ "content": " \u{0}" }))), None);
         let call = |v| Heard::of(&packet(kind::CALL, v));
         assert_eq!(call(json!({ "event": "ringing", "phoneNumber": "1" })), Some(Heard::Call { who: "1".into(), ringing: true }));
         assert_eq!(call(json!({ "event": "ringing", "isCancel": "true" })), Some(Heard::CallOver));
