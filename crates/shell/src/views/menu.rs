@@ -38,6 +38,21 @@ pub fn position(p: Position) -> &'static str {
     }
 }
 
+fn i(glyph: char, label: &str, act: Act) -> Option<Item> {
+    Some(Item { glyph, label: label.into(), act, bad: false })
+}
+fn places(st: &State, x: Island) -> Vec<Option<Item>> {
+    let bar = &st.cfg.bar;
+    let names = if bar.edge.upright() { ["Top", "Middle", "Bottom"] } else { ["Left", "Middle", "Right"] };
+    let to = |z| Act::Set(Rc::new(move |c| c.bar.put(x, z)));
+    let mut v: Vec<_> = Bar::ZONES.into_iter().zip(names).map(|(z, name)| i(if bar.zone(x) == Some(z) { g::CHECK } else { NONE }, tr(name), to(Some(z)))).collect();
+    if !x.fixed() && x != Island::Tray {
+        v.push(i(g::HIDE, tr("Hide from the bar"), to(None)));
+    }
+    v.push(None);
+    v
+}
+
 pub fn seconds(a: &Alerts) -> String {
     a.time().map_or(tr("Always").into(), |t| tr("{} s").replace("{}", &t.as_secs().to_string()))
 }
@@ -59,7 +74,6 @@ pub fn program(p: &Process) -> Option<Act> {
     p.exe.contains('\\').then(|| Act::Open(What::Menu(Menu::Program(p.clone()))))
 }
 fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
-    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     let says = |glyph, label| Some(Item { glyph, label, act: Act::None, bad: false });
     match m {
@@ -189,8 +203,8 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             if !super::bar::opens_quick(st) {
                 v.extend([i(g::WIFI[4], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))), None]);
             }
-            if let Some(x) = island.filter(|x| !x.fixed() && *x != Island::Tray) {
-                v.extend([i(g::HIDE, tr("Hide from the bar"), Act::Set(Rc::new(move |c| c.bar.put(x, None)))), None]);
+            if let Some(x) = island {
+                v.extend(places(st, *x));
             }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
@@ -319,6 +333,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.extend([None, i(g::SETTINGS, tr("Language settings"), Act::Url("ms-settings:regionlanguage".into()))]);
             v
         }
+        Menu::Tab(t) => {
+            let t = *t;
+            let hide = Act::Set(Rc::new(move |c| *t.shown(&mut c.home) = false));
+            vec![i(g::HIDE, tr("Hide"), hide), i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Home)))]
+        }
         Menu::AtRest => {
             let now = st.cfg.pill.at_rest;
             let line = |(which, label): (AtRest, &str)| i(if now == which { g::CHECK } else { NONE }, label, Act::Set(Rc::new(move |c| c.pill.at_rest = which)));
@@ -331,7 +350,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             if desks.all.len() > 1 {
                 v.push(i(g::CLOSE, tr("Close desktop"), Act::CloseDesktop));
             }
-            v.extend([i(g::TASK_VIEW, tr("Task View"), Act::TaskView), None, i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands)))]);
+            v.extend([i(g::TASK_VIEW, tr("Task View"), Act::TaskView), None]);
+            v.extend(places(st, Island::Desktops));
+            v.extend([i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands)))]);
             v
         }
         Menu::Drive => {

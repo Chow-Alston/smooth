@@ -161,6 +161,10 @@ pub fn draw(ui: &mut Ui) {
         clear(ui, top.cut_right(36.0), on);
         top.cut_right(8.0);
         ui.tabs(top, &items);
+        let first = ui.out.spots.len() - items.len();
+        for (s, t) in ui.out.spots[first..].iter_mut().zip(tabs(st)) {
+            s.alt = Act::Open(What::Menu(Menu::Tab(t)));
+        }
         a.cut_top(10.0);
         let mut list = a.cut_top(height);
         a.cut_top(10.0);

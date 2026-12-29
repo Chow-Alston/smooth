@@ -1074,17 +1074,15 @@ fn islands(l: &mut List) {
     }
     l.section(tr("On the bar"));
     if !cfg.bar.locked {
-        l.note(tr("Drag islands along the bar to arrange them."));
+        l.note(tr("Drag islands along the bar, or right click one to choose its place."));
     }
-    let ends = if cfg.bar.edge.upright() { [tr("Top"), tr("Bottom")] } else { [tr("Left"), tr("Right")] };
-    let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
     for i in Island::ALL.iter().copied().filter(|i| *i != Island::Tray || cfg.bar.has_tray()) {
-        let now = cfg.bar.zone(i);
-        let places = places.iter().filter(|p| p.1.is_some() || !i.fixed() && i != Island::Tray);
-        let places: Vec<Pick> = places.map(|&(name, z)| (name, now == z, Rc::new(move |c: &mut Config| c.bar.put(i, z)) as Change)).collect();
-        let sub = l.room(i);
-        l.pick(island_name(i), sub, &places);
-        if now.is_some() {
+        let on = cfg.bar.zone(i).is_some();
+        if !i.fixed() && i != Island::Tray {
+            let (sub, to) = (l.room(i), (!on).then_some(Zone::Middle));
+            l.switch(island_name(i), sub, on, Act::Set(Rc::new(move |c| c.bar.put(i, to))));
+        }
+        if on {
             about_island(l, i);
         }
     }

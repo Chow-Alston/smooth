@@ -7,7 +7,9 @@ use smooth_core::calendars::{self, Day};
 use smooth_core::charge::Charge;
 use smooth_core::choices::Choices;
 use smooth_core::color::{Color, Contrast, Palette};
-use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, DateShows, DateStyle, Glass, Hide, Island, Previews, Profile, Saving, Several, Switching, Tool, TrayDrop};
+use smooth_core::config::{
+    Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, DateShows, DateStyle, Glass, Hide, Home, Island, Previews, Profile, Saving, Several, Switching, Tool, TrayDrop,
+};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::fan::Swing;
@@ -109,6 +111,7 @@ pub enum Menu {
     Sender(String, bool),
     Tray(Option<u32>, String),
     Desktops,
+    Tab(Tab),
     Program(os::stats::Process),
     End(os::stats::Process),
 }
@@ -169,6 +172,15 @@ pub enum Tab {
     Stash,
     Todo,
     Notes,
+}
+impl Tab {
+    pub fn shown(self, h: &mut Home) -> &mut bool {
+        match self {
+            Tab::Stash => &mut h.stash,
+            Tab::Todo => &mut h.todo,
+            Tab::Notes => &mut h.notifications,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
