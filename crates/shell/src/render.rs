@@ -309,11 +309,12 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             st.travel = Some(if name == "years" { Travel::Years } else { Travel::Months });
             What::Home
         }
-        "player-waves" | "player-picture" | "player-compact" | "player-classic" | "music" => {
+        "player-waves" | "player-picture" | "player-compact" | "player-classic" | "music" | "music-bare" => {
             st.cfg.home.player = match name {
                 "player-waves" | "music" => Player::Waves,
                 "player-picture" => Player::Picture,
                 "player-compact" => Player::Compact,
+                "music-bare" => st.cfg.home.player,
                 _ => Player::Classic,
             };
             st.cfg.home.lyrics = true;
@@ -334,8 +335,11 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
                 lines.extend(more.iter().zip(0..).map(|(text, i)| line(95.0 + i as f64 * 5.0, text)));
                 st.cfg.bar.put(Island::Music, Some(smooth_core::config::Zone::Middle));
             }
+            if name == "music-bare" {
+                lines.clear();
+            }
             st.lyrics.lines = Some(lines);
-            if name == "music" {
+            if name.starts_with("music") {
                 What::Widget(Island::Music)
             } else {
                 What::Home

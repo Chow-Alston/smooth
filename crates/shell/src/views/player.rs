@@ -12,6 +12,7 @@ use smooth_platform::media::{Cmd, Track};
 
 pub struct Looks {
     pub height: f32,
+    pub slim: f32,
     pub wave: (f32, usize),
 }
 pub const SMALL_WAVE: (f32, usize) = (26.0, 5);
@@ -23,13 +24,13 @@ const BARS: usize = 60;
 const SHADE: [(f32, Color); 3] = [(0.0, Color::BLACK.alpha(0.3)), (0.4, Color::BLACK.alpha(0.42)), (1.0, Color::BLACK.alpha(0.78))];
 
 pub fn looks(p: Player) -> Looks {
-    let (height, wave) = match p {
-        Player::Classic => (116.0, SMALL_WAVE),
-        Player::Waves => (168.0, (52.0, 11)),
-        Player::Picture => (168.0, SMALL_WAVE),
-        Player::Compact => (62.0, SMALL_WAVE),
+    let (height, slim, wave) = match p {
+        Player::Classic => (116.0, CARD.0, SMALL_WAVE),
+        Player::Waves => (168.0, 340.0, (52.0, 11)),
+        Player::Picture => (168.0, 340.0, SMALL_WAVE),
+        Player::Compact => (62.0, CARD.0, SMALL_WAVE),
     };
-    Looks { height, wave }
+    Looks { height, slim, wave }
 }
 
 pub const AHEAD: f64 = 0.2;
@@ -80,7 +81,9 @@ fn above(st: &State, most: f32) -> f32 {
     }
 }
 pub fn card_size(st: &State, most: f32) -> (f32, f32) {
-    (CARD.0, CARD.1 + looks(st.cfg.home.player).height + above(st, most))
+    let Looks { height, slim, .. } = looks(st.cfg.home.player);
+    let wide = if known(st).is_some_and(|l| !l.is_empty()) { CARD.0 } else { slim };
+    (wide, CARD.1 + height + above(st, most))
 }
 pub fn card(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
