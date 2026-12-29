@@ -94,6 +94,9 @@ A view is a function `fn(&mut Ui)`. It draws itself and, in the same pass, recor
 accessible name, and things that must move (progress, wave, caret, running text). The record is then used for hit
 testing, keyboard focus, hover frames and screen readers. There is no tree of widgets that could disagree with the picture.
 
+A scrolled part can say where it wants to be (`Out.follow`). It glides there whenever that changes, so somebody who scrolls away is brought back
+with the next step. `Out.lit` is the text in it that stands out, on a layer of its own: when it changes, one fades out while the next fades in.
+
 Everything that changes has a topic (a bit). A message sets bits, and a surface repaints if it cares about one of them. Long lists are
 painted in strips, only near what is visible.
 
@@ -157,6 +160,17 @@ the console, the window of its input method knows better.
 No message tells other programs of a change. The hook gives a hint after the keys that may have made one, the shell hook of Windows sends
 `HSHELL_LANGUAGE`, and another window in front is a reason too. Each time a thread of its own looks twice, 60 and 240 ms later. How an input
 method writes (あ or A) has to be asked of the other window; that waits 100 ms at most, and only happens for languages that have such a thing.
+
+## One video per turn
+
+Shorts, Reels and TikTok wait for the wheel to rest before they jump, so a glide makes them late. There the notches are swallowed and one
+whole notch is sent for each turn (`Jumps` in `core/scroll.rs`). A pause of 150 ms ends a turn, and one that goes on jumps again every 700 ms.
+
+Which page it is stands in the address bar. `platform/address.rs` finds it through UI Automation on a thread of its own and never goes into the
+page. The hook of the wheel waits 20 ms for it at most, then goes by the last answer. Only browsers built on Chromium have a bar it knows.
+
+Nothing says whether comments are open on the right. So a turn there is first let through, and the address tells: if it has changed, that was the
+video, and the next turns there count as such. If it stays the same, they are comments.
 
 ## Batteries of devices
 
@@ -282,6 +296,8 @@ one of them at most). `core/layout.rs` places them.
 - A dragged island goes to the place that would be closest to where it is held (`drop_at`). That is worked out from the pointer alone, not from what the
   bar looks like in the meantime, or a wide island would jump to and fro.
 - Out in a corner of the screen a click means the island next to it.
+- The music island is there only while there is a player, or while its card is open. If it is in a row, `State::music_alone` keeps the music out of the
+  pill and the home panel.
 
 ## Moving windows
 
@@ -390,8 +406,9 @@ flat view. While the mouse holds the cards they follow it without a spring, and 
 No program tells that it is in a call. One on the list that uses the microphone counts as one. The microphones we mute are written down first,
 so that the next start can switch them on again after a crash.
 
-Lyrics are asked for once a song has stayed for a moment, and only while the home panel shows it. An answer is kept, also the one that there are none, which
-counts for two weeks. The next line is a timer to its time, not a look every so often.
+Lyrics are asked for once a song has stayed for a moment, and only while the home panel or the card of the music island shows it. An answer is kept, also the one that there are none, which
+counts for two weeks. The next line is a timer to its time, not a look every so often, and comes 0.2 seconds early. Lyrics without times
+are taken only when there are none with, and only the card shows them.
 
 ## Uninstalling
 
@@ -462,7 +479,8 @@ aside what it cannot read, as `.bad`, `.bad2` and so on, before anything is writ
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `music`,
+  `bar-music`, `pill-timer`, `update`, `updating`…
 - `smooth --render live <key or file.hlsl> out.png [light] [time=40] [mouse=x,y] [music=0.5] [screen=2560x1440]` paints a live wallpaper.
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.

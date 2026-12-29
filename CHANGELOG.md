@@ -20,6 +20,9 @@ those who use Smooth: what they will notice, in plain words.
 - Pointing at a preview can show the window whole. Switch on *Peek at windows* under *Settings, Apps and windows*. Windows that stay out of the taskbar can be shown there too.
 - Settings can be saved in a file and loaded from one, under *Settings, Privacy*.
 - The pill can show every new song for a moment. Switch it on under *Settings, Home panel, Music*.
+- Music can have an island of its own, with the cover, the title and moving waves. A click opens a card in the colours of the cover, with the player and, if you switch them on, large lyrics that follow the song. Click a line to jump there, if the player allows it. Choose its place under *Settings, Islands, Music*. The pill and the home panel then leave the music to it.
+- YouTube Shorts, Instagram Reels and TikTok: with *Smooth scrolling* on, one turn of the wheel is one video, slow or fast. Keep turning and the videos go on one at a time. Open comments on the right scroll as usual. Made for Chrome, Edge, Brave and browsers like them, not for Firefox or sites installed as apps. For this, Smooth reads the address bar of the browser while you turn the wheel over it. The address stays on your computer and is not saved.
+- Right click an island and choose *Hide from the bar*. *What is on the bar* in the same menu brings it back.
 - Hibernate is in the power menu where Windows offers it, and Shift with Restart opens the recovery options.
 - There is a version for ARM processors, `smooth-arm64.exe`, and *Settings, General, Install Smooth* puts Smooth among your apps.
 
@@ -28,6 +31,7 @@ those who use Smooth: what they will notice, in plain words.
 - Search forgives one wrong letter, takes names without their accents, and puts first what you chose for the same letters before. It also finds programs that are only on your desktop, and tools of Windows such as Device Manager.
 - Dragging windows of Smooth, cards and sliders keeps step with the refresh rate of the screen.
 - Alt+Tab lists windows by when you last used them.
+- The card of the music island also shows lyrics that have no times, as plain text, and says so when a song has none.
 - The size is a slider from 70 to 150 %, under *Settings, General*.
 - Events and to-dos understand dates such as "Dentist 5 January", in every language.
 - The settings have new pages: *Islands*, *Apps and windows* and *Quick settings*. What was under *Bar* before is partly there now.

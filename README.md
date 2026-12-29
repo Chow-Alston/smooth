@@ -165,7 +165,7 @@ Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick set
 | middle click on an app | new window by default. Turn on *Settings → Apps and windows → Middle-click to close an app* to close all its windows instead |
 | drag a file onto an app and wait | its window comes forward, or its windows to choose from, so that you can drop the file there |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
-| right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
+| right click | menu; on an island also *Hide from the bar*; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
 The keys Smooth takes over from Windows can be handed back under *Settings → Shortcuts*.
 
@@ -200,8 +200,9 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | [Lists that close up](#lists-that-close-up) | home panel |
 | [Badges on app icons](#badges-on-app-icons) | apps on the bar |
 | [Date styles](#date-styles) | *Settings → General → Date* |
-| [Smooth scrolling](#smooth-scrolling) | *Settings → Scrolling*. Off by default |
+| [Smooth scrolling](#smooth-scrolling), one video per turn on Shorts, Reels and TikTok | *Settings → Scrolling*. Off by default |
 | [Player with volume, looks and lyrics](#player-with-volume) | home panel, *Settings → Home panel*. Lyrics are off by default |
+| [Music island](#music-island) | *Settings → Islands → Music*. Off by default |
 | [Clear button](#clear-button) | home panel, beside the tabs |
 | [Calendar travel](#calendar-travel) | home panel, a click on the month |
 | [Reminders and alarms](#reminders-and-alarms) | bell in the calendar, *Settings → Notifications* |
@@ -465,6 +466,11 @@ The curve is calculated from the formula in [`scroll.rs`](crates/core/src/scroll
 measurement. A notch also goes a little further than without it. The *Speed* slider changes that. While nothing scrolls,
 it was measured at 0.000 % of one processor core.
 
+**Shorts, Reels and TikTok.** On YouTube Shorts, Instagram Reels and TikTok one turn of the wheel is one video, slow or fast.
+Keep turning and the videos go on one at a time. Open comments on the right scroll as usual. This is made for Chrome, Edge, Brave,
+Vivaldi, Opera, Chromium and Thorium, where smooth scrolling is on for them. It does not work in Firefox or in sites installed as apps. To
+know the page, Smooth [reads the address bar](#privacy).
+
 - Chrome, Edge and Brave have smooth scrolling of their own. Switch it off at `chrome://flags`, or pages glide twice.
 - Programs that run as administrator keep the normal wheel.
 - It does not run with `--try`, or while a game is in full screen and *Step aside for games* is on.
@@ -481,6 +487,17 @@ the album cover*.
 
 *Settings → Home panel* has three more looks, *Waves*, *Picture* and *Compact*, and *Lyrics*, which move along with the song. Lyrics are
 off by default, because they are looked up [online](#privacy). Not every song has them.
+
+### Music island
+
+*Settings → Islands → Music* gives the music an island of its own, on the left, in the middle or on the right. It shows the cover, the
+title and moving waves, and is gone when there is no player. The pill and the home panel then leave the music to it.
+
+<img src="docs/images/fork-music.webp" width="50%" alt="The card of the music island with a made up song: large lyrics with the sung line bright, and the player below">
+
+A click opens a card in the colours of the cover, with the lyrics above and the player below. The sung line is bright and the text
+glides along. Scroll with the wheel, or click a line to jump there, if the player allows it. Lyrics without times are shown as plain text.
+The look of the player and the switch for the lyrics stay under *Settings → Home panel*.
 
 ### Clear button
 
@@ -565,6 +582,9 @@ long Alt+Tab, the bar and the previews wait. The sliders show speeds in percent 
 ![The page Appearance with the minimise effect and the sliders for the speeds](docs/images/fork-motion.webp)
 
 *Settings → Islands → Settings* puts a gear on the bar. A click opens the settings, a second one closes them.
+
+A right click on an island has *Hide from the bar*, except on the pill, the apps, the clock and the tray icons. *What is on the bar* in the
+same menu brings it back.
 
 ![The bar with the gear, in dark and in light](docs/images/fork-gear.webp)
 
@@ -663,13 +683,17 @@ under *Settings → About*. Everything else in this table goes to the network on
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any. For Claude Code see below |
-| Lyrics | title, artist, album and length of the song, to [lrclib.net](https://lrclib.net), when the home panel is open and shows a new song. What was found is kept on your computer, for the last 300 songs |
+| Lyrics | title, artist, album and length of the song, to [lrclib.net](https://lrclib.net), when the home panel or the card of the music island is open and shows a new song. What was found is kept on your computer, for the last 300 songs |
 | Mail | your address and password, to the mail server of that mailbox and nobody else, over an encrypted connection. It stays open while Smooth runs, to hear of new mail. Marking a mail as read or unread goes there too |
 | Phone | see below. Only in your own network, never over a server |
 
 **Mail.** Windows keeps the password in its Credential Manager, not in a file of Smooth. The server must prove with its
 certificate that it is the right one before the password is sent. Mails are only held in memory, and pictures in them are never
 fetched. *Remove* beside a mailbox deletes its password. So does removing Smooth, when you let it delete your settings too.
+
+**Smooth scrolling.** To know Shorts, Reels and TikTok, Smooth reads the address in the address bar of the browser under the pointer. It
+does so only while you turn the wheel there and smooth scrolling is on for that browser. The address is only held in memory. It is never
+saved or sent, and Smooth does not read the page itself.
 
 **Phone.** While *Connect a phone* is on, Smooth listens in your network for phones. With a paired phone, or while the page
 *Phone* is open, it also calls out to the network when it starts, when a phone is lost, after sleep and when the network changes.
