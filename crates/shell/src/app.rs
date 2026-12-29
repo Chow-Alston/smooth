@@ -346,6 +346,9 @@ fn written(path: &Path) -> Option<SystemTime> {
     path.metadata().ok()?.modified().ok()
 }
 
+pub fn genies(c: &Config) -> bool {
+    c.look.minimise == Minimise::Genie && util::captures()
+}
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
@@ -1375,7 +1378,7 @@ impl App {
         self.st.wins.iter().take_while(|w| w.hwnd != h).any(|w| !w.minimized && place(w.hwnd).is_some_and(over))
     }
     pub fn genie(&mut self, h: isize, seen: Rect, way: Way) -> bool {
-        if self.st.cfg.look.minimise != Minimise::Genie || self.game {
+        if !genies(&self.st.cfg) || self.game {
             return false;
         }
         let Some(app) = self.st.owner.get(&h) else { return false };
@@ -1384,7 +1387,7 @@ impl App {
         self.screens.iter_mut().find(|s| s.m.id == on).is_some_and(|s| s.genie(&self.st, time, h, seen, app, way))
     }
     fn aim(&self) {
-        let to_icon = self.st.cfg.look.minimise == Minimise::Windows;
+        let to_icon = !genies(&self.st.cfg);
         let ours = to_icon && self.st.cfg.general.replace_taskbar && !self.run.trial && self.visible && !self.game;
         let at = |w: &wins::Win| {
             let monitor = if self.st.cfg.bar.all_screens { w.monitor } else { self.st.main };
@@ -2145,7 +2148,7 @@ impl App {
         let c = &self.st.cfg;
         let follow = |h: Hide| h == Hide::Covered || h == Hide::Always && matches!(c.bar.edge, Edge::Top | Edge::Right);
         let followed = self.screens.iter().any(|s| follow(self.st.hide_on(s.m.id)));
-        wins::FOLLOW.store(followed || c.bar.backing == Backing::Filled || c.look.glass == Glass::Liquid || c.look.minimise == Minimise::Genie, Relaxed);
+        wins::FOLLOW.store(followed || c.bar.backing == Backing::Filled || c.look.glass == Glass::Liquid || genies(c), Relaxed);
         let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
             s.reserve(&self.st, on && self.st.hide_on(s.m.id) == Hide::Never);
@@ -2198,7 +2201,7 @@ impl App {
     }
 
     fn still(&mut self) {
-        let on = self.st.cfg.look.minimise == Minimise::Genie && !self.run.hands_off;
+        let on = genies(&self.st.cfg) && !self.run.hands_off;
         let now: HashSet<isize> = self.st.wins.iter().filter(|_| on).map(|w| w.hwnd).collect();
         now.difference(&self.still).for_each(|h| wins::animates(*h, false));
         self.still.difference(&now).for_each(|h| wins::animates(*h, true));
@@ -2211,7 +2214,7 @@ impl App {
     }
     fn keep_look(&mut self) {
         let front = self.st.wins.iter().find(|w| w.hwnd == self.st.active && !w.minimized);
-        let front = front.filter(|_| self.st.cfg.look.minimise == Minimise::Genie && !self.game).map(|w| (w.hwnd, w.monitor));
+        let front = front.filter(|_| genies(&self.st.cfg) && !self.game).map(|w| (w.hwnd, w.monitor));
         for s in &mut self.screens {
             s.watch(front.filter(|f| f.1 == s.m.id).map(|f| f.0));
         }

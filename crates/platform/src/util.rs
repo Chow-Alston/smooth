@@ -131,6 +131,9 @@ pub fn build() -> u32 {
 pub fn live_glass() -> bool {
     win11() || build() >= 19041 && !BLIND.load(Ordering::Relaxed)
 }
+pub fn captures() -> bool {
+    build() >= 20348
+}
 static BLIND: AtomicBool = AtomicBool::new(false);
 pub fn see_behind(h: isize) -> bool {
     #[repr(C)]

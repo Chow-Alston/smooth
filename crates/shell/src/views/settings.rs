@@ -554,8 +554,10 @@ fn rows(l: &mut List, p: Page) {
             if liquid {
                 l.knob(tr("Stretch"), tr("How far the glass stretches when it moves"), Knob::Flex);
             }
-            l.pick(tr("Minimise effect"), "", picks!(cfg.look.minimise, look.minimise; "Windows" => Minimise::Windows, tr("Genie") => Minimise::Genie));
-            if cfg.look.minimise == Minimise::Genie {
+            if smooth_platform::util::captures() {
+                l.pick(tr("Minimise effect"), "", picks!(cfg.look.minimise, look.minimise; "Windows" => Minimise::Windows, tr("Genie") => Minimise::Genie));
+            }
+            if crate::app::genies(cfg) {
                 l.pace(tr("Genie"), Pace::Speed(Area::Minimise));
             }
             for (title, a) in [
