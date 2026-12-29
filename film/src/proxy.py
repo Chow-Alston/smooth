@@ -1,4 +1,3 @@
-# proxy.py out.mp4 width sub from to [audio.wav]: part of the film, quickly
 import sys, subprocess, time
 
 sys.path.insert(0, 'film/src')

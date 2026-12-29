@@ -9,7 +9,6 @@ env:
   TAG: ${{ github.ref_name }}
 
 jobs:
-  # Everything that runs code of others, such as the build scripts of libraries, happens here and may only read.
   build:
     strategy:
       matrix:
@@ -17,7 +16,6 @@ jobs:
           - { os: windows-latest, file: smooth.exe }
           - { os: windows-11-arm, file: smooth-arm64.exe }
     runs-on: ${{ matrix.os }}
-    # Nobody waits for a version because the one for ARM64 did not work out.
     continue-on-error: ${{ matrix.file != 'smooth.exe' }}
     permissions:
       contents: read
@@ -52,7 +50,6 @@ jobs:
           path: out
           if-no-files-found: error
 
-  # Only this may write, and it runs nothing but the steps below.
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -78,7 +75,6 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: out/smooth*.exe
-      # Running copies look for the file with the name for their processor, and compare it with the sum GitHub keeps.
       - run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" out/smooth*.exe out/SHA256SUMS.txt --clobber

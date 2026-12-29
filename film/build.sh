@@ -1,5 +1,4 @@
 #!/bin/sh
-# Builds the film from nothing. Run it in the root of the repository, in Git Bash.
 set -e
 smooth=./target/release/smooth.exe
 mkdir -p film/art film/audio film/layers film/out
