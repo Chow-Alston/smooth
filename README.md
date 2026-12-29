@@ -110,7 +110,7 @@ This version is made from [Smooth by fursonek](https://github.com/fursonek/smoot
 
 ## Install
 
-Smooth needs Windows 11. Take `smooth.exe` for a 64 bit Intel or AMD processor and `smooth-arm64.exe` for an ARM processor. Start the
+Smooth is made for Windows 11. It also runs on Windows 10 21H2, without a few effects. Take `smooth.exe` for a 64 bit Intel or AMD processor and `smooth-arm64.exe` for an ARM processor. Start the
 downloaded file like this:
 
 | Command | What it does |

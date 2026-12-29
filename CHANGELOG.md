@@ -3,6 +3,30 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- The whole bar can be one piece. Choose *All in one* under *Settings, Bar, Merge islands*. You can still drag everything into the order you like, and the bar opens up only where a panel comes out. Right click it to put the whole bar on the left, in the middle or on the right.
+- Right click an island to put it on the left, in the middle or on the right. This takes the place of the choice under *Settings, Islands*.
+- *Stash*, *To do* and the other lists of the home panel can be hidden: right click their tab. *Settings, Home panel* brings them back.
+- The bar can stand upright at the left or the right edge of the screen.
+- Apps on the bar show badges, such as unread messages, and the progress of a copy or download. Drop files on an app to open them with it.
+- New islands: your virtual desktops and the graphics card. Both are off at first, see *Settings, Islands*.
+- Start has folders: drop one pinned app on another.
+- The bar and its panels work with a finger.
+
+### Better
+
+- A click on the app in front minimises its window, also when the app has several. The next click brings the same window back. Before, it went on to the next window. The Windows key with a number still does that, and resting on the icon shows all windows.
+- The music card is narrower while there are no lyrics.
+
+### Fixed
+
+- Smooth works on Windows 10 now. Before, the taskbar went away and no bar came.
+- If Smooth ever cannot draw its bar, it gives the taskbar back after a few seconds and tells you why.
+- In Alt+Tab with 3D cards the mouse wheel turns the cards wherever the pointer is. Before, it could move the page underneath.
+
 ## 0.11.1
 
 ### Fixed
