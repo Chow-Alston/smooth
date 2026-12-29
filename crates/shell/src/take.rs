@@ -2,9 +2,11 @@
 //! own until the button is let go. That happens on another thread, so that ours goes on living and
 //! can move the picture: Windows itself draws one only over programs that ask for it.
 use crate::jobs::{Link, Msg};
+use smooth_platform::scroll::Pace;
 use smooth_platform::util::{cursor, thread};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmFlush;
@@ -73,6 +75,29 @@ pub fn start(link: &Link, load: Load) -> bool {
         OURS.store(false, Relaxed);
     }
     ok
+}
+
+pub struct Beat(Arc<AtomicBool>);
+impl Beat {
+    pub fn start(link: &Link, monitor: isize, hertz: u32) -> Beat {
+        let (on, link, period) = (Arc::new(AtomicBool::new(true)), link.clone(), Duration::from_secs(1) / hertz.max(30));
+        let goes = on.clone();
+        thread("beat", move || {
+            let mut pace = Pace::default();
+            let (mut last, mut first) = (Instant::now(), true);
+            while goes.load(Relaxed) {
+                pace.next(monitor, last + period, period, first);
+                (last, first) = (Instant::now(), false);
+                link.send(Msg::Beat);
+            }
+        });
+        Beat(on)
+    }
+}
+impl Drop for Beat {
+    fn drop(&mut self) {
+        self.0.store(false, Relaxed);
+    }
 }
 
 /// Tell about the pointer once in every picture on the screen, for as long as something is dragged.

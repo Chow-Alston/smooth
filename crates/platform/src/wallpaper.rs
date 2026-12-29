@@ -62,6 +62,9 @@ pub fn pixels(p: &Picture, w: u32, h: u32) -> Pixels {
         },
     }
 }
+pub fn filling(bytes: &[u8], w: u32, h: u32) -> Result<Pixels> {
+    image::decode_over(bytes, w, h).map(|i| crop(&i, w, h))
+}
 fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
     let k = (w as f32 / i.w as f32).max(h as f32 / i.h as f32);
     let (sw, sh) = ((w as f32 / k) as u32, (h as f32 / k) as u32);

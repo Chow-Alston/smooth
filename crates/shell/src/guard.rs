@@ -54,7 +54,7 @@ pub fn watch(pid: u32) {
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         restore();
-        if Config::load(&crate::app::file("config.toml")).look.minimise == Minimise::Genie {
+        if Config::load(&crate::app::file("config.toml")).look.minimise == Minimise::Genie && std::env::var_os("SMOOTH_TEST").is_none() {
             wins::Lister::default().list().iter().for_each(|w| wins::animates(w.hwnd, true));
         }
     }
@@ -85,7 +85,7 @@ pub fn watch(pid: u32) {
 }
 
 /// Each data folder has its own instance.
-fn name() -> HSTRING {
+pub fn name() -> HSTRING {
     let id = util::data_dir().to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
     HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
 }

@@ -55,6 +55,9 @@ pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
     rect(x, y, (r.right() * k).round() - x, (r.bottom() * k).round() - y)
 }
+pub fn solid(r: Rect, k: f32) -> Rect {
+    rect((r.x * k).round(), (r.y * k).round(), (r.w * k).round(), (r.h * k).round())
+}
 
 fn turn(cx: &Cx) -> Duration {
     cx.motion.content_out() + cx.motion.content_in()
@@ -397,7 +400,7 @@ impl Page {
     /// chrome, so the list cross-fades and starts at its top, however alike the two lists are.
     fn paint(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, swap: bool) -> Result<()> {
         let k = cx.scale;
-        let p = px(at, k);
+        let p = solid(at, k);
         if (p.w, p.h) != (self.size.w, self.size.h) {
             self.size = p;
             glass.pin(&self.root, p.w, p.h)?;
@@ -978,10 +981,11 @@ fn step(cx: &Cx, glass: &Glass, page: &mut Page, old: &mut Vec<(Page, Instant)>,
             let mut next = Page::new(cx, &page.pane)?;
             // The selection frame crosses over from the old page.
             if let Some(at) = ring {
-                let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.pal.accent)?;
+                let size = solid(r, cx.scale);
+                let f = Frame::new(cx.gfx, (size.w, size.h), (2.0 * cx.scale).round(), cx.pal.accent)?;
                 f.go(at, 12.0 * cx.scale, None, Duration::ZERO)?;
                 next.root.Children()?.InsertAtTop(&f.visual)?;
-                next.size = px(r, cx.scale);
+                next.size = size;
                 glass.pin(&next.root, next.size.w, next.size.h)?;
                 glass.pin(&next.above, next.size.w, next.size.h)?;
                 next.ring = Some(f);
@@ -1025,7 +1029,7 @@ impl Surface {
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
+        Shape { rect: solid(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
     }
     fn step(&mut self, cx: &Cx, how: &Step) -> Result<()> {
         step(cx, &self.glass, &mut self.page, &mut self.old, how, &self.what, self.rect)?;
@@ -1056,7 +1060,8 @@ impl Surface {
         let glides = views::glides(&self.what, what);
         self.what = what.clone();
         self.rect = r;
-        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
+        let now = solid(r, cx.scale);
+        let sized = (now.w, now.h) != (self.page.size.w, self.page.size.h);
         let how = match change {
             views::Change::Content => Step::Swap,
             views::Change::Page => Step::Turn,
@@ -1139,6 +1144,16 @@ mod tests {
         assert_eq!(rows.iter().map(|p| p.key).collect::<Vec<_>>(), [7, 3, 9]);
         assert_eq!(rows[2].y + rows[2].h, 158.0);
         assert!(ends(&strips) && ends(&rows));
+    }
+    #[test]
+    fn a_moving_window_keeps_its_size() {
+        for size in [0.88, 1.0, 1.14, 1.3] {
+            for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
+                let k: f32 = size * screen;
+                let at = |i: i32| solid(rect(545.0 + i as f32 / k, 231.0 - i as f32 / k, 880.0, 620.0), k);
+                assert!((0..900).map(at).all(|r| (r.w, r.h) == (at(0).w, at(0).h)), "{k}");
+            }
+        }
     }
     #[test]
     fn strips_never_share_a_row_of_pixels() {

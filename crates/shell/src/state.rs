@@ -98,6 +98,7 @@ pub enum Menu {
 pub enum Page {
     General,
     Look,
+    Wallpaper,
     Bar,
     Scroll,
     Home,
@@ -112,8 +113,23 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::Bar, Page::Scroll, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Spaces, Page::Ai, Page::Feeds, Page::Phone, Page::Privacy, Page::About];
+    pub const ALL: [Page; 15] = [
+        Page::General,
+        Page::Look,
+        Page::Wallpaper,
+        Page::Bar,
+        Page::Scroll,
+        Page::Home,
+        Page::Search,
+        Page::Alerts,
+        Page::Keys,
+        Page::Spaces,
+        Page::Ai,
+        Page::Feeds,
+        Page::Phone,
+        Page::Privacy,
+        Page::About,
+    ];
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -196,6 +212,7 @@ pub enum Slide {
     Pace(Pace),
     Wheel(Dial),
     IconSize,
+    Rate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,6 +586,7 @@ pub struct State {
     pub battery: Option<os::power::Battery>,
     pub charges: Vec<Charge>,
     pub screens: Vec<os::power::Screen>,
+    pub hertz: u32,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub night: Option<bool>,
@@ -714,6 +732,7 @@ impl State {
             battery: None,
             charges: vec![],
             screens: vec![],
+            hertz: 60,
             mode: None,
             plans: vec![],
             night: None,

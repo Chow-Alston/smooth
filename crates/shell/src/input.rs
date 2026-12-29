@@ -5,6 +5,7 @@ use crate::layout::middle;
 use crate::overlay::{movable, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
+use crate::take::Beat;
 use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
@@ -90,7 +91,16 @@ impl App {
 
     pub fn input(&mut self, e: Ev) {
         match e {
-            Ev::Move(h, x, y) => self.moved(h, x, y),
+            Ev::Move(h, x, y) if matches!(self.grab, Grab::None) => self.moved(h, x, y),
+            Ev::Move(h, x, y) => {
+                self.late = Some((h, x, y));
+                match (&self.beat, self.index(h)) {
+                    (None, Some(n)) => self.beat = Some((Beat::start(&self.link, self.screens[n].m.id, self.st.hertz), false)),
+                    (Some((_, true)), _) => return,
+                    _ => {}
+                }
+                self.catch_up();
+            }
             Ev::Guest(at) => {
                 self.guest = at;
                 match at {
@@ -223,6 +233,18 @@ impl App {
                 }
             }
             Grab::Window => {}
+        }
+    }
+    pub fn beat(&mut self) {
+        if let Some(b) = &mut self.beat {
+            b.1 = true;
+            self.catch_up();
+        }
+    }
+    fn catch_up(&mut self) {
+        if let Some((h, x, y)) = self.late.take() {
+            self.moved(h, x, y);
+            let _ = self.gfx.compositor.RequestCommitAsync();
         }
     }
 
@@ -510,6 +532,8 @@ impl App {
     }
 
     fn release(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
+        self.catch_up();
+        self.beat = None;
         let Some(n) = self.index(h) else { return };
         if matches!(self.grab, Grab::Window) {
             self.moved(h, sx, sy);
@@ -579,6 +603,7 @@ impl App {
     }
     /// The button was released where we could not see it.
     pub fn let_go(&mut self) {
+        (self.late, self.beat) = (None, None);
         match std::mem::replace(&mut self.grab, Grab::None) {
             Grab::None => {}
             Grab::Press { win, slot, place, .. } => {
@@ -648,6 +673,10 @@ impl App {
             Slide::Wheel(d) => {
                 let app = self.st.program.clone();
                 self.set(|c| c.scroll.change(app.as_deref(), |f| d.turn(f, v)));
+            }
+            Slide::Rate => {
+                let hertz = self.st.hertz;
+                self.set(|c| c.live.turn(v, hertz));
             }
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }

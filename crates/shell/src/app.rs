@@ -232,6 +232,8 @@ pub struct App {
     worn: Option<desk::Worn>,
     /// Where the last event had it, on the desktop.
     pub last: (i32, i32),
+    pub beat: Option<(crate::take::Beat, bool)>,
+    pub late: Option<(isize, i32, i32)>,
     pub guest: Option<(i32, i32)>,
     /// Cursor position when the switcher opened; hover selection waits until it moves.
     pub switch_cursor: Option<(i32, i32)>,
@@ -373,6 +375,8 @@ impl App {
             pointer: None,
             worn: None,
             last: (0, 0),
+            beat: None,
+            late: None,
             guest: None,
             switch_cursor: None,
             key_used: false,
@@ -520,9 +524,11 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
-        if self.dirty != 0 {
+        let waits = if matches!(self.grab, crate::input::Grab::Sheet(_)) { topic::STATS | topic::APPS | topic::ICONS | topic::TRAY } else { 0 };
+        let dirty = self.dirty & !waits;
+        if dirty != 0 {
             self.aside();
-            let dirty = std::mem::take(&mut self.dirty);
+            self.dirty &= waits;
             self.refresh(dirty);
         }
         let now = Instant::now();
@@ -629,7 +635,7 @@ impl App {
         if player != self.listening {
             self.listening = player.clone();
             if let Some(app) = player {
-                audio::listen(app, self.link.post(Msg::Levels));
+                audio::listen::<os::audio::Bars>(app, self.link.post(Msg::Levels));
             } else {
                 audio::stop_listening();
                 self.st.levels = [0.0; os::audio::BANDS];
@@ -649,6 +655,7 @@ impl App {
                 self.ring_what_is_due();
                 self.power();
                 self.screen_time();
+                crate::live::keep(&self.st.cfg, false);
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Later => self.plan_tick(),
@@ -951,6 +958,7 @@ impl App {
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Call(Call::Wallpaper) => self.wallpaper(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Todo(c) => self.todo_told(&c),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
@@ -1236,6 +1244,7 @@ impl App {
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Dragged => self.drag_on(),
+            Msg::Beat => self.beat(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
                 // Whatever is still in use will be asked for again.
@@ -1444,7 +1453,7 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.pictured() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.glass == Glass::Liquid);
+        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.glass == Glass::Liquid, crate::live::picture(&self.st.cfg));
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1456,6 +1465,7 @@ impl App {
         }
     }
     fn build(&mut self) -> Result<()> {
+        self.st.hertz = smooth_platform::backdrop::hertz();
         self.screens.clear();
         for m in self.monitors() {
             self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
@@ -1477,6 +1487,7 @@ impl App {
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
+        self.st.hertz = smooth_platform::backdrop::hertz();
         let now = self.monitors();
         let same = now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| a.same_screen(&b.m));
         if same {
@@ -1644,7 +1655,7 @@ impl App {
 
     /// Windows draws no minimising of its own for the windows that Genie draws.
     fn still(&mut self) {
-        let on = self.st.cfg.look.minimise == Minimise::Genie;
+        let on = self.st.cfg.look.minimise == Minimise::Genie && !self.run.hands_off;
         let now: HashSet<isize> = self.st.wins.iter().filter(|_| on).map(|w| w.hwnd).collect();
         now.difference(&self.still).for_each(|h| wins::animates(*h, false));
         self.still.difference(&now).for_each(|h| wins::animates(*h, true));
@@ -2523,7 +2534,7 @@ impl App {
         }
         self.st.undo = None;
         self.unsaved.config = true;
-        self.after(Tick::Save, 400);
+        self.after(Tick::Save, if was.live.picture == now.live.picture { 400 } else { 0 });
         if was.search.files != now.search.files {
             self.later(Tick::Index, 0);
         }
@@ -2657,6 +2668,7 @@ impl App {
         let mut ok = true;
         if u.config {
             ok &= st.cfg.save(&file("config.toml")).is_ok();
+            crate::live::keep(&st.cfg, true);
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();

@@ -12,6 +12,7 @@ mod input;
 mod install;
 mod jobs;
 mod layout;
+mod live;
 mod lyrics;
 mod mail;
 mod mcp;
@@ -80,6 +81,7 @@ fn main() {
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => guard::restore(),
+        "--live" => std::process::exit(live::run(arg(1).parse().unwrap_or(0)).is_err() as i32),
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {

@@ -2,7 +2,7 @@
 use crate::clips::Flight;
 use crate::layout;
 use crate::state::*;
-use crate::surface::{px, Cx, Place, Surface};
+use crate::surface::{px, solid, Cx, Place, Surface};
 use crate::tempo::Tempo;
 use crate::ui::{Ctx, Spot};
 use crate::views;
@@ -657,7 +657,7 @@ impl Overlay {
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.notice].into_iter().flatten()) {
-            let r = px(s.rect, k);
+            let r = solid(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
         }
         if v != self.region {

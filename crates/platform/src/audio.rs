@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
 use windows::Win32::Foundation::PROPERTYKEY;
@@ -475,21 +475,27 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
 pub const BANDS: usize = 5;
 static LISTENING: AtomicU32 = AtomicU32::new(0);
 
-/// Listen to what `app` plays and report how much each band moves, about 30 times a second. `app` is the name the
-/// player has in the media controls.
+pub trait Ear: Default {
+    type Heard: Default + PartialEq + Clone;
+    const PACE: Duration;
+    fn hear(&mut self, fresh: &[f32], rate: f32) -> Option<Self::Heard>;
+}
+
+/// Listen to what `app` plays and report what the ear makes of it. `app` is the name the player has in the media
+/// controls.
 /// Only the levels leave this function; the sound itself is thrown away.
-pub fn listen(app: String, post: Post<[f32; BANDS]>) {
+pub fn listen<E: Ear + 'static>(app: String, post: Post<E::Heard>) {
     let me = LISTENING.fetch_add(1, Relaxed) + 1;
     crate::util::thread("levels", move || {
         let mut flat = true;
         while LISTENING.load(Relaxed) == me {
             // The output may change or vanish; start over with whatever is there.
-            let _ = capture(me, &app, &post, &mut flat);
+            let _ = capture::<E>(me, &app, &post, &mut flat);
             if LISTENING.load(Relaxed) != me {
                 break;
             }
             if !flat {
-                post([0.0; BANDS]);
+                post(E::Heard::default());
                 flat = true;
             }
             std::thread::sleep(Duration::from_millis(500));
@@ -533,7 +539,8 @@ fn rank(app: &str, playing: &[Session], peak: f32, usual: bool) -> (bool, bool, 
 }
 
 const N: usize = 1024;
-fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool) -> Result<()> {
+const ELSEWHERE: Duration = Duration::from_secs(2);
+fn capture<E: Ear>(me: u32, app: &str, post: &Post<E::Heard>, flat: &mut bool) -> Result<()> {
     unsafe {
         let e = enumerator()?;
         let d = output_of(&e, app)?;
@@ -550,36 +557,33 @@ fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool) -> Re
         }
         let cap: IAudioCaptureClient = c.GetService()?;
         c.Start()?;
-        let mut ring = vec![0f32; N];
-        let mut at = 0;
-        let mut dance = Dance::default();
+        let (mut ear, mut fresh, mut quiet) = (E::default(), vec![], Instant::now());
         while LISTENING.load(Relaxed) == me {
-            std::thread::sleep(Duration::from_millis(33));
+            std::thread::sleep(E::PACE);
             if LISTENING.load(Relaxed) != me {
                 break;
             }
-            let mut any = false;
+            fresh.clear();
             while cap.GetNextPacketSize()? > 0 {
                 let (mut p, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
                 cap.GetBuffer(&mut p, &mut n, &mut flags, None, None)?;
                 let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || p.is_null();
-                for i in 0..n as usize {
-                    let s = if silent { 0.0 } else { (0..channels).map(|k| *(p as *const f32).add(i * channels + k)).sum::<f32>() / channels as f32 };
-                    ring[at] = s;
-                    at = (at + 1) % N;
-                }
-                any |= n > 0 && !silent;
+                fresh.extend((0..n as usize).map(|i| if silent { 0.0 } else { (0..channels).map(|k| *(p as *const f32).add(i * channels + k)).sum::<f32>() / channels as f32 }));
                 cap.ReleaseBuffer(n)?;
             }
-            if let Some(levels) = dance.step(if any { bands(&ring, at, rate) } else { [SILENCE; BANDS] }) {
-                if LISTENING.load(Relaxed) == me {
-                    *flat = levels == [0.0; BANDS];
-                    post(levels);
+            if let Some(heard) = ear.hear(&fresh, rate) {
+                *flat = heard == E::Heard::default();
+                if !*flat {
+                    quiet = Instant::now();
                 }
+                post(heard);
             }
             // Nothing to hear for two seconds: is it playing somewhere else by now?
-            if dance.quiet > 0 && dance.quiet % 60 == 0 && take(output_of(&e, app)?.GetId()?) != here {
-                break;
+            if quiet.elapsed() > ELSEWHERE {
+                quiet = Instant::now();
+                if take(output_of(&e, app)?.GetId()?) != here {
+                    break;
+                }
             }
         }
         c.Stop()
@@ -592,6 +596,132 @@ const SILENCE: f32 = -120.0;
 const SPAN: f32 = 22.0;
 /// Anything whose peaks are lower than this is shown as quiet, not blown up.
 const FAINT: f32 = -38.0;
+
+fn latest(last: &mut Vec<f32>, fresh: &[f32]) {
+    last.extend_from_slice(fresh);
+    last.splice(..0, std::iter::repeat_n(0.0, N.saturating_sub(last.len())));
+    last.drain(..last.len() - N);
+}
+
+/// What the bars show, about 30 times a second.
+#[derive(Default)]
+pub struct Bars {
+    last: Vec<f32>,
+    dance: Dance,
+}
+impl Ear for Bars {
+    type Heard = [f32; BANDS];
+    const PACE: Duration = Duration::from_millis(33);
+    fn hear(&mut self, fresh: &[f32], rate: f32) -> Option<[f32; BANDS]> {
+        latest(&mut self.last, fresh);
+        self.dance.step(if fresh.iter().any(|s| *s != 0.0) { bands(&self.last, rate) } else { [SILENCE; BANDS] })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rhythm {
+    pub bands: [f32; 3],
+    pub beat: f32,
+    pub surge: f32,
+}
+const HOP: usize = N / 2;
+const GAP: f32 = 0.2;
+const LEAP: f32 = 4.0;
+const USUAL: f32 = 8.0;
+const THIN: f32 = 2.0;
+pub struct Pulse {
+    heard: Vec<f32>,
+    missing: u32,
+    top: [f32; 3],
+    usual: [f32; 3],
+    before: [Vec<f32>; 2],
+    most: f32,
+    kick: f32,
+    since: f32,
+    thin: f32,
+    calm: f32,
+    age: f32,
+    out: Rhythm,
+}
+impl Default for Pulse {
+    fn default() -> Pulse {
+        Pulse { heard: vec![], missing: 0, top: [SILENCE; 3], usual: [SILENCE; 3], before: Default::default(), most: 0.0, kick: 0.0, since: GAP, thin: 0.0, calm: 0.0, age: 0.0, out: Rhythm::default() }
+    }
+}
+impl Ear for Pulse {
+    type Heard = Rhythm;
+    const PACE: Duration = Duration::from_millis(5);
+    fn hear(&mut self, fresh: &[f32], rate: f32) -> Option<Rhythm> {
+        self.missing = if fresh.is_empty() { self.missing + 1 } else { 0 };
+        self.heard.extend_from_slice(fresh);
+        if self.missing > 10 {
+            if self.out == Rhythm::default() {
+                return None;
+            }
+            self.heard.resize(self.heard.len() + HOP / 2, 0.0);
+        }
+        let mut new = None::<(f32, f32)>;
+        while self.heard.len() >= N {
+            let (beat, surge) = self.step(rate);
+            let was = new.unwrap_or_default();
+            new = Some((was.0.max(beat), was.1.max(surge)));
+            self.heard.drain(..HOP);
+        }
+        (self.out.beat, self.out.surge) = new?;
+        Some(self.out)
+    }
+}
+impl Pulse {
+    fn step(&mut self, rate: f32) -> (f32, f32) {
+        let (all, dt) = (spectrum(&self.heard[..N]), HOP as f32 / rate);
+        let bin = |hz: f32| ((hz * N as f32 / rate) as usize).clamp(1, N / 2 - 1);
+        let db = |power: f32| 10.0 * power.max(1e-12).log10();
+        let sides = [(30.0, 190.0), (250.0, 2500.0), (4500.0, 13000.0)].map(|(from, to)| (bin(from), bin(to).max(bin(from) + 1)));
+        let loud = sides.map(|(from, to)| db(all[from..to].iter().map(|m| m * m).sum()));
+        self.age += dt;
+        self.calm += dt;
+        self.top.iter_mut().zip(loud).for_each(|(t, db)| *t = (*t - 3.0 * dt).max(db));
+        let near = ((self.top.iter().fold(SILENCE, |a, t| a.max(*t)) + 70.0) / 20.0).clamp(0.0, 1.0);
+        let back = self.thin >= THIN && loud[0] >= self.usual[0];
+        if loud[0] < self.usual[0] - 9.0 {
+            self.thin += dt;
+        } else if loud[0] >= self.usual[0] {
+            self.thin = 0.0;
+        }
+        let gone = (1.0..45.0).contains(&self.thin);
+        for (i, o) in self.out.bands.iter_mut().enumerate() {
+            let now = ((loud[i] - self.usual[i] - 2.0) / 9.0).clamp(0.0, 1.0) * near;
+            *o = now.max(*o * (-14.0 * dt).exp());
+            if *o < 0.005 {
+                *o = 0.0;
+            }
+            if i > 0 || !gone {
+                self.usual[i] += (loud[i].max(self.top[i] - 24.0) - self.usual[i]) * (dt / self.age.min(USUAL));
+            }
+        }
+        let surge = if back && self.calm >= USUAL {
+            self.calm = 0.0;
+            near
+        } else {
+            0.0
+        };
+        let deep: Vec<f32> = all[sides[0].0..sides[0].1].iter().map(|m| db(m * m).max(self.top[0] - 24.0)).collect();
+        let leap = deep.iter().zip(&self.before[0]).map(|(a, b)| (a - b).max(0.0)).sum::<f32>() / deep.len() as f32;
+        self.before.rotate_left(1);
+        self.before[1] = deep;
+        self.most = (self.most * (-dt / 4.0).exp()).max(leap);
+        self.since += dt;
+        let strong = leap > LEAP.max(self.most * 0.6) && loud[0] > self.top[0] - 9.0;
+        if strong && self.since >= GAP {
+            self.since = 0.0;
+        }
+        if !strong || self.since >= 0.04 {
+            return (0.0, surge);
+        }
+        self.kick = if self.kick == 0.0 { leap } else { self.kick + (leap - self.kick) * 0.1 };
+        ((0.7 * leap / self.kick).min(1.0) * near, surge)
+    }
+}
 
 /// Turns loudness into the height of the bars.
 struct Dance {
@@ -630,16 +760,20 @@ impl Dance {
     }
 }
 
-/// Loudness of five bands in dB, from the last `N` samples.
-fn bands(ring: &[f32], at: usize, rate: f32) -> [f32; BANDS] {
-    let mut re: Vec<f32> = (0..N).map(|i| ring[(at + i) % N] * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())).collect();
+fn spectrum(last: &[f32]) -> Vec<f32> {
+    let mut re: Vec<f32> = last.iter().enumerate().map(|(i, s)| s * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())).collect();
     let mut im = vec![0f32; N];
     fft(&mut re, &mut im);
+    re.iter().zip(&im).take(N / 2).map(|(a, b)| a.hypot(*b) / (N as f32 / 4.0)).collect()
+}
+/// Loudness of five bands in dB, from the last `N` samples.
+fn bands(last: &[f32], rate: f32) -> [f32; BANDS] {
+    let all = spectrum(last);
     const EDGES: [f32; BANDS + 1] = [50.0, 160.0, 400.0, 1000.0, 3000.0, 10000.0];
     std::array::from_fn(|b| {
         let i = |hz: f32| ((hz * N as f32 / rate) as usize).clamp(1, N / 2 - 1);
         let (lo, hi) = (i(EDGES[b]), i(EDGES[b + 1]).max(i(EDGES[b]) + 1));
-        let peak = (lo..hi).map(|k| re[k].hypot(im[k])).fold(0.0, f32::max) / (N as f32 / 4.0);
+        let peak = all[lo..hi].iter().copied().fold(0.0, f32::max);
         // Music gets quieter towards the treble; lift it so that all bars dance.
         20.0 * (peak * (1.0 + b as f32 * 0.9)).max(1e-6).log10()
     })
@@ -684,11 +818,65 @@ mod tests {
     fn a_tone_lights_up_its_band() {
         for (hz, band) in [(90.0, 0), (250.0, 1), (700.0, 2), (2000.0, 3), (6000.0, 4)] {
             let ring: Vec<f32> = (0..N).map(|i| (std::f32::consts::TAU * hz * i as f32 / 48000.0).sin() * 0.5).collect();
-            let b = bands(&ring, 0, 48000.0);
+            let b = bands(&ring, 48000.0);
             let top = (0..BANDS).max_by(|x, y| b[*x].total_cmp(&b[*y])).unwrap();
             assert_eq!(top, band, "{hz} Hz: {b:?}");
         }
-        assert!(bands(&vec![0.0; N], 0, 48000.0).iter().all(|db| *db < SILENCE + 1.0));
+        assert!(bands(&vec![0.0; N], 48000.0).iter().all(|db| *db < SILENCE + 1.0));
+    }
+    fn song(kicks: &[f32], seconds: f32, volume: f32) -> Vec<f32> {
+        use std::f32::consts::TAU;
+        let (mut seed, mut hiss) = (1u32, 0.0);
+        (0..(seconds * 48000.0) as usize)
+            .map(|i| {
+                let t = i as f32 / 48000.0;
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let noise = (seed >> 16) as f32 / 32768.0 - 1.0;
+                hiss += (noise - hiss) * 0.4;
+                let kick: f32 = kicks.iter().filter(|k| t >= **k && t < **k + 0.3).map(|k| t - k).map(|a| (TAU * (50.0 * a + 4.0 * (1.0 - (-a * 30.0).exp()))).sin() * (-a * 14.0).exp()).sum();
+                let note = [55.0, 65.4, 73.4, 49.0][(t / 0.75) as usize % 4];
+                let hat = (noise - hiss) * (-(t % 0.25) * 60.0).exp();
+                let voice = (TAU * 440.0 * t + 3.0 * (TAU * 5.0 * t).sin()).sin() * (0.5 + 0.5 * (TAU * 0.4 * t).sin());
+                (0.55 * kick + 0.16 * (TAU * note * t).sin() + 0.10 * hat + 0.12 * voice + 0.01 * noise) * volume
+            })
+            .collect()
+    }
+    #[test]
+    fn every_kick_is_heard_at_once_and_nothing_else() {
+        for (bpm, volume) in [(76.0, 0.3), (90.0, 1.0), (104.0, 0.6), (128.0, 0.15), (174.0, 0.6)] {
+            let kicks: Vec<f32> = (0..).map(|i| 0.5 + i as f32 * 60.0 / bpm).take_while(|t| *t < 19.5).collect();
+            let (mut ear, mut found) = (Pulse::default(), vec![]);
+            for (i, part) in song(&kicks, 20.0, volume).chunks(480).enumerate() {
+                if ear.hear(part, 48000.0).is_some_and(|r| r.beat > 0.45) && found.last().is_none_or(|t| i as f32 * 0.01 - t > 0.1) {
+                    found.push(i as f32 * 0.01 + 0.01);
+                }
+            }
+            let kicks: Vec<f32> = kicks.into_iter().filter(|t| *t > 2.0).collect();
+            let late: Vec<f32> = kicks.iter().filter_map(|k| found.iter().map(|f| f - k).find(|d| (0.0..0.05).contains(d))).collect();
+            let wrong = found.iter().filter(|f| **f > 2.0 && !kicks.iter().any(|k| (0.0..0.05).contains(&(*f - k)))).count();
+            println!("{bpm} bpm: {} of {} kicks, {wrong} wrong, late by {:.0} ms, at most {:.0}", late.len(), kicks.len(), 1000.0 * late.iter().sum::<f32>() / late.len().max(1) as f32, 1000.0 * late.iter().copied().fold(0.0, f32::max));
+            assert!(late.len() == kicks.len() && wrong == 0);
+        }
+    }
+    #[test]
+    fn steady_music_rests_and_the_return_of_the_bass_counts_once() {
+        let mut ear = Pulse::default();
+        let steady: Vec<Rhythm> = song(&[], 14.0, 0.6).chunks(480).filter_map(|p| ear.hear(p, 48000.0)).collect();
+        let late = &steady[steady.len() / 2..];
+        let mean = |of: fn(&Rhythm) -> f32, all: &[Rhythm]| all.iter().map(of).sum::<f32>() / all.len() as f32;
+        let calm = mean(|r| r.bands[0], late);
+        let kicks: Vec<f32> = (0..16).map(|i| i as f32 * 0.5).chain((0..16).map(|i| 13.0 + i as f32 * 0.5)).collect();
+        let mut ear = Pulse::default();
+        let mut all = song(&kicks, 21.0, 0.6);
+        let hush = 8 * 48000..13 * 48000;
+        let thin: Vec<f32> = all[hush.clone()].windows(2).map(|w| (w[1] - w[0]) * 4.0).collect();
+        all[hush.start..hush.end - 1].copy_from_slice(&thin);
+        let heard: Vec<(f32, Rhythm)> = all.chunks(480).enumerate().filter_map(|(i, p)| Some((i as f32 * 0.01, ear.hear(p, 48000.0)?))).collect();
+        let surges: Vec<f32> = heard.iter().filter(|h| h.1.surge > 0.5).map(|h| h.0).collect();
+        let lively = mean(|r| r.bands[0], &heard.iter().filter(|h| (3.0..8.0).contains(&h.0)).map(|h| h.1).collect::<Vec<_>>());
+        println!("bass at rest {calm:.3}, with kicks {lively:.3}, surges at {surges:?}");
+        assert!(calm < 0.08 && lively > calm * 3.0);
+        assert!(surges.len() == 1 && (13.0..13.1).contains(&surges[0]));
     }
     #[test]
     fn silence_settles_to_exact_zero_and_goes_idle() {

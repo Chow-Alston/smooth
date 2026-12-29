@@ -23,6 +23,9 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("wall:") {
         return image::load(p, 280).ok();
     }
+    if let Some((key, light)) = key.strip_prefix("live:").and_then(|k| k.split_once(':')) {
+        return image::decode(smooth_compose::live::find(key)?.preview[(light == "light") as usize], 440).ok();
+    }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();
     }

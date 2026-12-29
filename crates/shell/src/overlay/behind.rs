@@ -68,7 +68,10 @@ impl Overlay {
         let moving = now < self.moved + HOLD || self.surfaces().any(|s| s.glass.moving(now));
         let need = self.glass(now);
         let growing = moving || !self.leaving.is_empty();
-        let Some(desktop) = &mut self.desktop else { return };
+        let Some(desktop) = &mut self.desktop else {
+            self.behind_at = None;
+            return;
+        };
         let frame = frames();
         let taken = pictures();
         let stirs = stirs(frame.saturating_sub(self.frame), taken.saturating_sub(self.taken));

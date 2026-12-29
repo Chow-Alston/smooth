@@ -28,6 +28,7 @@ fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
+        Page::Wallpaper => (g::PICTURE, tr("Wallpaper")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Scroll => (g::MOUSE, tr("Scrolling")),
         Page::Home => (g::HOME, tr("Home panel")),
@@ -359,6 +360,7 @@ mod mail;
 mod phone;
 mod scroll;
 mod spaces;
+mod wallpaper;
 use scroll::scrolling;
 
 const MAIL_PRIVACY: &str = "Mail comes straight from the server of each mailbox. Windows keeps the passwords, and Smooth gives them only to that server.";
@@ -529,6 +531,7 @@ fn rows(l: &mut List, p: Page) {
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
             }
         }
+        Page::Wallpaper => wallpaper::page(l),
         Page::Scroll => scrolling(l),
         Page::Spaces => spaces::page(l),
         Page::Home => {

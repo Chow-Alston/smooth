@@ -202,6 +202,7 @@ pub struct Config {
     pub spaces: Spaces,
     pub reopen: Reopen,
     pub tiling: Tiling,
+    pub live: LiveCfg,
 }
 
 fn each<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
@@ -271,6 +272,40 @@ impl Tiling {
 impl Default for Tiling {
     fn default() -> Self {
         Self { key: false, auto: false, layout: Layout::MainAndTwo, gap: Self::GAPS[1], not_on: vec![], except: vec![] }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveCfg {
+    pub picture: String,
+    pub rate: u32,
+    pub on_battery: bool,
+    pub mouse: bool,
+    pub music: bool,
+}
+impl LiveCfg {
+    pub const SLOWEST: u32 = 10;
+    const USUAL: [u32; 3] = [30, 60, 120];
+    pub fn rate_on(&self, hertz: u32) -> u32 {
+        if self.rate == 0 {
+            hertz
+        } else {
+            self.rate.clamp(Self::SLOWEST, hertz.max(Self::SLOWEST))
+        }
+    }
+    pub fn place(&self, hertz: u32) -> f32 {
+        (self.rate_on(hertz) - Self::SLOWEST) as f32 / hertz.saturating_sub(Self::SLOWEST).max(1) as f32
+    }
+    pub fn turn(&mut self, place: f32, hertz: u32) {
+        let n = Self::SLOWEST + (hertz.saturating_sub(Self::SLOWEST) as f32 * place).round() as u32;
+        let near = Self::USUAL.into_iter().find(|k| k.abs_diff(n) < 2).unwrap_or(n);
+        self.rate = if place >= 1.0 || near >= hertz { 0 } else { near };
+    }
+}
+impl Default for LiveCfg {
+    fn default() -> Self {
+        Self { picture: String::new(), rate: 60, on_battery: false, mouse: false, music: false }
     }
 }
 
@@ -818,6 +853,7 @@ impl Config {
             spaces: section(&t, "spaces"),
             reopen: section(&t, "reopen"),
             tiling: section(&t, "tiling"),
+            live: section(&t, "live"),
             quick: section(&t, "quick"),
             phone: section(&t, "phone"),
             mail: section(&t, "mail"),
@@ -878,6 +914,17 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_wallpaper_takes_any_rate_up_to_the_screen() {
+        let mut c = LiveCfg::default();
+        let mut at = |place| {
+            c.turn(place, 165);
+            (c.rate, c.rate_on(165), c.rate_on(60))
+        };
+        assert_eq!([at(0.0), at(0.316), at(0.5), at(1.0)], [(10, 10, 10), (60, 60, 60), (88, 88, 60), (0, 165, 60)]);
+        c.turn(0.5, 165);
+        assert!((c.place(165) - 0.5).abs() < 0.01);
+    }
     #[test]
     fn the_chosen_town_stands_in_until_a_position_is_known() {
         let at = |lat| Some(Town::around(lat, 1.0));

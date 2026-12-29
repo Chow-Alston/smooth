@@ -266,7 +266,7 @@ impl Run {
     }
 }
 
-fn refresh_rate(m: HMONITOR) -> Option<u32> {
+pub(crate) fn refresh_rate(m: HMONITOR) -> Option<u32> {
     unsafe {
         let mut i = MONITORINFOEXW::default();
         i.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
@@ -325,14 +325,14 @@ fn send(up: i32, side: i32) {
 }
 
 #[derive(Default)]
-struct Pace {
+pub struct Pace {
     timer: Option<Owned<HANDLE>>,
     outputs: HashMap<isize, IDXGIOutput>,
     failed: Option<Instant>,
     last: Option<(isize, Instant)>,
 }
 impl Pace {
-    fn next(&mut self, monitor: isize, due: Instant, period: Duration, first: bool) -> bool {
+    pub fn next(&mut self, monitor: isize, due: Instant, period: Duration, first: bool) -> bool {
         for _ in 0..if first { 2 } else { 1 } {
             let Some(o) = self.output(monitor) else { break };
             if unsafe { o.WaitForVBlank() }.is_err() {

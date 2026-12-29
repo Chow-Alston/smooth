@@ -55,6 +55,7 @@ pub enum Msg {
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
+    Beat,
     /// It has been let go; `true` when somebody took it.
     Taken(bool),
     Icon(String, Option<Pixels>),
@@ -596,16 +597,17 @@ pub fn transparency(on: bool) {
 }
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, clear: bool) {
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, clear: bool, live: Option<String>) {
     let (part, blur) = if clear { (3, 1) } else { (8, 9) };
     let link = link.clone();
     thread("wallpaper", move || {
-        let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
+        let shown = |x, y| live.clone().map_or_else(|| os::wallpaper::current(x, y), os::wallpaper::Picture::File);
+        let small = os::wallpaper::pixels(&shown(main.0, main.1), 320, 180);
         let accent = smooth_core::color::accent(&small.rgba());
         let blurred = screens
             .into_iter()
             .map(|(id, x, y, w, h)| {
-                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / part).max(1) as u32, (h / part).max(1) as u32);
+                let mut p = os::wallpaper::pixels(&shown(x + w / 2, y + h / 2), (w / part).max(1) as u32, (h / part).max(1) as u32);
                 p.blur(blur);
                 (id, p)
             })

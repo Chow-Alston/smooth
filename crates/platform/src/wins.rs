@@ -47,7 +47,7 @@ pub struct Lister {
     owners: RefCell<HashMap<isize, Owner>>,
 }
 
-fn class(h: HWND) -> String {
+pub(crate) fn class(h: HWND) -> String {
     let mut b = [0u16; 128];
     let n = unsafe { GetClassNameW(h, &mut b) };
     String::from_utf16_lossy(&b[..n.max(0) as usize])
@@ -141,6 +141,15 @@ fn seen(h: HWND, screen: Rect) -> Option<(Rect, bool)> {
         let layered = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32).contains(WS_EX_LAYERED);
         Some((at, whole && !layered && IsZoomed(h).as_bool()))
     }
+}
+
+pub fn solid() -> impl Iterator<Item = RECT> {
+    windows().into_iter().filter_map(|h| unsafe {
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
+        let mut r = RECT::default();
+        let hides = IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && !overlay_style(ex) && !ex.contains(WS_EX_LAYERED);
+        (hides && GetWindowRect(h, &mut r).is_ok() && r.right > r.left && !matches!(class(h).as_str(), "Progman" | "WorkerW") && !cloaked(h)).then_some(r)
+    })
 }
 
 fn window_aumid(h: HWND) -> Option<String> {

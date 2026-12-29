@@ -205,9 +205,10 @@ impl Glass {
         body.Children()?.InsertAtTop(&own.content)?;
 
         let rim = c.CreateShapeVisual()?;
-        rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
+        rim.StartAnimation(h!("Offset"), &pos3)?;
+        rim.StartAnimation(h!("Size"), &size)?;
         let line = c.CreateRoundedRectangleGeometry()?;
-        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
+        line.SetOffset(Vector2 { X: 0.5, Y: 0.5 })?;
         line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
         line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
@@ -330,7 +331,7 @@ impl Glass {
             self.backdrop.StopAnimation(h!("Offset"))?;
             self.backdrop.StopAnimation(h!("Size"))?;
             self.backdrop.SetOffset(Vector3::default())?;
-            self.backdrop.SetSize(self.rim.Size()?)?;
+            self.backdrop.SetSize(self.backdrop.Parent()?.Size()?)?;
         } else if !matches!(s.backdrop, Backdrop::Desktop(_)) {
             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
@@ -365,9 +366,7 @@ impl Glass {
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
-        let s = Vector2 { X: w, Y: h };
-        self.rim.SetSize(s)?;
-        self.backdrop.Parent()?.SetSize(s)
+        self.backdrop.Parent()?.SetSize(Vector2 { X: w, Y: h })
     }
 
     /// Tie content of size `w`×`h` to the resting point: while the glass grows from its bottom

@@ -44,6 +44,9 @@ pub fn run(args: &[String]) -> Result<()> {
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
+        if args.first().is_some_and(|a| a == "live") {
+            return live(args.get(1).map_or("kiln", |s| s.as_str()), args.get(2).map(|s| s.as_str()), has("light"), val);
+        }
         smooth_core::i18n::set_language(args.iter().find(|a| smooth_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
         let gfx = Gfx::new()?;
         gfx.shared.set_locale(smooth_core::i18n::tag());
@@ -136,6 +139,38 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         Ok(())
     }
+}
+
+fn live<'a>(name: &str, out: Option<&str>, light: bool, val: impl Fn(&str) -> Option<&'a str>) -> Result<()> {
+    use smooth_compose::live::{find, Inputs, Live};
+    let number = |f: &str, or: f32| val(f).and_then(|s| s.parse().ok()).unwrap_or(or);
+    let gpu = Live::new(val("card").and_then(|s| s.parse().ok()))?;
+    let (program, sharp) = match find(name) {
+        Some(m) => (gpu.load(m)?, gpu.sharp(m)),
+        None => (gpu.program(&std::fs::read_to_string(name).unwrap_or_default())?, number("sharp", 1.0)),
+    };
+    let (w, h) = val("screen").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((2560u32, 1440u32));
+    let pair = |key: &str| val(key).and_then(|s| s.split_once(',')).and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?]));
+    let music = number("music", 0.0);
+    let with = Inputs {
+        time: number("time", 0.0),
+        hour: number("hour", 12.0),
+        light: light as u8 as f32,
+        pointer: pair("mouse").unwrap_or(smooth_compose::live::AWAY),
+        stir: pair("stir").unwrap_or_default(),
+        bands: [number("bass", music), number("mid", music), number("high", music)],
+        music,
+        beat: number("beat", 0.0),
+        surge: number("surge", 0.0),
+        ..Default::default()
+    };
+    if let Some(out) = out.filter(|o| o.ends_with(".png")) {
+        let mut pool = gpu.pool(&program, w, h)?;
+        gpu.flow(&program, &mut pool, &with, number("run", with.time.clamp(0.0, 60.0)));
+        os::image::save_png(std::path::Path::new(out), &Pixels { w, h, bgra: gpu.picture(&program, &pool, w, h, with)? })?;
+    }
+    println!("{:.2} ms", gpu.cost(&program, (w as f32 * sharp) as u32, (h as f32 * sharp) as u32)?);
+    Ok(())
 }
 
 fn cover(p: Pixels) -> (Arc<Pixels>, Rc<Bitmap>, Vec<Color>) {

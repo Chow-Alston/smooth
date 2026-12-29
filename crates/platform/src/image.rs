@@ -75,7 +75,13 @@ impl Pixels {
 pub(crate) fn wic() -> Result<IWICImagingFactory> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
 }
-fn copy_out(f: &IWICImagingFactory, src: &IWICBitmapSource, max: u32) -> Result<Pixels> {
+fn within(max: u32) -> impl Fn(u32, u32) -> (u32, u32) {
+    move |w, h| {
+        let k = max as f64 / w.max(h) as f64;
+        if max == 0 || k >= 1.0 { (w, h) } else { (((w as f64 * k) as u32).max(1), ((h as f64 * k) as u32).max(1)) }
+    }
+}
+fn copy_out(f: &IWICImagingFactory, src: &IWICBitmapSource, size: impl Fn(u32, u32) -> (u32, u32)) -> Result<Pixels> {
     unsafe {
         let (mut w, mut h) = (0, 0);
         src.GetSize(&mut w, &mut h)?;
@@ -83,9 +89,9 @@ fn copy_out(f: &IWICImagingFactory, src: &IWICBitmapSource, max: u32) -> Result<
             return Err(E_FAIL.into());
         }
         let mut src = src.clone();
-        if max > 0 && w.max(h) > max {
-            let k = max as f64 / w.max(h) as f64;
-            (w, h) = (((w as f64 * k) as u32).max(1), ((h as f64 * k) as u32).max(1));
+        let wanted = size(w, h);
+        if wanted != (w, h) {
+            (w, h) = wanted;
             let s = f.CreateBitmapScaler()?;
             s.Initialize(&src, w, h, WICBitmapInterpolationModeFant)?;
             src = s.cast()?;
@@ -113,16 +119,26 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
             }
         }
         let (_, fr) = best.ok_or(Error::from(E_FAIL))?;
-        copy_out(&f, &fr.cast()?, max)
+        copy_out(&f, &fr.cast()?, within(max))
     }
 }
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
+    decode_to(bytes, within(max))
+}
+/// Decode a picture scaled so that it just covers `w`×`h`.
+pub fn decode_over(bytes: &[u8], w: u32, h: u32) -> Result<Pixels> {
+    decode_to(bytes, |iw, ih| {
+        let k = (w as f64 / iw as f64).max(h as f64 / ih as f64);
+        ((iw as f64 * k).round() as u32, (ih as f64 * k).round() as u32)
+    })
+}
+fn decode_to(bytes: &[u8], size: impl Fn(u32, u32) -> (u32, u32)) -> Result<Pixels> {
     unsafe {
         let f = wic()?;
         let s = f.CreateStream()?;
         s.InitializeFromMemory(bytes)?;
         let d = f.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
-        copy_out(&f, &d.GetFrame(0)?.cast()?, max)
+        copy_out(&f, &d.GetFrame(0)?.cast()?, size)
     }
 }
 pub fn save_png(path: &std::path::Path, p: &Pixels) -> Result<()> {

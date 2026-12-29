@@ -8,6 +8,7 @@ pub mod gfx;
 pub mod glass;
 mod ink;
 mod lens;
+pub mod live;
 pub mod orb;
 pub mod painter;
 pub mod parts;

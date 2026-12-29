@@ -27,7 +27,7 @@ impl Overlay {
         let now = Instant::now();
         let mut old = std::mem::take(&mut self.capsules);
         for (who, r) in want {
-            let shape = Shape { rect: px(r, self.scale), radius: views::radius(&What::Island(who[0]), r.h) * self.scale };
+            let shape = Shape { rect: solid(r, self.scale), radius: views::radius(&What::Island(who[0]), r.h) * self.scale };
             let spring = if jump { None } else { tempo.of(&What::Island(who[0])).retreat() };
             let c = match old.iter().position(|c| shares(&c.who, &who)) {
                 Some(k) => Capsule { who, rect: r, ..old.remove(k) },

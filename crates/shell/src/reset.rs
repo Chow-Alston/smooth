@@ -14,6 +14,7 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
             c.games.step_aside = usual.games.step_aside;
         }
         Page::Look => c.look = usual.look,
+        Page::Wallpaper => c.live = usual.live,
         Page::Bar => {
             let b = c.bar;
             c.bar = Bar { pins: b.pins, hidden_apps: b.hidden_apps, hidden_devices: b.hidden_devices, icons: b.icons, start_pins: b.start_pins, ..usual.bar };
@@ -154,6 +155,7 @@ mod tests {
             scroll: Scroll { on: true, reach: Reach::Others, apps: vec![], except: vec!["e.exe".into()], feel: Feel { step: 3.0, ..Feel::default() }, ..own.scroll },
             spaces: own.spaces,
             reopen: Reopen { mode: Again::Always, ..own.reopen },
+            live: LiveCfg { picture: "x".into(), rate: 30, on_battery: true, mouse: true, music: true },
             tiling: Tiling { key: true, auto: true, layout: Layout::Thirds, gap: 0, not_on: vec!["h".into()], ..own.tiling },
         }
     }
