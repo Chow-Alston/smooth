@@ -156,13 +156,13 @@ impl App {
                     self.open(w, Some(at.monitor), Some(at.from))
                 }
             }
-            Act::App(id) => self.app(&id, at.monitor),
+            Act::App(id) => self.app(&id, at),
             Act::Playing(id) => {
                 let own: Vec<(isize, &str)> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| (w.hwnd, w.title.as_str())).collect();
                 let song = self.st.track.as_ref().map_or("", |t| &t.title);
                 self.bring_window(&id, smooth_core::tasks::playing(song, &own, self.st.active));
             }
-            Act::One(id, w) => self.turn_to(&self.st.icon_of(&id, w), &[w]),
+            Act::One(id, w) => self.turn_to(&self.st.icon_of(&id, w), &[w], true),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
@@ -839,8 +839,8 @@ impl App {
     pub fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
-    fn app(&mut self, id: &str, monitor: isize) {
-        let w = self.windows_of(id, monitor);
+    fn app(&mut self, id: &str, at: At) {
+        let w = smooth_core::tasks::by_use(&self.windows_of(id, at.monitor), &self.recent);
         if w.is_empty() {
             let own = self.st.cfg.bar.by_tray.iter().any(|x| x == id);
             let icon = self.st.blinking.get(id).cloned().or_else(|| own.then(|| self.icon_behind(id)).flatten());
@@ -849,13 +849,13 @@ impl App {
                 _ => self.launch(id.to_string(), false),
             };
         }
-        self.turn_to(id, &w);
+        self.turn_to(id, &w, w.len() == 1 || at.slot == Slot::Bar(Island::Apps));
     }
-    fn turn_to(&mut self, id: &str, w: &[isize]) {
+    fn turn_to(&mut self, id: &str, w: &[isize], down: bool) {
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| wins::minimized(w[i]));
         match front.filter(|_| !away) {
-            Some(i) if w.len() == 1 => {
+            Some(i) if down => {
                 self.close(false);
                 self.poke(id, Poke::Dip);
                 if let Some(seen) = wins::place_of(util::hwnd(w[i])) {

@@ -22,7 +22,7 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top, Left, Right });
 choice!(AppsOn { Everywhere, MainAndOwn, Own });
-choice!(Several { Next, Show, Apart });
+choice!(Several { Minimise, Show, Apart });
 choice!(Previews { Always, Several, Never });
 choice!(Marks { Dots, Lines, None });
 choice!(Wheel { Nothing, Windows, Volume });
@@ -1231,7 +1231,7 @@ impl Default for Bar {
             round_icons: false,
             recycle_bin: false,
             middle_click_closes: false,
-            several: Several::Next,
+            several: Several::Minimise,
             wheel: Wheel::Volume,
             marks: Marks::Dots,
             recent: 0,
@@ -1898,6 +1898,11 @@ mod tests {
         assert_eq!(b.arrangement(), None);
         b.reset_layout();
         assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Apps, Pill, Tray, Status][..], &[][..]));
+    }
+    #[test]
+    fn a_click_that_went_to_the_next_window_minimises_now() {
+        let b = Config::parse("[bar]\nseveral = \"next\"\nlocked = true").bar;
+        assert_eq!((b.several, b.locked), (Several::Minimise, true));
     }
     #[test]
     fn a_bar_in_one_piece_moves_as_one() {
