@@ -635,7 +635,18 @@ impl Bar {
     pub fn zone(&self, i: Island) -> Option<Zone> {
         Self::ZONES.into_iter().find(|z| self.row(*z).contains(&i))
     }
+    pub fn gathered(&self) -> Option<Zone> {
+        Self::ZONES.into_iter().find(|z| self.merge == Merge::All && self.row(*z).len() == self.islands().count())
+    }
+    pub fn gather(&mut self, to: Zone) {
+        let (before, all) = (self.neighbours(), self.islands().collect());
+        (self.left, self.order, self.right) = Default::default();
+        *self.row_mut(to) = all;
+        self.part(&before);
+    }
     pub fn put(&mut self, i: Island, to: Option<Zone>) {
+        let whole = self.gathered();
+        let to = to.map(|z| whole.unwrap_or(z));
         if self.zone(i) == to {
             return;
         }
@@ -643,9 +654,9 @@ impl Bar {
         let Some(z) = to else { return };
         let row = self.row(z);
         let next = match z {
-            Zone::Right if i != Island::ShowDesktop => row.first(),
-            Zone::Middle => row.last().filter(|l| **l == Island::Status),
-            _ => None,
+            Zone::Right if whole.is_none() && i != Island::ShowDesktop => row.first(),
+            Zone::Left | Zone::Right if whole.is_none() => None,
+            _ => row.last().filter(|l| **l == Island::Status),
         };
         self.place(i, z, next.copied(), None);
     }
@@ -657,6 +668,9 @@ impl Bar {
         (at == [Some(Zone::Left), Some(Zone::Middle), Some(Zone::Right)]).then_some(Arrangement::Windows)
     }
     pub fn arrange(&mut self, to: Arrangement) {
+        if self.merge == Merge::All && to == Arrangement::Middle {
+            return self.gather(Zone::Middle);
+        }
         if self.arrangement() == Some(to) {
             return;
         }
@@ -669,6 +683,9 @@ impl Bar {
             Arrangement::Middle => (vec![], [Apps, Pill].into_iter().chain(widgets()).chain(status).collect(), [ShowDesktop].into_iter().filter(is).collect()),
             Arrangement::Windows => (vec![Apps], vec![Pill], widgets().chain(status).chain([ShowDesktop].into_iter().filter(is)).collect()),
         };
+        self.part(&before);
+    }
+    fn part(&mut self, before: &[(Island, Island)]) {
         let now = self.neighbours();
         self.joined.retain(|i| now.iter().any(|p| p.1 == *i && before.contains(p)));
     }
@@ -1883,6 +1900,27 @@ mod tests {
         assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Apps, Pill, Tray, Status][..], &[][..]));
     }
     #[test]
+    fn a_bar_in_one_piece_moves_as_one() {
+        use Island::*;
+        let mut b = Bar { order: vec![Status, Cpu, Apps, Pill], right: vec![ShowDesktop], joined: vec![Cpu], merge: Merge::All, ..Bar::default() };
+        assert_eq!(b.gathered(), None, "one of them stands elsewhere");
+        for z in Bar::ZONES {
+            b.gather(z);
+            assert_eq!((b.gathered(), &b.row(z)[..], &b.joined[..]), (Some(z), &[Status, Cpu, Apps, Pill, ShowDesktop][..], &[Cpu][..]));
+            b.put(Ai, Some(Zone::Middle));
+            assert_eq!((b.gathered(), b.row(z).last()), (Some(z), Some(&Ai)), "what is added stays with the others");
+            b.put(Ai, None);
+        }
+        b.arrange(Arrangement::Windows);
+        assert_eq!((b.gathered(), b.arrangement()), (None, Some(Arrangement::Windows)));
+        b.gather(Zone::Left);
+        let row = b.left.clone();
+        b.arrange(Arrangement::Middle);
+        assert_eq!((b.gathered(), &b.order), (Some(Zone::Middle), &row), "the order stays");
+        b.merge = Merge::Off;
+        assert_eq!(b.gathered(), None);
+    }
+    #[test]
     fn a_bar_on_some_screens() {
         let all = ["main", "left", "strip"];
         let mut b = Config::parse("[bar]\nmagnify = false").bar;
@@ -2075,7 +2113,7 @@ mod tests {
         b.place(Cpu, Zone::Middle, None, Some(Status));
         assert!(!b.together(Status, Cpu));
         b.merge = Merge::All;
-        b.put(Status, Some(Zone::Right));
+        b.arrange(Arrangement::Windows);
         assert!(b.together(Pill, Cpu) && b.together(Apps, Status), "the whole bar, wherever they are");
         let read = |v: &str| Config::parse(&format!("[bar]\nmerge = {v}\nlocked = true")).bar;
         assert_eq!(["true", "false", "\"all\"", "\"hand\""].map(|v| (read(v).merge, read(v).locked)), [Merge::Hand, Merge::Off, Merge::All, Merge::Hand].map(|m| (m, true)));

@@ -1077,7 +1077,9 @@ impl App {
         let rows = Bar::ZONES.map(|z| s.bar.iter().filter(|b| bar.zone(b.0) == Some(z)).map(|b| item(b.0, b.1.rect)).collect::<Vec<_>>());
         let Some(now) = rows.iter().enumerate().find_map(|(z, r)| Some((z, r.iter().position(|k| k.kind == i)?))) else { return };
         let others = rows.map(|r| r.into_iter().filter(|k| k.kind != i).collect::<Vec<_>>());
-        let to = drop_at([&others[0], &others[1], &others[2]], held, x, now, s.edge.turn((s.ctx.w, s.ctx.h)).0, |a, b| if bar.together(a, b) { 0.0 } else { GAP }, bar.distance);
+        let whole = bar.gathered();
+        let open = [0, 1, 2].map(|z| whole.is_none_or(|w| w == Bar::ZONES[z]).then_some(&others[z][..]));
+        let to = drop_at(open, held, x, now, s.edge.turn((s.ctx.w, s.ctx.h)).0, |a, b| if bar.together(a, b) { 0.0 } else { GAP }, bar.distance);
         let mut under = s.bar.iter().filter(|b| bar.merge == Merge::Hand && ![i, Island::Pill].contains(&b.0) && matches!(b.1.what, What::Island(_))).map(|b| (b.0, s.seat(b.1.rect)));
         let under = under.find(|(_, r)| r.at <= x && x < r.end()).and_then(|(k, r)| Some((k, bar.zone(k)?, r.middle() > x)));
         let (zone, next) = match under {

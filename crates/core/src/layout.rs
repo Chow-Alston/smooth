@@ -102,15 +102,15 @@ pub fn rows<K: Copy>(parts: [&[Item<K>]; 3], width: f32, gap: impl Fn(K, K) -> f
     out
 }
 
-pub fn drop_at<K: Copy>(parts: [&[Item<K>]; 3], held: Item<K>, x: f32, now: (usize, usize), width: f32, gap: impl Fn(K, K) -> f32 + Copy, margin: f32) -> (usize, usize) {
+pub fn drop_at<K: Copy>(parts: [Option<&[Item<K>]>; 3], held: Item<K>, x: f32, now: (usize, usize), width: f32, gap: impl Fn(K, K) -> f32 + Copy, margin: f32) -> (usize, usize) {
     let away = |(z, n): (usize, usize)| {
-        let mut all = parts.map(<[_]>::to_vec);
+        let mut all = parts.map(|p| p.unwrap_or_default().to_vec());
         all[z].insert(n, held);
         let before: usize = all[..z].iter().map(Vec::len).sum();
         let p = rows([&all[0], &all[1], &all[2]], width, gap, margin)[before + n];
         (p.x + p.w / 2.0 - x).abs()
     };
-    let places = (0..3).flat_map(|z| (0..=parts[z].len()).map(move |n| (z, n)));
+    let places = (0..3).filter_map(|z| Some((z, parts[z]?.len()))).flat_map(|(z, last)| (0..=last).map(move |n| (z, n)));
     let least = |p: &(usize, usize)| away(*p) - if *p == now { 1.0 } else { 0.0 };
     places.min_by(|a, b| least(a).total_cmp(&least(b))).unwrap_or(now)
 }
@@ -341,17 +341,19 @@ mod tests {
     #[test]
     fn a_dragged_island_takes_the_place_closest_to_the_hand() {
         let (l, m, r) = ([it('d', 100.0)], [it('p', 200.0), it('a', 300.0)], [it('s', 140.0)]);
-        let at = |held, parts, x, now| drop_at(parts, held, x, now, 1920.0, EVEN, 8.0);
+        let at = |held, parts: [&[Item<char>]; 3], x, now| drop_at(parts.map(Some), held, x, now, 1920.0, EVEN, 8.0);
         let c = |x| at(it('c', 120.0), [&l, &m, &r], x, (1, 2));
         let mut way: Vec<_> = (0..1920).map(|x| c(x as f32)).collect();
         way.dedup();
         assert_eq!(way, [(0, 0), (0, 1), (1, 0), (1, 1), (1, 2), (2, 0), (2, 1)]);
         assert_eq!(at(it('p', 200.0), [&[], &m[1..], &[]], 350.0, (1, 0)), (0, 0));
         assert_eq!(at(it('p', 200.0), [&[], &m[1..], &[]], 600.0, (1, 0)), (1, 0));
-        let wide = |x, now| drop_at([&[], &[it('s', 230.0), it('p', 230.0)], &[]], it('a', 700.0), x, now, 1366.0, EVEN, 8.0);
+        let wide = |x, now| drop_at([&[], &[it('s', 230.0), it('p', 230.0)][..], &[]].map(Some), it('a', 700.0), x, now, 1366.0, EVEN, 8.0);
         assert_eq!((wide(445.0, (1, 0)), wide(370.0, (1, 0)), wide(1000.0, (1, 0))), ((1, 0), (0, 0), (2, 0)));
-        let full = |now| drop_at([&[it('d', 400.0)], &[it('p', 392.0)], &[]], it('c', 176.0), 504.0, now, 1000.0, EVEN, 8.0);
+        let full = |now| drop_at([&[it('d', 400.0)][..], &[it('p', 392.0)], &[]].map(Some), it('c', 176.0), 504.0, now, 1000.0, EVEN, 8.0);
         assert_eq!((full((0, 1)), full((1, 0))), ((0, 1), (1, 0)));
+        let one = |x| drop_at([Some(&m[..]), None, None], it('c', 120.0), x, (0, 1), 1920.0, EVEN, 8.0);
+        assert_eq!([0.0, 260.0, 1000.0, 1900.0].map(one), [(0, 0), (0, 1), (0, 2), (0, 2)], "a bar in one piece keeps what is dragged");
     }
     #[test]
     fn neighbours_step_back_from_the_one_that_grows() {

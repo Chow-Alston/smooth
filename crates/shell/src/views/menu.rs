@@ -2,7 +2,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Alerts, AtRest, Bar, Calendar, Config, DateShows, Detail, Engine, Island, Position};
+use smooth_core::config::{Alerts, AtRest, Bar, Calendar, Config, DateShows, Detail, Engine, Island, Merge, Position};
 use smooth_core::i18n::tr;
 use smooth_core::jumps;
 use smooth_core::removal::{self, Remove};
@@ -41,13 +41,23 @@ pub fn position(p: Position) -> &'static str {
 fn i(glyph: char, label: &str, act: Act) -> Option<Item> {
     Some(Item { glyph, label: label.into(), act, bad: false })
 }
-fn places(st: &State, x: Island) -> Vec<Option<Item>> {
+fn places(st: &State, x: Option<Island>) -> Vec<Option<Item>> {
     let bar = &st.cfg.bar;
+    let one = x.filter(|_| bar.merge != Merge::All);
+    if one.is_none() && bar.merge != Merge::All {
+        return vec![];
+    }
+    let now = one.map_or(bar.gathered(), |x| bar.zone(x));
     let names = if bar.edge.upright() { ["Top", "Middle", "Bottom"] } else { ["Left", "Middle", "Right"] };
-    let to = |z| Act::Set(Rc::new(move |c| c.bar.put(x, z)));
-    let mut v: Vec<_> = Bar::ZONES.into_iter().zip(names).map(|(z, name)| i(if bar.zone(x) == Some(z) { g::CHECK } else { NONE }, tr(name), to(Some(z)))).collect();
-    if !x.fixed() && x != Island::Tray {
-        v.push(i(g::HIDE, tr("Hide from the bar"), to(None)));
+    let to = |z| {
+        Act::Set(Rc::new(move |c| match one {
+            Some(x) => c.bar.put(x, Some(z)),
+            None => c.bar.gather(z),
+        }))
+    };
+    let mut v: Vec<_> = Bar::ZONES.into_iter().zip(names).map(|(z, name)| i(if now == Some(z) { g::CHECK } else { NONE }, tr(name), to(z))).collect();
+    if let Some(x) = x.filter(|x| !x.fixed() && *x != Island::Tray) {
+        v.push(i(g::HIDE, tr("Hide from the bar"), Act::Set(Rc::new(move |c| c.bar.put(x, None)))));
     }
     v.push(None);
     v
@@ -203,9 +213,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             if !super::bar::opens_quick(st) {
                 v.extend([i(g::WIFI[4], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))), None]);
             }
-            if let Some(x) = island {
-                v.extend(places(st, *x));
-            }
+            v.extend(places(st, *island));
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands))),
@@ -351,7 +359,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::CLOSE, tr("Close desktop"), Act::CloseDesktop));
             }
             v.extend([i(g::TASK_VIEW, tr("Task View"), Act::TaskView), None]);
-            v.extend(places(st, Island::Desktops));
+            v.extend(places(st, Some(Island::Desktops)));
             v.extend([i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands)))]);
             v
         }
