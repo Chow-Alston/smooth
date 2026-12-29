@@ -604,6 +604,7 @@ fn length(say: Say, text: &str) -> Option<i64> {
     let (mut total, mut num) = (0i64, String::new());
     let mut unit = String::new();
     let mut last_k = 0i64;
+    let named = |of: Of, unit: &str| say.iter().flat_map(|w| of(w)).any(|name| name.chars().filter(|c| c.is_alphabetic()).eq(unit.chars()));
     let mut flush = |num: &mut String, unit: &mut String| -> Option<()> {
         if num.is_empty() && unit.is_empty() {
             return Some(());
@@ -611,9 +612,9 @@ fn length(say: Say, text: &str) -> Option<i64> {
         let k = match unit.as_str() {
             "" if last_k == 3600 => 60,
             "" if last_k == 60 => 1,
-            u if has(say, |w| &w.hours, u) => 3600,
-            u if has(say, |w| &w.minutes, u) => 60,
-            u if has(say, |w| &w.seconds, u) => 1,
+            u if named(|w| &w.hours, u) => 3600,
+            u if named(|w| &w.minutes, u) => 60,
+            u if named(|w| &w.seconds, u) => 1,
             _ => return None,
         };
         last_k = k;
@@ -699,6 +700,25 @@ mod tests {
         assert_eq!(a("8:00 every Friday"), yes(480, 1 << 4, ""));
         assert_eq!(ring(&some(), "7:00 w dni robocze"), yes(420, WORKDAYS, ""));
         assert_eq!((a("gym"), a(""), a("25:00")), (None, None, None));
+    }
+    #[test]
+    fn the_examples_in_the_fields_work_in_every_language() {
+        let day = Date::new(2026, 12, 24);
+        let mut wrong = vec![];
+        for l in locales() {
+            let say = say(&["en", l.code]);
+            let example = |en| l.text(en).split_once([':', '：']).unwrap().1.trim();
+            let (gym, music, morning) = (example("Add: 7:30 weekdays gym"), example("Add: Music 9.99 EUR"), example("Remind me: tomorrow 9:00"));
+            let long = example("Or type: 1h 30m, 23:30").split([',', '、', '，']).next().unwrap();
+            let checks = [
+                (gym, ring(&say, gym).is_some_and(|(m, days, title)| m == 450 && days != 0 && !title.is_empty())),
+                (long, length(&say, long) == Some(5400)),
+                (music, crate::subs::parse(music, "").is_some_and(|(_, _, currency)| !currency.is_empty())),
+                (morning, read(&say, &format!("• {morning}"), day, day).is_some_and(|e| e.title == "•" && e.day == day.add(1) && e.minutes == Some(540))),
+            ];
+            wrong.extend(checks.iter().filter(|c| !c.1).map(|c| (l.code, c.0)));
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
     #[test]
     fn a_moment_or_a_while() {
@@ -879,6 +899,96 @@ mod tests {
             ("ja", "明日の会議の資料", "明日の会議の資料", 0, None),
             ("ja", "今夜8時に映画", "映画", 0, Some(1200)),
             ("ja", "今日中に返事", "今日中に返事", 0, None),
+            ("uk", "Стоматолог завтра о 15:30", "Стоматолог", 1, Some(930)),
+            ("uk", "Обід у суботу о 12:00", "Обід", 2, Some(720)),
+            ("uk", "Фільм сьогодні ввечері о 8", "Фільм", 0, Some(1200)),
+            ("uk", "Кіно післязавтра о 8 вечора", "Кіно", 2, Some(1200)),
+            ("ca", "Dentista demà a les 15:30", "Dentista", 1, Some(930)),
+            ("ca", "Dinar dissabte a les 14:00", "Dinar", 2, Some(840)),
+            ("ca", "Sopar a les 9 del vespre", "Sopar", 0, Some(1260)),
+            ("ca", "Dentista el 3 de maig", "Dentista", 130, None),
+            ("ca", "Cinema aquest vespre a les 8", "Cinema", 0, Some(1200)),
+            ("ca", "Metge el 5 d'abril", "Metge", 102, None),
+            ("id", "Dokter gigi besok jam 15:30", "Dokter gigi", 1, Some(930)),
+            ("id", "Makan siang hari Sabtu pukul 12:00", "Makan siang", 2, Some(720)),
+            ("id", "Film malam ini pukul 8", "Film", 0, Some(1200)),
+            ("id", "Makan malam jam 8 malam", "Makan malam", 0, Some(1200)),
+            ("sk", "Zubár zajtra o 15:30", "Zubár", 1, Some(930)),
+            ("sk", "Obed v sobotu o 12:00", "Obed", 2, Some(720)),
+            ("sk", "Film dnes večer o 8", "Film", 0, Some(1200)),
+            ("sk", "Zubár 3. mája", "Zubár", 130, None),
+            ("bn", "ডেন্টিস্ট আগামীকাল 15:30", "ডেন্টিস্ট", 1, Some(930)),
+            ("bn", "সিনেমা আজ রাতে 8:30", "সিনেমা", 0, Some(1230)),
+            ("bn", "শনিবার বিকাল 3টায় মিটিং", "মিটিং", 2, Some(900)),
+            ("th", "พรุ่งนี้ 15:30 หมอฟัน", "หมอฟัน", 1, Some(930)),
+            ("th", "ดูหนัง คืนนี้ 8:30", "ดูหนัง", 0, Some(1230)),
+            ("th", "ประชุม พรุ่งนี้ เวลา 9:00", "ประชุม", 1, Some(540)),
+            ("kk", "Тіс дәрігері ертең сағат 15:30-да", "Тіс дәрігері", 1, Some(930)),
+            ("kk", "Түскі ас сенбіде 12:00", "Түскі ас", 2, Some(720)),
+            ("kk", "Фильм бүгін кешке 8:30", "Фильм", 0, Some(1230)),
+            ("kk", "Кездесу 3 мамырда", "Кездесу", 130, None),
+            ("nl", "Tandarts morgen om 15 uur", "Tandarts", 1, Some(900)),
+            ("nl", "Lunch zaterdag om 12:30", "Lunch", 2, Some(750)),
+            ("nl", "Tandarts op 3 mei", "Tandarts", 130, None),
+            ("nl", "Film vanavond om 8", "Film", 0, Some(1200)),
+            ("nl", "Eten om 8 uur 's avonds", "Eten", 0, Some(1200)),
+            ("sv", "Tandläkare imorgon kl 15:30", "Tandläkare", 1, Some(930)),
+            ("sv", "Lunch på lördag klockan 12", "Lunch", 2, Some(720)),
+            ("sv", "Film i kväll kl. 8.30", "Film", 0, Some(1230)),
+            ("sv", "Tandläkare den 3 maj", "Tandläkare", 130, None),
+            ("da", "Tandlæge i morgen kl. 15:30", "Tandlæge", 1, Some(930)),
+            ("da", "Frokost på lørdag kl. 12", "Frokost", 2, Some(720)),
+            ("da", "Film i aften kl. 8", "Film", 0, Some(1200)),
+            ("da", "Tandlæge den 3. maj", "Tandlæge", 130, None),
+            ("nb", "Tannlege i overmorgen klokka 9:00", "Tannlege", 2, Some(540)),
+            ("nb", "Lunsj på lørdag kl. 12", "Lunsj", 2, Some(720)),
+            ("nb", "Film i kveld kl. 8", "Film", 0, Some(1200)),
+            ("nb", "Tannlege 3. mai", "Tannlege", 130, None),
+            ("fi", "Hammaslääkäri huomenna klo 15:30", "Hammaslääkäri", 1, Some(930)),
+            ("fi", "Lounas lauantaina klo 12", "Lounas", 2, Some(720)),
+            ("fi", "Elokuva tänä iltana klo 8", "Elokuva", 0, Some(1200)),
+            ("fi", "Hammaslääkäri 3. toukokuuta", "Hammaslääkäri", 130, None),
+            ("el", "Οδοντίατρος αύριο στις 15:30", "Οδοντίατρος", 1, Some(930)),
+            ("el", "Φαγητό το Σάββατο στις 14:00", "Φαγητό", 2, Some(840)),
+            ("el", "Ταινία απόψε στις 8", "Ταινία", 0, Some(1200)),
+            ("el", "Οδοντίατρος στις 3 Μαΐου", "Οδοντίατρος", 130, None),
+            ("ro", "Dentist mâine la ora 15:30", "Dentist", 1, Some(930)),
+            ("ro", "Prânz sâmbătă la 12:30", "Prânz", 2, Some(750)),
+            ("ro", "Film diseară la 8", "Film", 0, Some(1200)),
+            ("ro", "Dentist pe 3 mai", "Dentist", 130, None),
+            ("bg", "Зъболекар утре в 15:30", "Зъболекар", 1, Some(930)),
+            ("bg", "Обяд в събота от 12:30", "Обяд", 2, Some(750)),
+            ("bg", "Филм тази вечер в 8", "Филм", 0, Some(1200)),
+            ("bg", "Зъболекар на 3 май", "Зъболекар", 130, None),
+            ("hr", "Zubar sutra u 15:30", "Zubar", 1, Some(930)),
+            ("hr", "Ručak u subotu u 12:30", "Ručak", 2, Some(750)),
+            ("hr", "Film večeras u 8", "Film", 0, Some(1200)),
+            ("hr", "Zubar 3. svibnja", "Zubar", 130, None),
+            ("sr", "Zubar prekosutra u 15:30", "Zubar", 2, Some(930)),
+            ("sr", "Ручак у суботу у 12:30", "Ручак", 2, Some(750)),
+            ("sr", "Филм вечерас у 8", "Филм", 0, Some(1200)),
+            ("sr", "Zubar 3. maja", "Zubar", 130, None),
+            ("sl", "Zobar jutri ob 15:30", "Zobar", 1, Some(930)),
+            ("sl", "Kosilo v soboto ob 12:30", "Kosilo", 2, Some(750)),
+            ("sl", "Film nocoj ob 8", "Film", 0, Some(1200)),
+            ("sl", "Zobar 3. maja", "Zobar", 130, None),
+            ("lt", "Odontologas rytoj 15:30", "Odontologas", 1, Some(930)),
+            ("lt", "Pietūs šeštadienį 12 val.", "Pietūs", 2, Some(720)),
+            ("lt", "Filmas šiandien vakare 8:30", "Filmas", 0, Some(1230)),
+            ("lt", "Odontologas gegužės 3 d.", "Odontologas", 130, None),
+            ("lv", "Zobārsts rīt plkst. 15:30", "Zobārsts", 1, Some(930)),
+            ("lv", "Pusdienas sestdien plkst. 12", "Pusdienas", 2, Some(720)),
+            ("lv", "Filma šovakar plkst. 8", "Filma", 0, Some(1200)),
+            ("lv", "Zobārsts 3. maijā", "Zobārsts", 130, None),
+            ("et", "Hambaarst homme kell 15:30", "Hambaarst", 1, Some(930)),
+            ("et", "Lõuna laupäeval kell 12", "Lõuna", 2, Some(720)),
+            ("et", "Film täna õhtul kell 8", "Film", 0, Some(1200)),
+            ("et", "Hambaarst 3. mail", "Hambaarst", 130, None),
+            ("hi", "दंत चिकित्सक कल 15:30", "दंत चिकित्सक", 1, Some(930)),
+            ("hi", "शनिवार को दोपहर 3 बजे मीटिंग", "मीटिंग", 2, Some(900)),
+            ("hi", "दंत चिकित्सक 3 मई को", "दंत चिकित्सक", 130, None),
+            ("hi", "फ़िल्म आज शाम 8:30 बजे", "फ़िल्म", 0, Some(1230)),
+            ("hi", "सोमवार को मीटिंग", "मीटिंग", 4, None),
         ];
         let wrong = all.iter().filter_map(|(code, text, title, ahead, time)| {
             let e = read(&say(&["en", code]), text, t, t)?;

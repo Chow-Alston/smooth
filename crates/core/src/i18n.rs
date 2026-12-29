@@ -304,8 +304,8 @@ macro_rules! languages {
     };
 }
 languages!(
-    "en" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr"
-    "ru" "ja" "zh-cn" "zh-tw" "ko"
+    "en" "id" "ca" "cs" "da" "de" "et" "es" "fr" "hr" "it" "lv" "lt" "hu" "nl" "nb" "pl" "pt" "ro" "sk" "sl" "sr" "fi" "sv" "vi" "tr"
+    "el" "bg" "kk" "ru" "uk" "hi" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
 );
 
 pub fn locales() -> &'static [Locale] {
@@ -358,7 +358,7 @@ pub fn english(shown: &str) -> Option<&'static str> {
     current().texts().one.iter().find(|(_, t)| **t == shown).map(|(en, _)| *en)
 }
 pub fn known(en: &str) -> bool {
-    find("pl").is_some_and(|l| l.texts().one.contains_key(en))
+    LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))
 }
 
 pub fn words() -> Vec<&'static Words> {
@@ -511,6 +511,34 @@ mod tests {
             ("es-MX", "es"),
             ("de-AT", "de"),
             ("ja-JP", "ja"),
+            ("uk-UA", "uk"),
+            ("hi-IN", "hi"),
+            ("et-EE", "et"),
+            ("lv-LV", "lv"),
+            ("lt-LT", "lt"),
+            ("sl-SI", "sl"),
+            ("sr-Cyrl-RS", "sr"),
+            ("sr-Latn-RS", "sr"),
+            ("hr-BA", "hr"),
+            ("hr-HR", "hr"),
+            ("bg-BG", "bg"),
+            ("ro-MD", "ro"),
+            ("ro-RO", "ro"),
+            ("el-GR", "el"),
+            ("fi-FI", "fi"),
+            ("nn-NO", "nb"),
+            ("nb-NO", "nb"),
+            ("da-DK", "da"),
+            ("sv-SE", "sv"),
+            ("nl-BE", "nl"),
+            ("nl-NL", "nl"),
+            ("kk-KZ", "kk"),
+            ("th-TH", "th"),
+            ("bn-IN", "bn"),
+            ("bn-BD", "bn"),
+            ("sk-SK", "sk"),
+            ("id-ID", "id"),
+            ("ca-ES", "ca"),
             ("sw-KE", "en"),
         ];
         for (name, code) in some {
@@ -594,9 +622,9 @@ mod tests {
                 }
             }
             let (a, b): (HashSet<_>, HashSet<_>) = (c.one.keys().collect(), first.one.keys().collect());
-            assert!(a.is_subset(&b), "{}: texts {} does not have: {:?}", l.code, "pl", a.difference(&b));
+            assert_eq!(a, b, "{}: not the same texts as {}", l.code, "pl");
             let (a, b): (HashSet<_>, HashSet<_>) = (c.forms.keys().collect(), first.forms.keys().collect());
-            assert!(a.is_subset(&b), "{}: forms {} does not have: {:?}", l.code, "pl", a.difference(&b));
+            assert_eq!(a, b, "{}: not the same forms as {}", l.code, "pl");
         }
     }
 }
