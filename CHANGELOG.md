@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Fixed
+
+- Smooth no longer stops with "Entry Point Not Found" when it is started on Windows 10. It is still made for Windows 11, so some things may look different there.
+
 ## 0.11.0
 
 ### New

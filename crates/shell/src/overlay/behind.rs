@@ -72,7 +72,7 @@ impl Overlay {
             self.behind_at = None;
             return;
         };
-        let frame = frames();
+        let frame = frames().unwrap_or(0);
         let taken = pictures();
         let stirs = stirs(frame.saturating_sub(self.frame), taken.saturating_sub(self.taken));
         if gone {

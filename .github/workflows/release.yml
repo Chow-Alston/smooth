@@ -39,8 +39,8 @@ jobs:
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
         run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
-      - name: It starts on a fresh Windows, without the Visual C++ runtime
-        run: "! grep -aqi vcruntime140 target/release/smooth.exe"
+      - name: It starts on a fresh Windows and on Windows 10, without the Visual C++ runtime and newer parts of dcomp
+        run: "! grep -aqiE 'vcruntime140|dcomp[.]dll' target/release/smooth.exe"
       - run: mkdir out && cp target/release/smooth.exe "out/$FILE" && cd out && sha256sum -t "$FILE" > "$FILE.sha256"
         env:
           FILE: ${{ matrix.file }}

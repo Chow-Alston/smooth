@@ -76,7 +76,11 @@ pub struct Watch {
     next: Option<IAsyncOperation<ICompositionSurface>>,
     last: Option<Picture>,
     again: Instant,
-    frame: u64,
+    frame: Option<u64>,
+}
+
+fn changed(before: Option<u64>, now: Option<u64>) -> bool {
+    before.zip(now).is_none_or(|(before, now)| now.saturating_sub(before) >= STILL)
 }
 
 impl Watch {
@@ -87,7 +91,7 @@ impl Watch {
         let stage = gfx.compositor.CreateContainerVisual()?;
         stage.SetSize(Vector2 { X: whole.cx as f32, Y: whole.cy as f32 })?;
         stage.Children()?.InsertAtTop(&live.visual)?;
-        Ok(Watch { source, size: (whole.cx, whole.cy), stage, live, next: None, last: None, again: now + SETTLED, frame: 0 })
+        Ok(Watch { source, size: (whole.cx, whole.cy), stage, live, next: None, last: None, again: now + SETTLED, frame: None })
     }
     pub fn picture(&self, seen: Rect) -> Option<Picture> {
         self.last.clone().filter(|p| p.fits(seen))
@@ -112,7 +116,7 @@ impl Watch {
         }
         self.again = now + REFRESH;
         let frame = crate::desktop::frames();
-        if !there || (self.last.is_some() && frame.saturating_sub(self.frame) < STILL) {
+        if !there || (self.last.is_some() && !changed(self.frame, frame)) {
             return Ok(self.again);
         }
         self.frame = frame;
@@ -328,5 +332,15 @@ impl Genie {
         }
         follow(&self.root.cast()?, "Opacity", format!("1 - {}", part(FADES, 1.0)))?;
         Ok(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_window_is_pictured_again_when_windows_counts_no_frames() {
+        assert!(changed(None, None) && changed(None, Some(9)) && changed(Some(9), None));
+        assert!(!changed(Some(9), Some(9 + STILL - 1)) && changed(Some(9), Some(9 + STILL)));
     }
 }

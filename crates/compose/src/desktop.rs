@@ -8,12 +8,14 @@ use smooth_shapes::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource};
 use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{HWND, POINT, SIZE};
-use windows::Win32::Graphics::DirectComposition::{DCompositionGetFrameId, COMPOSITION_FRAME_ID_COMPLETED};
+use windows::Win32::Graphics::DirectComposition::{COMPOSITION_FRAME_ID_COMPLETED, COMPOSITION_FRAME_ID_TYPE};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::UI::Composition::*;
 use windows_future::{AsyncStatus, IAsyncOperation};
 use windows_numerics::{Matrix3x2, Vector2, Vector3};
@@ -382,8 +384,16 @@ pub struct Desktop {
     views: Vec<View>,
 }
 
-pub fn frames() -> u64 {
-    unsafe { DCompositionGetFrameId(COMPOSITION_FRAME_ID_COMPLETED) }.unwrap_or(0)
+type FrameId = unsafe extern "system" fn(COMPOSITION_FRAME_ID_TYPE, *mut u64) -> HRESULT;
+
+pub fn frames() -> Option<u64> {
+    static ASK: OnceLock<Option<FrameId>> = OnceLock::new();
+    let ask = (*ASK.get_or_init(|| unsafe {
+        let f = GetProcAddress(LoadLibraryExW(w!("dcomp.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?, s!("DCompositionGetFrameId"))?;
+        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, FrameId>(f))
+    }))?;
+    let mut n = 0;
+    unsafe { ask(COMPOSITION_FRAME_ID_COMPLETED, &mut n) }.is_ok().then_some(n)
 }
 
 pub fn pictures() -> u64 {
