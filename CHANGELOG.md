@@ -3,6 +3,22 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- 22 more languages, 38 in all: Bengali, Bulgarian, Catalan, Croatian, Danish, Dutch, Estonian, Finnish, Greek, Hindi, Indonesian, Kazakh, Latvian, Lithuanian, Norwegian, Romanian, Serbian, Slovak, Slovenian, Swedish, Thai and Ukrainian. Smooth takes the language of Windows, or choose one under *Settings, General*. If a word sounds wrong in yours, please open an issue.
+
+### Better
+
+- Some texts, such as those of the alarms and the recycle bin, still showed in English in most languages. They are translated now.
+- Long descriptions in the settings go on in a second line instead of being cut off.
+
+### Fixed
+
+- Text you send from your phone with *Send clipboard* arrives on the PC, ready to paste and in the stash. So do text and links you share from the phone. Before, only files came through.
+- Timers in Bengali and Thai understand the word for hour.
+
 ## 0.12.0
 
 ### New

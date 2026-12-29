@@ -265,7 +265,8 @@ An Android phone with the free app [KDE Connect](https://kdeconnect.kde.org) in 
 - Files go both ways. Those from the phone arrive in *Downloads*.
 - Its charge shows with your other devices.
 - The pill says who is calling and can silence the ringing. It cannot answer or decline.
-- You can send the text you copied, and let the phone ring to find it. It rings until you stop it on the phone.
+- Copied text goes both ways. What comes from the phone is ready to paste on the PC and stands in the stash.
+- You can let the phone ring to find it. It rings until you stop it on the phone.
 
 ![The pill says who is calling on the phone, with the buttons Hide and Silence](docs/images/fork-ringing.webp)
 
@@ -654,7 +655,7 @@ Newer than its version 0.6.0:
 
 ![The page Bar in the settings](docs/images/fork-bar-options.webp)
 
-Sixteen languages. Some additions of this fork still show in English in most of them.
+38 languages. Arabic and Persian are not among them yet, they need a layout from right to left.
 
 ![The list of languages, and the home panel in Turkish and in German](docs/images/fork-languages.webp)
 
