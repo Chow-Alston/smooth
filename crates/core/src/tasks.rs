@@ -109,12 +109,6 @@ pub fn begin(windows: &[isize], recent: &[isize], minimized: bool, back: bool) -
     }
 }
 
-pub fn leave(list: &mut Vec<isize>, chosen: usize, gone: isize) -> usize {
-    let before = list.iter().position(|w| *w == gone).is_some_and(|i| i < chosen);
-    list.retain(|w| *w != gone);
-    (chosen - before as usize).min(list.len().saturating_sub(1))
-}
-
 pub fn put(order: &mut Vec<String>, ids: &[String], after: Option<&str>) {
     let at = after.and_then(|a| order.iter().position(|o| o == a)).map_or(0, |i| order[..=i].iter().filter(|o| !ids.contains(o)).count());
     order.retain(|o| !ids.contains(o));
@@ -353,18 +347,6 @@ mod tests {
     fn a_screen_without_windows_offers_those_of_the_others() {
         assert_eq!(nearby(vec![3, 1, 2], |w| w < 3), [1, 2]);
         assert_eq!(nearby(vec![3, 1, 2], |w| w > 3), [3, 1, 2]);
-    }
-    #[test]
-    fn closing_a_window_keeps_the_choice() {
-        let left = |chosen, gone| {
-            let mut v = vec![1, 2, 3, 4];
-            let n = leave(&mut v, chosen, gone);
-            v[n]
-        };
-        assert_eq!((left(2, 1), left(2, 4)), (3, 3), "another one: still the same window");
-        assert_eq!((left(1, 2), left(3, 4)), (3, 3), "itself: the next one, or at the end the one before");
-        assert_eq!(left(2, 9), 3, "one that is not there");
-        assert_eq!(leave(&mut vec![1], 0, 1), 0);
     }
     #[test]
     fn one_click_can_replace_an_app_menu_but_not_reopen_it() {

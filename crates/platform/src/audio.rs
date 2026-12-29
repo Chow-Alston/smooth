@@ -34,7 +34,6 @@ pub struct Sound {
     pub device: String,
     pub devices: Vec<Device>,
     pub sessions: Vec<Session>,
-    pub stepped: Option<(String, f32)>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -46,7 +45,6 @@ pub enum Cmd {
     Microphones(bool),
     Device(String),
     Session(String, f32),
-    SessionStep(String, i32),
     SessionMute(String, bool),
     App(Turn),
     Watch(bool),
@@ -395,7 +393,6 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                     }
                 }
             }
-            let mut moved = None;
             if let Some((d, v, _)) = &open {
                 match &next {
                     Cmd::Volume(x) => {
@@ -421,14 +418,6 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                         for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
                             let _ = s.SetMasterVolume(x.clamp(0.0, 1.0), std::ptr::null());
                             let _ = s.SetMute(false, std::ptr::null());
-                        }
-                    }
-                    Cmd::SessionStep(exe, n) => {
-                        for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
-                            let x = stepped(s.GetMasterVolume().unwrap_or(1.0), *n);
-                            let _ = s.SetMasterVolume(x, std::ptr::null());
-                            let _ = s.SetMute(x <= SILENT, std::ptr::null());
-                            moved = Some((exe.clone(), x));
                         }
                     }
                     Cmd::SessionMute(exe, m) => {
@@ -470,13 +459,8 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound {
-                device: id,
-                devices: devices(&e).unwrap_or_default(),
-                deaf: (!ears.is_empty()).then(|| ears.iter().all(|x| x.0.GetMute().is_ok_and(|m| m.as_bool()))),
-                stepped: moved,
-                ..Default::default()
-            };
+            let mut now =
+                Sound { device: id, devices: devices(&e).unwrap_or_default(), deaf: (!ears.is_empty()).then(|| ears.iter().all(|x| x.0.GetMute().is_ok_and(|m| m.as_bool()))), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
@@ -503,7 +487,6 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                     (Cmd::Session(a, _), Cmd::Session(b, _)) if a == b => next = c,
                     (Cmd::Step(a), Cmd::Step(b)) => next = Cmd::Step(a + b),
                     (Cmd::App(a), Cmd::App(b)) if a.app == b.app => next = Cmd::App(Turn { by: a.by + b.by, ..b.clone() }),
-                    (Cmd::SessionStep(a, m), Cmd::SessionStep(b, n)) if a == b => next = Cmd::SessionStep(b.clone(), m + n),
                     _ => {
                         kept = Some(c);
                         break;
