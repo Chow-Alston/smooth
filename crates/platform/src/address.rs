@@ -16,7 +16,6 @@ const LOOK_AGAIN: Duration = Duration::from_secs(20);
 
 type Known = Arc<Mutex<HashMap<isize, (Option<String>, Instant)>>>;
 
-/// Knows what is open in a browser from its address bar, never from the page itself.
 pub struct Reader {
     ask: Sender<(isize, SyncSender<Option<String>>)>,
     known: Known,
@@ -39,7 +38,6 @@ impl Reader {
         });
         Reader { ask, known }
     }
-    /// Waits only a moment for a busy browser, then goes by what was there last.
     pub fn ask(&self, h: isize) -> Option<String> {
         let before = lock(&self.known).get(&h).cloned();
         if let Some((there, _)) = before.as_ref().filter(|b| b.1.elapsed() < FRESH) {

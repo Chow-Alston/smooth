@@ -1,4 +1,3 @@
-//! The first run: three short questions and nothing else.
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Edge, Hide, Theme};

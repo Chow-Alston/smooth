@@ -1,4 +1,3 @@
-//! Everything the shell decides without asking Windows. All of it is unit-tested.
 pub mod agents;
 pub mod alarm;
 pub mod bluetooth;
@@ -52,5 +51,4 @@ pub mod usage;
 
 pub use smooth_shapes::{color, geom, rect, Rect};
 
-/// The one place the product name lives.
 pub const APP: &str = "Smooth";

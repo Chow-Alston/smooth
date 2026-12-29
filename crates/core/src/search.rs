@@ -1,5 +1,3 @@
-//! Ranking for Start and Alt+Tab: accent-blind, forgiving, and fast enough to run on every key.
-
 pub fn fold(c: char) -> char {
     if c.is_ascii() {
         return c.to_ascii_lowercase();
@@ -28,7 +26,6 @@ pub fn fold(c: char) -> char {
     }
 }
 
-/// Letters that stand for two are written out: `Straße` has the ones of `Strasse`.
 fn both(c: char) -> Option<[char; 2]> {
     Some(match c {
         'ß' | 'ẞ' => ['s', 's'],
@@ -39,7 +36,6 @@ fn both(c: char) -> Option<[char; 2]> {
         _ => return None,
     })
 }
-/// Some keyboards write an accent behind its letter, as a character of its own.
 fn accent(c: &char) -> bool {
     matches!(c, '\u{300}'..='\u{36f}')
 }
@@ -53,7 +49,6 @@ fn letters(text: &str) -> Vec<char> {
     }
     out
 }
-/// A text the way it is compared: small letters without accents.
 pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars().filter(|c| !accent(c)) {
@@ -66,7 +61,6 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// The same keys on the other layout, English for Russian and Russian for English: `вшысщкв` is `discord`.
 pub fn other_layout(query: &str) -> Option<String> {
     const EN: &str = "`qwertyuiop[]asdfghjkl;',.zxcvbnm~QWERTYUIOP{}ASDFGHJKL:\"<>ZXCVBNM";
     const RU: &str = "ёйцукенгшщзхъфывапролджэбюячсмитьЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭБЮЯЧСМИТЬ";
@@ -80,11 +74,9 @@ pub fn other_layout(query: &str) -> Option<String> {
     query.chars().map(|c| if same(c) { Some(c) } else { from.chars().zip(to.chars()).find(|x| x.0 == c).map(|x| x.1) }).collect()
 }
 
-/// Higher is better; `None` when `query` does not match. Every query word must match somewhere, each may have one slip.
 pub fn score(query: &str, name: &str) -> Option<i32> {
     rank(query, name, true)
 }
-/// The same without slips: for what must not happen by mistake, and for long texts, where something always looks alike.
 pub fn score_exact(query: &str, name: &str) -> Option<i32> {
     rank(query, name, false)
 }
@@ -105,7 +97,6 @@ fn rank(query: &str, name: &str, slips: bool) -> Option<i32> {
     any.then_some(total - (low.len() as i32) / 4)
 }
 
-/// Whether each word of `query` is somewhere in one of the texts.
 pub fn mentions(query: &str, texts: &[&str]) -> bool {
     let low = |s: &str| s.chars().map(fold).collect::<String>();
     let texts: Vec<String> = texts.iter().map(|t| low(t)).collect();
@@ -135,12 +126,10 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
     if best.is_some() {
         return best;
     }
-    // Initials: "vsc" finds Visual Studio Code.
     let initials: Vec<char> = (0..low.len()).filter(|&i| low[i].is_alphanumeric() && start(i)).map(|i| low[i]).collect();
     if n >= 2 && initials.starts_with(q) {
         return Some(500 + n as i32 * 4);
     }
-    // Letters in order, starting at a word, without big holes.
     if n < 3 {
         return None;
     }
@@ -169,13 +158,9 @@ pub fn among<'a>(query: &str, name: &str, others: impl Iterator<Item = &'a str> 
     })
 }
 
-/// The first letter has to be right, and short words are taken at their word: that keeps the noise out. What is found
-/// like this comes after everything that was typed right.
 fn slipped(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> bool {
     q.len() >= 4 && (0..low.len()).any(|i| low[i] == q[0] && start(i) && slip(&q[1..], &low[i + 1..], true))
 }
-/// Whether `q` begins `name` but for one slip, if there is one to `spare`: a wrong letter, one too many,
-/// one left out, or two the wrong way round.
 fn slip(q: &[char], name: &[char], spare: bool) -> bool {
     match (q, name) {
         ([], _) => true,
@@ -192,8 +177,6 @@ fn slip(q: &[char], name: &[char], spare: bool) -> bool {
     }
 }
 
-/// An app by the file of its program, as people know it from elsewhere: `cmd`, `regedit`, `services.msc`. What only starts
-/// other programs says nothing about the app.
 pub fn program_score(query: &str, target: &str) -> Option<i32> {
     const STARTERS: [&str; 11] = ["update", "launcher", "rundll32", "msiexec", "java", "javaw", "wscript", "cscript", "conhost", "chrome_proxy", "msedge_proxy"];
     let file = target.rsplit(['\\', '/']).next()?;
@@ -208,7 +191,6 @@ pub fn program_score(query: &str, target: &str) -> Option<i32> {
     (query.len() > 1 && file.get(..query.len()).is_some_and(|f| f.eq_ignore_ascii_case(query))).then_some(290)
 }
 
-/// `yt lofi` and friends. Returns the label and the address.
 pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
     let (key, rest) = query.trim().split_once(char::is_whitespace)?;
     let rest = rest.trim();
@@ -227,7 +209,6 @@ pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
     Some((name, format!("{base}{}", encode(rest))))
 }
 
-/// The one in the language on the screen. Both kinds of Chinese share one.
 fn wikipedia(code: &str, what: &str) -> String {
     let language = code.split('-').next().unwrap_or(code);
     format!("https://{language}.wikipedia.org/w/index.php?search={}", encode(what))
@@ -237,7 +218,6 @@ pub fn encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// `example.com/x`, `localhost:3000` or `192.168.1.1` typed into search is an address, `file.txt` is not.
 pub fn as_url(q: &str) -> Option<String> {
     let q = q.trim();
     if q.contains(char::is_whitespace) {
@@ -245,7 +225,6 @@ pub fn as_url(q: &str) -> Option<String> {
     }
     for scheme in ["https://", "http://"] {
         if q.get(..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme)) {
-            // A local host can be just one letter. A path or query alone is not a host.
             let authority = q[scheme.len()..].split(['/', '?', '#']).next()?;
             let host = authority.rsplit('@').next()?;
             return (!host.is_empty() && !host.starts_with(':')).then(|| q.to_string());
@@ -254,7 +233,6 @@ pub fn as_url(q: &str) -> Option<String> {
     let host = q.split(['/', '?', '#']).next()?;
     let (host, port) = host.split_once(':').unwrap_or((host, "443"));
     port.parse::<u16>().ok()?;
-    // Things on this PC or in the house seldom have a certificate.
     if host.eq_ignore_ascii_case("localhost") {
         return Some(format!("http://{q}"));
     }
@@ -263,7 +241,6 @@ pub fn as_url(q: &str) -> Option<String> {
         return Some(format!("{}://{q}", if near { "http" } else { "https" }));
     }
     let tld = host.rsplit('.').next()?.to_ascii_lowercase();
-    // Besides these the countries that speak a language of the interface, but not `py` and `do`: those are files.
     let known = [
         "com", "org", "net", "io", "dev", "pl", "eu", "de", "uk", "app", "ai", "gg", "tv", "me", "co", "gov", "edu", "xyz", "rs", "ar", "at", "bo", "br", "by", "ch", "cl", "cn", "cr", "cu", "cz",
         "ec", "es", "fr", "gt", "hk", "hn", "hu", "it", "jp", "kr", "kz", "mx", "ni", "pa", "pe", "pt", "ru", "sv", "tr", "tw", "uy", "ve", "vn",
@@ -313,7 +290,6 @@ mod tests {
     }
     #[test]
     fn every_language_can_be_typed_plainly() {
-        // Turkish, Vietnamese and Russian.
         for (typed, name) in [
             ("dogrulama", "Doğrulama"),
             ("isik", "Işık"),
@@ -327,7 +303,6 @@ mod tests {
             assert!(score(typed, name).is_some(), "{typed}");
             assert_eq!(score(typed, name), score(name, name), "{typed}");
         }
-        // All the vowels of Vietnamese, with every tone.
         for (plain, marked) in [('a', "àảãáạăằẳẵắặâầẩẫấậ"), ('e', "èẻẽéẹêềểễếệ"), ('i', "ìỉĩíị"), ('o', "òỏõóọôồổỗốộơờởỡớợ"), ('u', "ùủũúụưừửữứự"), ('y', "ỳỷỹýỵ")]
         {
             for c in marked.chars().chain(marked.to_uppercase().chars()) {
@@ -344,13 +319,11 @@ mod tests {
     #[test]
     fn a_slip_of_the_fingers_still_finds_it() {
         let apps = ["Google Chrome", "Discord", "Spotify", "Notepad", "Visual Studio Code"];
-        // Two the wrong way round, a wrong one, one too many, one left out.
         for typed in ["chorme", "chrime", "chroome", "chome"] {
             assert_eq!(best(typed, &apps), Some("Google Chrome"), "{typed}");
         }
         assert_eq!(best("sptify", &apps), Some("Spotify"));
         assert_eq!(best("studoi", &apps), Some("Visual Studio Code"));
-        // Typed right always wins, two slips are one too many, and short words are taken at their word.
         assert!(score("note", "Notepad") > score("nite", "Notepad"));
         assert_eq!((best("chorem", &apps), best("dsi", &apps), best("xhrome", &apps)), (None, None, None));
         assert_eq!((score_exact("chorme", "Google Chrome"), score_exact("chrome", "Google Chrome")), (None, score("chrome", "Google Chrome")));

@@ -1,7 +1,3 @@
-//! A piece of glass: backdrop, tint, rim, shadow and content that all follow one shape.
-//!
-//! The shape is five numbers in one property set. Springs run on those numbers inside the
-//! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::desktop::Scene;
 use crate::effect::Effect;
 use crate::gfx::Gfx;
@@ -33,12 +29,9 @@ pub fn span(d: Duration) -> TimeSpan {
     TimeSpan { Duration: (d.as_nanos() / 100) as i64 }
 }
 
-/// How the glass is made; shared by all pieces on one screen.
 #[derive(Clone)]
 pub enum Backdrop {
-    /// What is behind the window, blurred live by the compositor.
     Live,
-    /// The wallpaper, blurred once. Placed at the origin of the overlay.
     Wallpaper(CompositionBrush),
     Desktop(Scene),
     Solid,
@@ -64,7 +57,6 @@ pub struct GlassStyle {
     pub liquid: Option<f32>,
     pub amount: Amount,
     pub fade: Duration,
-    /// How far down it falls; less than nothing is up.
     shadow_drop: f32,
 }
 
@@ -111,7 +103,6 @@ fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
             let (px, py) = ((x as f32 + 0.5 - half).abs(), (y as f32 + 0.5 - half).abs());
             let (qx, qy) = (px - edge + corner, py - edge + corner);
             let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - corner;
-            // A wide soft fall-off plus a tight contact shadow.
             let soft = (1.0 - (d / reach + 0.12).clamp(0.0, 1.0)).powi(3) * 0.62;
             let tight = (1.0 - (d / (reach * 0.22)).clamp(0.0, 1.0)).powi(2) * 0.30;
             let a = ((soft + tight) * strength).clamp(0.0, 1.0);
@@ -121,8 +112,6 @@ fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
     out
 }
 
-/// Where a piece of glass is, in physical pixels of its overlay. `ax`/`ay` say which point of it
-/// stays put while it grows: `(0.5, 1.0)` is the middle of the bottom edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub rect: Rect,
@@ -131,9 +120,7 @@ pub struct Shape {
 
 #[derive(Clone)]
 pub struct Pane {
-    /// Clipped to the shape; its origin is the overlay's origin.
     pub content: ContainerVisual,
-    /// Not clipped; its origin is the overlay's origin too.
     pub above: ContainerVisual,
 }
 
@@ -149,7 +136,6 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
-    /// Hardly a trace of white, and only while the glass is drawn anew.
     veil: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
@@ -164,7 +150,6 @@ pub struct Glass {
     bare: Cell<bool>,
     lifted: Cell<f32>,
     fade_until: Cell<Option<Instant>>,
-    /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
     bent: RefCell<Option<Refraction>>,
     before: RefCell<Option<(Refraction, Instant)>>,
@@ -263,8 +248,6 @@ impl Glass {
         })
     }
 
-    /// For glass that lies on other glass. The live backdrop only knows what is behind the window, so
-    /// without this the text underneath would shine through. Call it before `style`.
     pub fn over(&self) -> Result<()> {
         let v = self.gfx.compositor.CreateSpriteVisual()?;
         v.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
@@ -273,7 +256,6 @@ impl Glass {
         self.frost.replace(Some(v));
         Ok(())
     }
-    /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(e)?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
@@ -292,7 +274,6 @@ impl Glass {
         match &s.backdrop {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
-                    // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
                     let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
@@ -333,7 +314,6 @@ impl Glass {
             }
             f.SetIsVisible(live)?;
         }
-        // The wallpaper is drawn as if the sprite were the whole screen.
         let expr = |e: &HSTRING| self.expr(e);
         if let Backdrop::Wallpaper(_) = s.backdrop {
             self.backdrop.StopAnimation(h!("Offset"))?;
@@ -377,8 +357,6 @@ impl Glass {
         self.backdrop.Parent()?.SetSize(Vector2 { X: w, Y: h })
     }
 
-    /// Tie content of size `w`×`h` to the resting point: while the glass grows from its bottom
-    /// edge the content stays on that edge and is only uncovered.
     pub fn pin(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
         v.SetSize(Vector2 { X: w, Y: h })?;
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - {h} * g.ay, 0)")))?;
@@ -396,7 +374,6 @@ impl Glass {
         [s.rect.x + s.rect.w * ax, s.rect.y + s.rect.h * ay, s.rect.w, s.rect.h, s.radius]
     }
 
-    /// Change the resting point without moving anything.
     pub fn set_anchor(&self, ax: f32, ay: f32) -> Result<()> {
         if self.anchor.get() == (ax, ay) {
             return Ok(());
@@ -409,7 +386,6 @@ impl Glass {
         self.move_to(shape, None)
     }
 
-    /// Head for a shape. `None` jumps there.
     pub fn move_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
         let now = Instant::now();
         let target = self.numbers(s);
@@ -447,8 +423,6 @@ impl Glass {
         }
         Ok(())
     }
-    /// Put what has arrived where it belongs once more. A spring that runs while the screen is off can get
-    /// stuck on its way, and nothing tells.
     pub fn settle(&self) -> Result<()> {
         let now = Instant::now();
         for (a, name) in self.values.borrow_mut().iter_mut().zip(NAMES) {
@@ -459,7 +433,6 @@ impl Glass {
         }
         Ok(())
     }
-    /// Where it is on screen right now.
     pub fn shape(&self, now: Instant) -> Shape {
         let v = self.values.borrow();
         let [px, py, w, h, r] = [0, 1, 2, 3, 4].map(|i| v[i].value(now));
@@ -472,7 +445,6 @@ impl Glass {
         let (ax, ay) = self.anchor.get();
         Shape { rect: rect(px - w * ax, py - h * ay, w, h), radius: r }
     }
-    /// How long until nothing of it is more than a pixel from where it belongs.
     pub fn left(&self, now: Instant) -> Duration {
         self.values.borrow().iter().map(|v| v.left(now, 1.0)).max().unwrap_or_default()
     }
@@ -497,16 +469,12 @@ impl Glass {
         self.fade_until.set(None);
         self.root.SetIsVisible(false)
     }
-    /// Have all of it drawn again for a moment. Windows keeps the blur it has until something in front of
-    /// it changes, even one that was made while other glass was open.
     pub fn freshen(&self) -> Result<()> {
         fade(&self.veil, Some(1.0), 0.0, Duration::from_millis(1500), Duration::ZERO)
     }
-    /// It ends where windows begin, so it throws no shadow on them.
     pub fn flat(&self) -> Result<()> {
         self.shadow.SetIsVisible(false)
     }
-    /// Give way a little under the finger.
     pub fn press(&self, down: bool, on: Option<Spring>) -> Result<()> {
         if self.pressed.replace(down) == down {
             return Ok(());
@@ -521,7 +489,6 @@ impl Glass {
         }
         scale(&self.root, None, if down { 0.955 } else { 1.0 }, on, Duration::ZERO)
     }
-    /// Only what is on it stays to be seen: it lies on glass that it shares with others.
     pub fn bare(&self, on: bool, time: Duration) -> Result<()> {
         if self.bare.replace(on) == on {
             return Ok(());
@@ -535,14 +502,12 @@ impl Glass {
         }
         fade(&self.rim, None, to, time, Duration::ZERO)
     }
-    /// Rise towards the pointer by `dy` pixels; 0 to lie down again.
     pub fn lift(&self, dy: f32, on: Option<Spring>) -> Result<()> {
         if self.lifted.replace(dy) == dy {
             return Ok(());
         }
         go(&self.root, h!("Offset.Y"), None, dy, on, Duration::ZERO)
     }
-    /// The point that stays while the glass grows, for expressions about it.
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(h!("Vector3(g.px, g.py, 0)"))?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
@@ -551,7 +516,6 @@ impl Glass {
     pub fn anchor(&self) -> (f32, f32) {
         self.anchor.get()
     }
-    /// Fade and scale in from the point nearest its owner.
     pub fn pop_in(&self, from: (f32, f32), time: Duration, on: Option<Spring>) -> Result<()> {
         self.show()?;
         if time.is_zero() {
@@ -590,7 +554,6 @@ impl Glass {
         }
         zoom(&self.root, None, 0.96, time)
     }
-    /// Appear in place. On its way out it turns around where it is.
     pub fn fade_in(&self, time: Duration) -> Result<()> {
         let from = (!self.leaving()).then_some(0.0);
         self.visible.set(true);
@@ -603,11 +566,9 @@ impl Glass {
         self.fade_until.set(Some(Instant::now() + time));
         fade(&self.root, None, 0.0, time, Duration::ZERO)
     }
-    /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {
         self.fade_until.get().is_some()
     }
-    /// Finish a `pop_out`. Returns when to call again.
     pub fn tick(&self, now: Instant) -> Result<Option<Instant>> {
         let mixed = self.before.borrow().as_ref().map(|b| b.1);
         if mixed.is_some_and(|t| now >= t) {
@@ -621,7 +582,6 @@ impl Glass {
     }
 }
 
-/// Run one number on a spring in the compositor, starting from where it is and how fast it moves.
 pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: &mut Animated, target: f32, spring: Option<Spring>, now: Instant) -> Result<()> {
     let from = a.value(now);
     let v = a.go(now, target, spring);
@@ -637,7 +597,6 @@ pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: 
 pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, delay: Duration) -> Result<()> {
     fade_by(ease, v, from, to, time, delay)
 }
-/// Stays in sight for most of the time, for what should be seen leaving.
 pub fn fade_late(v: &impl Interface, to: f32, time: Duration, delay: Duration) -> Result<()> {
     fade_by(|c| c.CreateCubicBezierEasingFunction(Vector2 { X: 0.4, Y: 0.0 }, Vector2 { X: 0.85, Y: 1.0 }), v, None, to, time, delay)
 }
@@ -661,7 +620,6 @@ fn fade_by(ease: impl Fn(&Compositor) -> Result<CubicBezierEasingFunction>, v: &
     v.StartAnimation(h!("Opacity"), &a)
 }
 
-/// Both sides of a visual's size, each animated on its own: other movements touch only one of them.
 const SIDES: [&HSTRING; 2] = [h!("Scale.X"), h!("Scale.Y")];
 
 pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> Result<()> {
@@ -676,9 +634,6 @@ pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> R
     SIDES.iter().try_for_each(|n| v.StartAnimation(n, &a))
 }
 
-/// Set one number of something that may be moving, at once. An animation surely takes the place of
-/// the one before. A value set after stopping that one can get lost, because the compositor skips
-/// what it believes to be there already and does not know where the animation has got to.
 pub fn put(o: &impl Interface, name: &HSTRING, v: f32) -> Result<()> {
     let o: CompositionObject = o.cast()?;
     let a = o.Compositor()?.CreateScalarKeyFrameAnimation()?;
@@ -688,12 +643,9 @@ pub fn put(o: &impl Interface, name: &HSTRING, v: f32) -> Result<()> {
     o.StartAnimation(name, &a)
 }
 
-/// Send one number of something to a value: on a spring that starts from where it is, as fast as it
-/// moves, or from `from`; without a spring at once. It sets out `after` a while.
 pub fn go(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on: Option<Spring>, after: Duration) -> Result<()> {
     let o: CompositionObject = o.cast()?;
     let c = o.Compositor()?;
-    // A spring without a way to go would not even start, and leave everything as it is.
     let Some(s) = on.filter(|_| from != Some(to)) else {
         return put(&o, name, to);
     };
@@ -714,7 +666,6 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
     SIDES.iter().try_for_each(|n| go(v, n, from, to, on, after))
 }
 
-/// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
 }

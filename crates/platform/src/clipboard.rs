@@ -1,4 +1,3 @@
-//! Reading and writing the clipboard. Anything a password manager marks as secret is ignored.
 use crate::image::Pixels;
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -14,7 +13,6 @@ pub enum Clip {
     Text(String),
     Files(Vec<String>),
     Image(Pixels),
-    /// A picture as a PNG file has it, with whatever is transparent in it.
     Png(Vec<u8>),
 }
 
@@ -24,7 +22,6 @@ impl Open {
         Open::within(owner, 8)
     }
     fn within(owner: isize, tries: u32) -> Option<Open> {
-        // Another program may be holding it for a moment.
         for _ in 0..tries {
             if unsafe { OpenClipboard(Some(crate::util::hwnd(owner))) }.is_ok() {
                 return Some(Open);
@@ -42,32 +39,23 @@ impl Drop for Open {
     }
 }
 
-/// The window that last put something in.
 pub fn owner() -> isize {
     unsafe { GetClipboardOwner() }.map_or(0, crate::util::id)
 }
-/// The program that window belongs to, if it can be told.
 pub fn owner_program() -> Option<String> {
     let h = unsafe { GetClipboardOwner() }.ok()?;
     crate::util::process_path(crate::wins::pid(h))
 }
-/// Ask to be told, through `WM_CLIPBOARDUPDATE`, when the clipboard changes.
 pub fn watch(h: isize) {
     unsafe {
         let _ = AddClipboardFormatListener(crate::util::hwnd(h));
     }
 }
 
-/// More than this is not something to keep a note of.
 const LONGEST: usize = 200_000;
-/// Nor are more files than this. A part of them would look like all, and long lists take Windows ever longer.
 const MOST_FILES: u32 = 2_000;
-/// The name under which programs leave a picture as a PNG file.
 const PNG: PCWSTR = w!("PNG");
 
-/// Text in a block of memory that another program filled, with or without a zero at its end.
-/// # Safety
-/// `g` must be a live handle.
 pub unsafe fn text_in(g: HGLOBAL) -> Option<String> {
     let b = unsafe { copy(g) }?;
     let t = crate::util::text(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>());
@@ -88,22 +76,15 @@ unsafe fn copy(g: HGLOBAL) -> Option<Vec<u8>> {
     }
 }
 
-/// Only the text, for a field of ours. Whoever pastes means it, so secrets are read too, and a picture is not even looked at.
 pub fn read_text(owner: isize) -> Option<String> {
     let _open = Open::new(owner)?;
     unsafe { text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0)) }
 }
 
-/// A window for a thread to read with. Windows lets everyone in who names the same window, or none at
-/// all, and whoever closes the clipboard first closes it for the others too.
 pub fn reader() -> isize {
     unsafe { CreateWindowExW(Default::default(), w!("STATIC"), None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }.map_or(0, crate::util::id)
 }
 
-/// For keeping, so secrets are left out.
-/// Several notifications may refer to the same clipboard contents. Check while
-/// open, before copying or decoding a potentially large bitmap. Zero is unknown.
-/// Nobody tells twice, so this waits up to two seconds for its turn: not for the thread with the windows.
 pub fn read_changed(owner: isize, last: &mut u32) -> Option<Clip> {
     unsafe {
         let _open = Open::within(owner, 400)?;
@@ -128,10 +109,8 @@ fn secret() -> bool {
     named(w!("ExcludeClipboardContentFromMonitorProcessing")).is_some()
         || named(w!("Clipboard Viewer Ignore")).is_some()
         || named(w!("CanIncludeInClipboardHistory")).and_then(bytes).is_some_and(|b| b.first() == Some(&0))
-        // A page cannot mark anything as secret, but Chrome, Edge and the like leave its address.
         || named(w!("Chromium internal source URL")).and_then(bytes).is_some_and(|b| from_passwords(&b))
 }
-/// Whether an address is a page of Google Password Manager.
 fn from_passwords(url: &[u8]) -> bool {
     url.starts_with(b"https://passwords.google.com/")
 }
@@ -145,7 +124,6 @@ fn read_open() -> Option<Clip> {
         if has(CF_UNICODETEXT.0 as u32) {
             return text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0)).map(Clip::Text);
         }
-        // The usual bitmap knows nothing of transparency.
         let png = RegisterClipboardFormatW(PNG);
         if let Some(b) = has(png).then(|| bytes(png)).flatten().filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n")) {
             return Some(Clip::Png(b));
@@ -157,7 +135,6 @@ fn read_open() -> Option<Clip> {
     }
 }
 
-/// Paths carried by a drag or a file copy; none if there are too many.
 pub fn dropped(d: HDROP) -> Vec<String> {
     unsafe {
         let n = DragQueryFileW(d, u32::MAX, None);
@@ -174,7 +151,6 @@ pub fn dropped(d: HDROP) -> Vec<String> {
     }
 }
 
-/// A device-independent bitmap. GDI converts every variant for us.
 fn dib(b: &[u8]) -> Option<Pixels> {
     unsafe {
         if b.len() < size_of::<BITMAPINFOHEADER>() {
@@ -211,7 +187,6 @@ fn dib(b: &[u8]) -> Option<Pixels> {
     }
 }
 
-/// The picture on white paper, from the bottom row up.
 fn as_dib(p: &Pixels) -> Vec<u8> {
     let h = BITMAPINFOHEADER { biSize: 40, biWidth: p.w as i32, biHeight: p.h as i32, biPlanes: 1, biBitCount: 32, ..Default::default() };
     let mut b = Vec::with_capacity(40 + p.bgra.len());
@@ -239,8 +214,6 @@ fn put(format: u32, data: &[u8]) -> bool {
 pub fn write(owner: isize, c: &Clip) -> bool {
     write_as(owner, c, false)
 }
-/// The same for a login code or a password: it can be pasted, but Windows is asked not to keep it in its clipboard history
-/// or send it to other devices, and other programs that keep what is copied are asked to leave it out.
 pub fn write_secret(owner: isize, t: &str) -> bool {
     write_as(owner, &Clip::Text(t.into()), true)
 }
@@ -250,7 +223,6 @@ fn write_as(owner: isize, c: &Clip, secret: bool) -> bool {
         let _ = EmptyClipboard();
         if secret {
             for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] {
-                // Better not copied than kept where nobody expects it.
                 if !put(RegisterClipboardFormatW(name), &0u32.to_le_bytes()) {
                     return false;
                 }
@@ -259,7 +231,6 @@ fn write_as(owner: isize, c: &Clip, secret: bool) -> bool {
         match c {
             Clip::Text(t) => put(CF_UNICODETEXT.0 as u32, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>()),
             Clip::Files(f) => {
-                // DROPFILES: offset 20, unicode names, a double zero at the end.
                 let mut b = vec![0u8; 20];
                 b[0] = 20;
                 b[16] = 1;
@@ -267,7 +238,6 @@ fn write_as(owner: isize, c: &Clip, secret: bool) -> bool {
                 put(CF_HDROP.0 as u32, &b)
             }
             Clip::Image(p) => put(CF_DIB.0 as u32, &as_dib(p)),
-            // Both, because half of all programs know only one of them.
             Clip::Png(b) => {
                 let plain = crate::image::decode(b, 0).is_ok_and(|p| put(CF_DIB.0 as u32, &as_dib(&p)));
                 put(RegisterClipboardFormatW(PNG), b) || plain
@@ -288,7 +258,6 @@ mod tests {
     }
     #[test]
     fn transparent_pictures_lie_on_white() {
-        // Clear, half red (premultiplied), solid blue, above a row of black.
         let top = [[0, 0, 0, 0], [0, 0, 128, 128], [255, 0, 0, 255]];
         let p = Pixels { w: 3, h: 2, bgra: top.into_iter().chain([[0, 0, 0, 255]; 3]).flatten().collect() };
         let back = dib(&as_dib(&p)).unwrap();
@@ -300,7 +269,6 @@ mod tests {
     fn many_files_are_kept_whole_or_not_at_all() {
         let kept = |n: u32| {
             let paths: Vec<String> = (0..n).map(|i| format!(r"C:\Trip\{i}.jpg")).collect();
-            // DROPFILES, as in `write`.
             let mut b = vec![0u8; 20];
             b[0] = 20;
             b[16] = 1;

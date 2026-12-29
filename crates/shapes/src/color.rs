@@ -1,4 +1,3 @@
-//! Colours: the accent taken from the wallpaper and the palettes built from it.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -72,8 +71,6 @@ impl Color {
     }
 }
 
-/// The hue covering the most of an image, weighted towards colours that read as colours.
-/// `None` for a grey image.
 pub fn accent(rgba: &[u8]) -> Option<Color> {
     tones(rgba).first().map(|c| vivid(*c))
 }
@@ -140,14 +137,11 @@ pub fn washed(tones: &[Color], dark: bool) -> Vec<Color> {
     all.into_iter().enumerate().map(|(i, (_, c))| c.alpha(strong + (soft - strong) * i as f32 / last)).collect()
 }
 
-/// Same hue, in the range where it works as an accent on dark and light glass.
 pub fn vivid(c: Color) -> Color {
     let (h, s, l) = c.hsl();
     readable(Color::from_hsl(h, s.clamp(0.55, 0.85), l.clamp(0.58, 0.68)))
 }
-/// Same colour, only lighter where it would be lost on dark glass. A grey one stays grey.
 pub fn readable(mut out: Color) -> Color {
-    // Blues and violets look darker than their lightness says.
     for _ in 0..16 {
         if out.contrast(rgb(0x131318)) >= 5.0 {
             break;
@@ -256,19 +250,14 @@ pub struct Palette {
     pub dim: Color,
     pub faint: Color,
     pub card: Color,
-    /// Buttons and the empty part of sliders, rings and switches.
     pub track: Color,
-    /// What fields and pickers sit in, and what lies on top there: the chosen item.
     pub well: Color,
     pub raised: Color,
-    /// Under the pointer.
     pub glow: Color,
     pub line: Color,
     pub accent: Color,
     pub on_accent: Color,
-    /// Glass tint, top and bottom.
     pub tint: (Color, Color),
-    /// The opaque fallback when Windows' transparency effects are off.
     pub solid: Color,
     pub rim: Color,
     pub good: Color,
@@ -360,7 +349,6 @@ impl Palette {
                 bad: rgb(0xf87171),
             }
         } else {
-            // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = (1.0 - (1.0 - strength.max(FULL)) * 0.62) * haze.thick;
             let mut accent = accent;
             while own.is_none() && accent.contrast(Color::WHITE) < 4.5 {
@@ -420,7 +408,6 @@ mod tests {
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
     }
-    /// WCAG AA for small text, on panels without glass and on what lies on them. On glass the wallpaper has a say too.
     #[test]
     fn small_grey_text_is_readable() {
         for h in (0..360).step_by(15) {

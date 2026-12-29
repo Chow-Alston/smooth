@@ -1,5 +1,3 @@
-//! Windows and their messages. A window procedure only writes down what happened; the program
-//! reads it later, so nothing is ever called back in the middle of something else.
 use smooth_core::mcp::{Change, LARGEST};
 use smooth_platform::util::{data_dir, hwnd, id};
 use std::cell::{Cell, RefCell};
@@ -27,15 +25,11 @@ pub enum Button {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ime {
-    /// Text being composed inline, with the caret offset in characters.
     Preedit(String, usize),
-    /// Final composed text to insert into the active field.
     Commit(String),
-    /// The input method finished or cancelled composition.
     End,
 }
 
-/// What happened, in the order it happened. The first number is the window, points are desktop pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ev {
     Move(isize, i32, i32),
@@ -43,37 +37,27 @@ pub enum Ev {
     Guest(Option<(i32, i32)>),
     Press(isize, Button, i32, i32),
     Release(isize, Button, i32, i32),
-    /// The mouse was taken away in the middle of a drag.
     Lost,
     Wheel(isize, Wheel, i32, i32),
     Key(u16),
     Char(char),
     Ime(Ime),
     Active(isize, bool),
-    /// The shell hook: code and window.
     Shell(u32, isize),
     Clipboard,
     Settings(u32),
     Display,
-    /// Woke up from sleep.
     Resumed,
-    /// The screen went on or off, or the session was locked or unlocked.
     Visible(bool),
     Power,
-    /// Another power plan is in use.
     Plan,
     Explorer,
-    /// Explorer reported that appbar positions changed (`ABN_POSCHANGED`).
     Strip,
-    /// The session ends; keep what must be kept.
     Ending,
-    /// Another instance was started with this request.
     Call(Call),
     Todo(Change),
-    /// Files or text dragged over a window; `None` when it leaves.
     Drag(isize, Option<(i32, i32)>),
     Drop(isize, Vec<String>, Option<String>),
-    /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),
 }
 
@@ -84,26 +68,21 @@ pub enum Call {
     Wallpaper = 3,
 }
 
-/// A turn of the wheel, or two fingers on a touchpad.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wheel {
     pub delta: i32,
-    /// Not in whole notches.
     pub fine: bool,
 }
 impl Wheel {
     fn new(delta: i32) -> Self {
-        // Some touchpads pass for a mouse, but those do not keep to whole notches.
         let mut from = INPUT_MESSAGE_SOURCE::default();
         let touchpad = unsafe { GetCurrentInputMessageSource(&mut from).is_ok() } && from.deviceType == IMDT_TOUCHPAD;
         Self { delta, fine: touchpad || delta % WHEEL_DELTA as i32 != 0 }
     }
-    /// How far to scroll a list `h` high. `lines` for each notch, as set in Windows; there `u32::MAX` means a whole page.
     pub fn distance(self, lines: u32, h: f32) -> f32 {
         -(self.delta as f32) / WHEEL_DELTA as f32 * (lines as f32 * LINE).min(h)
     }
 }
-/// With the three lines Windows starts with, a notch moves about two rows.
 const LINE: f32 = 92.0 / 3.0;
 pub fn wheel_lines() -> u32 {
     LINES.get().unwrap_or_else(|| {
@@ -117,7 +96,6 @@ pub fn wheel_lines() -> u32 {
 }
 
 thread_local! {
-    /// Asked once, until a setting of Windows changes.
     static LINES: Cell<Option<u32>> = const { Cell::new(None) };
     static QUEUE: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
     static TEXT_CURSOR: Cell<bool> = const { Cell::new(false) };
@@ -130,7 +108,6 @@ thread_local! {
 }
 
 pub const WAKE: u32 = WM_APP + 1;
-/// Callback of the reserved strips.
 pub const STRIP: u32 = WM_APP + 2;
 const TODO: usize = 0x546f_446f;
 const ANSWER_MS: u32 = 1000;
@@ -140,7 +117,6 @@ fn queue(q: &mut VecDeque<Ev>, e: Ev) {
         (Ev::Move(a, ..), Some(Ev::Move(b, ..))) if a == b => {
             q.pop_back();
         }
-        // Painted once for all the small steps that have come together, but turning back is a step of its own.
         (Ev::Wheel(a, new, x, y), Some(Ev::Wheel(b, was, u, v))) if (a, x, y) == (b, u, v) && was.delta.signum() == new.delta.signum() => {
             *was = Wheel { delta: was.delta + new.delta, fine: was.fine || new.fine };
             return;
@@ -151,8 +127,6 @@ fn queue(q: &mut VecDeque<Ev>, e: Ev) {
 }
 pub fn push(e: Ev) {
     QUEUE.with_borrow_mut(|q| queue(q, e));
-    // Many messages are sent, not posted, and `GetMessageW` handles those without returning. A
-    // posted one makes it return, so that the event is not left until something else happens.
     if !CALLED.replace(true) {
         unsafe {
             let _ = PostThreadMessageW(GetCurrentThreadId(), WM_NULL, WPARAM(0), LPARAM(0));
@@ -166,7 +140,6 @@ pub fn next() -> Option<Ev> {
     }
     e
 }
-/// The pointer over text: a text cursor.
 pub fn text_cursor(on: bool) {
     if TEXT_CURSOR.replace(on) != on {
         unsafe {
@@ -234,7 +207,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let (sx, sy) = screen(x, y);
                 push(Ev::Move(me, sx, sy));
             }
-            // WM_MOUSELEAVE
             0x02A3 => {
                 WATCHED.set(0);
                 push(Ev::Leave(me));
@@ -275,11 +247,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                // Keys consumed by an input method arrive as VK_PROCESSKEY; do not fire shell shortcuts for them.
                 if w.0 as u16 != VK_PROCESSKEY.0 {
                     push(Ev::Key(w.0 as u16));
                 }
-                // Alt+F4 must reach nobody, F10 must not open a menu.
                 if m == WM_KEYDOWN {
                     return LRESULT(0);
                 }
@@ -289,7 +259,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_SYSCOMMAND | WM_CLOSE => return LRESULT(0),
             WM_IME_SETCONTEXT => {
-                // We draw the composition string inline; keep only the candidate list window.
                 let flags = l.0 & !(ISC_SHOWUICOMPOSITIONWINDOW as isize);
                 return DefWindowProcW(h, m, w, LPARAM(flags));
             }
@@ -329,7 +298,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_ACTIVATE => {
                 push(Ev::Active(me, w.0 & 0xffff != WA_INACTIVE as usize));
-                // This is what gives the window the keyboard.
                 return DefWindowProcW(h, m, w, l);
             }
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
@@ -371,8 +339,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Todo(c));
                 return LRESULT(1);
             }
-            // ABN_POSCHANGED (1): Explorer recalculated the work area; check our strip.
-            // ABN_FULLSCREENAPP (2) and friends: look at the windows again.
             STRIP if w.0 == 1 => push(Ev::Strip),
             STRIP => push(Ev::Shell(4, 0)),
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
@@ -402,11 +368,9 @@ pub fn register() -> Result<()> {
     }
 }
 
-/// Instances with different data are different programs.
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
-/// The window that hears about the system. Never shown.
 pub fn host() -> Result<isize> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
@@ -416,7 +380,6 @@ pub fn host() -> Result<isize> {
             let _ = RegisterPowerSettingNotification(h.into(), &what, DEVICE_NOTIFY_WINDOW_HANDLE);
         }
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
-        // Another instance may run without our rights, or with more, and Explorer always runs without those of an administrator.
         for m in IDS.get() {
             let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None);
         }
@@ -425,35 +388,26 @@ pub fn host() -> Result<isize> {
     }
 }
 
-/// A pair of windows for one screen: one covering it that shows things and lets every click through,
-/// and one invisible window sized tightly to its active region so fullscreen detectors (such as live
-/// wallpaper engines and Windows itself) do not mistake a focused panel for a fullscreen app.
 pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
         let show = CreateWindowExW(common | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
         let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
-        // From Explorer, see `host`.
         let _ = ChangeWindowMessageFilterEx(show, STRIP, MSGFLT_ALLOW, None);
         let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
         for h in [show, input] {
-            // They cover the whole screen, but are not a program in full screen. Without this mark Windows takes them for one,
-            // turns on "do not disturb" by itself, and notifications arrive without a sound.
             let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
             let on = BOOL(1);
             use windows::Win32::Graphics::Dwm::*;
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
-            // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
             let _ = SetPropW(h, NOT_FULL_SCREEN, Some(HANDLE(1 as _)));
         }
         Ok((id(show), id(input)))
     }
 }
-/// Move and resize a window without activating or redrawing it. Nobody else may: Windows pushes windows out of a strip
-/// that is kept free at the edge, and ours belong there.
 pub fn place(h: isize, x: i32, y: i32, w: i32, h_px: i32) {
     PLACING.set(true);
     unsafe {
@@ -461,7 +415,6 @@ pub fn place(h: isize, x: i32, y: i32, w: i32, h_px: i32) {
     }
     PLACING.set(false);
 }
-/// Let the window take clicks in these rounded boxes (`left, top, right, bottom, radius`) only.
 pub fn region(input: isize, origin: (i32, i32), boxes: &[(i32, i32, i32, i32, i32)]) {
     let (ox, oy) = origin;
     unsafe {
@@ -481,14 +434,11 @@ pub fn visible(h: isize, on: bool) {
 }
 pub fn raise(h: isize) {
     unsafe {
-        // The picture of what is being dragged stays above us. Behind one that is not topmost we would not be either.
         let top = |w: &HWND| IsWindowVisible(*w).as_bool() && GetWindowLongW(*w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
         let after = FindWindowW(w!("SysDragImage"), None).ok().filter(top).unwrap_or(HWND_TOPMOST);
         let _ = SetWindowPos(hwnd(h), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 }
-/// Right below a window of another program, which then has nothing of ours in front of it. If that one stays on top by itself,
-/// not being on top is enough. Some do so for a moment only, and to follow them there would be to end up in front again.
 pub fn below(h: isize, other: isize) {
     let to = |after| unsafe { SetWindowPos(hwnd(h), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) };
     let _ = to(HWND_NOTOPMOST);
@@ -501,13 +451,11 @@ pub fn destroy(h: isize) {
         let _ = DestroyWindow(hwnd(h));
     }
 }
-/// Make the thread that owns a window look at the list of events.
 pub fn nudge(h: isize) {
     unsafe {
         let _ = PostMessageW(Some(hwnd(h)), WM_NULL, WPARAM(0), LPARAM(0));
     }
 }
-/// Does one of our windows hold the mouse?
 pub fn captured() -> bool {
     unsafe { !GetCapture().is_invalid() }
 }
@@ -538,7 +486,6 @@ pub fn release_cursor() {
         }
     }
 }
-/// Take the keyboard.
 pub fn focus(h: isize) {
     unsafe {
         smooth_platform::util::foreground(hwnd(h));
@@ -584,7 +531,6 @@ unsafe fn ime_cursor(c: HIMC, text: &str) -> usize {
         utf16_to_char_offset(text, pos as usize)
     }
 }
-/// Tell the input method where the caret is, so its candidate window opens next to it.
 pub fn caret(h: isize, x: i32, y: i32, height: i32) {
     unsafe {
         let c = ImmGetContext(hwnd(h));
@@ -596,7 +542,6 @@ pub fn caret(h: isize, x: i32, y: i32, height: i32) {
         }
     }
 }
-/// Cancel any active input-method composition on this window.
 pub fn cancel_ime(h: isize) {
     unsafe {
         let c = ImmGetContext(hwnd(h));
@@ -607,7 +552,6 @@ pub fn cancel_ime(h: isize) {
     }
 }
 
-/// Whether an instance is running and has come far enough to be spoken to.
 pub fn there() -> bool {
     unsafe { FindWindowW(HOST, &home()).is_ok() }
 }
@@ -627,7 +571,6 @@ pub fn tell(change: &Change) -> bool {
     }
     false
 }
-/// Send a request to the instance that is already running.
 pub fn call(c: Call) -> Option<u32> {
     unsafe {
         let h = FindWindowW(HOST, &home()).ok()?;

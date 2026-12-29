@@ -1,4 +1,3 @@
-//! Print what the modules see. `cargo run -p smooth-platform --example probe -- wins apps`
 use smooth_platform::*;
 use std::time::Instant;
 fn show<T: std::fmt::Debug>(what: &'static str) -> Post<T> {
@@ -69,7 +68,6 @@ fn main() {
                 let _ = tx.send(net::Cmd::Devices);
                 wait(4000);
             }
-            // Without their names, so that the answer can be shown to somebody else.
             "devices" => {
                 let one = |d: &net::Bluetooth| println!("  {:?}, connected: {}, battery: {:?}", d.kind, d.connected, d.battery);
                 let t = Instant::now();
@@ -136,13 +134,11 @@ fn main() {
                     println!("  elsewhere: {} in {:?}", files::elsewhere(q, 8).len(), t.elapsed());
                 }
             }
-            // Time to switch to Xbox mode and back.
             "xbox" => {
                 wins::watch_xbox(show("xbox mode"));
                 wait(60000);
             }
             "tidy" => util::give_back(),
-            // Time to look at the process from outside.
             "pause" => wait(4000),
             "tray" => {
                 let (tx, rx) = std::sync::mpsc::channel();

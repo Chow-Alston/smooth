@@ -114,7 +114,6 @@ impl Card {
             self.outline.hide(time)
         }
     }
-    /// Go through all of these at an even pace.
     pub fn slide(&self, way: &[Pose], time: Duration) -> Result<()> {
         self.free.set(false);
         let c = self.visual.Compositor()?;

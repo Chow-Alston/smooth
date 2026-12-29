@@ -1,4 +1,3 @@
-//! Civil dates. Times are "local seconds": seconds since 1970-01-01 on the user's own clock.
 use serde::{Deserialize, Serialize};
 
 pub const DAY: i64 = 86_400;
@@ -14,7 +13,6 @@ impl Date {
     pub fn new(y: i32, m: u8, d: u8) -> Self {
         Self { y, m, d }
     }
-    /// Days since 1970-01-01.
     pub fn days(&self) -> i64 {
         let y = self.y as i64 - (self.m <= 2) as i64;
         let era = y.div_euclid(400);
@@ -37,7 +35,6 @@ impl Date {
     pub fn add(&self, days: i64) -> Self {
         Self::from_days(self.days() + days)
     }
-    /// 0 = Monday … 6 = Sunday.
     pub fn weekday(&self) -> usize {
         (self.days() + 3).rem_euclid(7) as usize
     }
@@ -91,20 +88,16 @@ impl Date {
     }
 }
 
-/// Minutes after midnight.
 pub fn minutes(secs: i64) -> i64 {
     secs.rem_euclid(DAY) / 60
 }
 
-/// Which part of a day something takes, with minutes after midnight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Whole,
     From(i64),
-    /// It began on a day before.
     Until(i64),
 }
-/// `start` and `end` are local seconds of something that touches this day.
 pub fn part(start: i64, end: i64, day: Date) -> Part {
     let (a, b) = (day.at(0), day.add(1).at(0));
     match (start <= a, end >= b) {
@@ -114,7 +107,6 @@ pub fn part(start: i64, end: i64, day: Date) -> Part {
     }
 }
 
-/// `2026-12-25 140322`, for the names of files.
 pub fn stamp(secs: i64) -> String {
     let s = secs.rem_euclid(DAY);
     format!("{} {:02}{:02}{:02}", Date::of(secs).key(), s / 3600, s / 60 % 60, s % 60)
@@ -123,7 +115,6 @@ pub fn stamp(secs: i64) -> String {
 pub fn clock(minutes: i64, h24: bool) -> String {
     time(minutes, h24, String::new())
 }
-/// The same down to the second.
 pub fn clock_seconds(secs: i64, h24: bool) -> String {
     time(minutes(secs), h24, format!(":{:02}", secs.rem_euclid(60)))
 }
@@ -136,7 +127,6 @@ fn time(minutes: i64, h24: bool, seconds: String) -> String {
     }
 }
 
-/// `1:05`, `1:02:03`.
 pub fn countdown(secs: i64) -> String {
     let s = secs.max(0);
     if s >= 3600 {
@@ -146,7 +136,6 @@ pub fn countdown(secs: i64) -> String {
     }
 }
 
-/// `4h 13m`, `8m`, `20s`.
 pub fn span(secs: i64) -> String {
     if (1..60).contains(&secs) {
         return format!("{secs}s");
@@ -161,7 +150,6 @@ pub fn span(secs: i64) -> String {
     }
 }
 
-/// The same without rounding, for what somebody has asked for: `1m 30s`.
 pub fn exact(secs: i64) -> String {
     let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
     match (h, m) {
@@ -180,7 +168,7 @@ mod tests {
         for z in -200_000..200_000 {
             assert_eq!(Date::from_days(z).days(), z);
         }
-        assert_eq!(Date::new(2026, 12, 24).weekday(), 3); // Thursday
+        assert_eq!(Date::new(2026, 12, 24).weekday(), 3);
         assert_eq!(Date::new(2026, 12, 24).week_start(true), Date::new(2026, 12, 21));
         assert_eq!(Date::new(2026, 12, 24).week_start(false), Date::new(2026, 12, 20));
         assert_eq!(Date::new(2026, 1, 31).add_months(1), Date::new(2026, 2, 28));
@@ -202,13 +190,10 @@ mod tests {
         let d = Date::new(2026, 12, 24);
         let (ten, six) = (d.at(22 * 60), d.add(1).at(6 * 60));
         assert_eq!((part(ten, six, d), part(ten, six, d.add(1))), (Part::From(22 * 60), Part::Until(6 * 60)));
-        // Over a weekend only the days between are taken as a whole.
         let end = d.add(2).at(12 * 60 + 30);
         assert_eq!([0, 1, 2].map(|i| part(ten, end, d.add(i))), [Part::From(22 * 60), Part::Whole, Part::Until(12 * 60 + 30)]);
-        // From midnight to midnight is the whole day, and what ends there takes nothing of the next one.
         assert_eq!(part(d.at(0), d.add(1).at(0), d), Part::Whole);
         assert_eq!(part(ten, d.add(1).at(0), d), Part::From(22 * 60));
-        // At midnight, for an hour or for no time at all.
         assert_eq!((part(d.at(0), d.at(60), d), part(d.at(0), d.at(0), d)), (Part::From(0), Part::From(0)));
         assert_eq!(part(d.at(15 * 60), d.at(15 * 60), d), Part::From(15 * 60));
     }

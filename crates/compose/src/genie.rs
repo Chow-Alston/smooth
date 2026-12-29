@@ -27,7 +27,6 @@ const REFRESH: Duration = Duration::from_secs(2);
 const STILL: u64 = 5;
 const NEAR: f32 = 3.0;
 
-/// Stays until the end: a large picture is still being copied when it is said to be there.
 struct Shot {
     picture: IAsyncOperation<ICompositionSurface>,
     _stage: ContainerVisual,
@@ -40,17 +39,14 @@ pub enum Way {
     Out,
 }
 
-/// From the place of a window to its icon.
 #[derive(Clone, Copy)]
 pub struct Path {
     pub from: Rect,
     pub to: Rect,
     pub time: Duration,
-    /// How large its shadow is; 0 for none.
     pub shadow: f32,
 }
 
-/// The last look of a window. A minimised one has none of its own.
 #[derive(Clone)]
 pub struct Picture {
     surface: ICompositionSurface,
@@ -67,7 +63,6 @@ impl Picture {
     }
 }
 
-/// Keeps a recent picture of one window: some programs clear theirs the moment they are minimised.
 pub struct Watch {
     pub source: isize,
     size: (i32, i32),
@@ -99,7 +94,6 @@ impl Watch {
     pub fn wait(&mut self, until: Instant) {
         self.again = self.again.max(until);
     }
-    /// `there`: the window can still be seen, so what was drawn of it is good.
     pub fn step(&mut self, gfx: &Gfx, win: isize, there: bool, now: Instant) -> Result<Instant> {
         if let Some(op) = &self.next {
             if op.Status()? == AsyncStatus::Started {
@@ -149,7 +143,6 @@ pub struct Genie {
 }
 
 impl Genie {
-    /// Takes the picture first.
     pub fn taken(gfx: &Gfx, win: isize, source: isize, path: Path, way: Way) -> Result<Genie> {
         let from = path.from;
         let win = HWND(win as _);
@@ -203,7 +196,6 @@ impl Genie {
     fn shades(&self, on: bool) -> Result<()> {
         self.shade.as_ref().map_or(Ok(()), |s| s.SetIsVisible(on))
     }
-    /// `there`: the real window can be seen. Until a busy program has let go of its window, the picture lies still on it.
     pub fn step(&mut self, now: Instant, there: bool) -> Option<Instant> {
         if self.pull.is_none() {
             let s = self.shot.as_ref()?;
@@ -248,7 +240,6 @@ impl Genie {
     pub fn waits(&self) -> bool {
         self.waits
     }
-    /// Whether the real window has to appear now. Says so once.
     pub fn lands(&mut self, now: Instant) -> bool {
         let there = self.waits && self.until.is_some_and(|t| now >= t);
         self.waits &= !there;

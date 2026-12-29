@@ -1,9 +1,3 @@
-//! What screen readers and other tools see: every screen is a small tree of groups with buttons,
-//! switches, sliders and fields in them.
-//!
-//! The answers come from a copy of what is shown, made after every repaint, so a question never
-//! has to wait for the program or look into it halfway through a change.
-// The names of the constants come from Windows.
 #![allow(non_upper_case_globals)]
 use crate::app::App;
 use crate::overlay::Slot;
@@ -25,7 +19,6 @@ use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
-/// What somebody wants from a place.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     Press,
@@ -37,11 +30,9 @@ pub enum Ask {
 #[derive(Clone)]
 struct Node {
     id: usize,
-    /// The group it is in; 0 for groups.
     parent: usize,
     name: String,
     role: Option<Role>,
-    /// In pixels of the window.
     r: Rect,
     value: f32,
     text: Option<String>,
@@ -66,14 +57,12 @@ impl Snap {
 
 thread_local! {
     static SNAPS: RefCell<HashMap<isize, Rc<Snap>>> = RefCell::default();
-    /// What was chosen in a list last time, so that a change is said once.
     static CHOSEN: RefCell<String> = RefCell::default();
 }
 fn snap(win: isize) -> Rc<Snap> {
     SNAPS.with_borrow(|s| s.get(&win).cloned().unwrap_or_default())
 }
 
-// Numbers for places: the surface, which scrolled part it is in if any, and which one in it.
 const GROUP: usize = 0x7ffff;
 fn surface_no(s: Slot) -> usize {
     match s {
@@ -109,7 +98,6 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
     Some((slot, place))
 }
 
-/// Copy what is shown now.
 pub fn publish(a: &App) {
     let all = a.screens.iter().map(|s| {
         let mut out = Snap { origin: (s.m.x, s.m.y), ..Default::default() };
@@ -151,7 +139,6 @@ pub fn publish(a: &App) {
     });
     let all: HashMap<_, _> = all.collect();
     SNAPS.set(all);
-    // The keyboard stays in the field while the arrows move through a list: say what is chosen.
     let chosen = match a.panel() {
         Some(What::Start | What::Launcher) => a.st.results.get(a.st.selected).map(|h| format!("{}, {}", h.title, h.kind)),
         Some(What::Clips) => a.st.clips.get(a.st.selected).and_then(|id| a.st.stash.get(*id)).map(crate::views::clips::title),
@@ -164,7 +151,6 @@ pub fn publish(a: &App) {
         CHOSEN.set(chosen);
     }
 }
-/// Say something that has no place of its own, such as a notification.
 pub fn announce(a: &App, text: &str) {
     if text.is_empty() || !listening() {
         return;
@@ -179,7 +165,6 @@ pub fn announce(a: &App, text: &str) {
 fn listening() -> bool {
     unsafe { UiaClientsAreListening().as_bool() }
 }
-/// The keyboard is somewhere else now.
 pub fn focused(a: &App) {
     let Some((win, slot, p)) = a.focus else { return };
     if listening() {
@@ -190,7 +175,6 @@ pub fn focused(a: &App) {
         }
     }
 }
-/// The window is about to go.
 pub fn forget(win: isize) {
     if SNAPS.with_borrow_mut(|s| s.remove(&win)).is_some() {
         unsafe {
@@ -211,7 +195,6 @@ pub fn answer(h: HWND, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
 fn missing() -> Error {
     Error::from_hresult(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32))
 }
-/// "There is none" is not an error, but this is how it is said.
 fn nothing<T>() -> Result<T> {
     Err(Error::empty())
 }
@@ -221,7 +204,6 @@ fn on_screen(win: isize, r: Rect) -> UiaRect {
 }
 fn ask(win: isize, id: usize, a: Ask) {
     win::push(Ev::Ask(win, id, a));
-    // The question may have come in the middle of waiting; look at the list again.
     win::nudge(win);
 }
 
@@ -281,7 +263,6 @@ impl IRawElementProviderFragmentRoot_Impl for Root_Impl {
         let zero = on_screen(self.win, Rect::default());
         let (x, y) = ((x - zero.left) as f32, (y - zero.top) as f32);
         let s = snap(self.win);
-        // The groups come from the top layer down, and later places lie above earlier ones.
         let group = s.kids(0).find(|g| g.r.contains(x, y));
         let hit = group.map(|g| s.kids(g.id).rfind(|n| !n.hidden && n.r.contains(x, y)).unwrap_or(g));
         hit.map(|n| Item { win: self.win, id: n.id }.into()).ok_or(Error::empty())

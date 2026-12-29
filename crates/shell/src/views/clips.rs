@@ -1,5 +1,3 @@
-//! What was copied: the list under Win+V with a closer look at what is selected, and the card of a
-//! screenshot that was just taken.
 use super::home::ago;
 use crate::icons::BIG;
 use crate::state::*;
@@ -14,10 +12,8 @@ const TOP: f32 = 44.0;
 const LIST: f32 = 440.0;
 const ROW: f32 = 56.0;
 const HEAD: f32 = 28.0;
-/// Pictures stand next to each other when there is nothing else in the list.
 pub const COLS: usize = 4;
 const CELL: f32 = 138.0;
-/// How many rows Page Up and Page Down go.
 pub const PAGE: usize = 6;
 
 pub fn size(ctx: Ctx) -> (f32, f32) {
@@ -35,15 +31,12 @@ pub fn draw(ui: &mut Ui) {
     let w: f32 = sorts.iter().map(|s| ui.p.measure(&s.0, 12.5, 600) + 26.0).fold(0.0, f32::max) * sorts.len() as f32;
     ui.segments(top.cut_right(w.min(top.w * 0.55)), &sorts);
     top.cut_right(10.0);
-    // What is kept for good stays, so there has to be something else to clear.
     if st.clips.iter().any(|id| st.stash.get(*id).is_some_and(|i| !i.pinned)) {
         let b = top.cut_left(TOP);
         top.cut_left(10.0);
-        // The shape of the field it stands next to.
         ui.p.fill(b, 14.0, c.well);
         ui.p.icon(g::DELETE, b, 16.0, c.dim);
         let clear = tr("Clear everything");
-        // Without words on it, it says them when pointed at.
         ui.spot(b, clear, 14.0, Act::StashClear).tip = Some(clear.to_string());
     }
     ui.field(top, Field::Clips, tr("Search what you copied"), Some(g::SEARCH), 15.0);
@@ -95,7 +88,6 @@ fn sort_name(s: Sort) -> &'static str {
         Sort::Files => tr("Files"),
     }
 }
-/// How many of those in the list are kept for good; they come first.
 fn pins(st: &State) -> usize {
     st.clips.iter().take_while(|id| st.stash.get(**id).is_some_and(|i| i.pinned)).count()
 }
@@ -127,25 +119,20 @@ pub fn body(ui: &mut Ui) {
             }
         }
     }
-    // After all rows, so that no row changes its place among the others when the pointer chooses another one.
     if let Some((i, r)) = chosen {
         actions(ui, i, r.inset(2.0, 1.5));
     }
 }
 
-/// Room at the end of the chosen row for what can be done with it.
 const ACTIONS: f32 = 3.0 * 32.0 + 6.0;
-/// What can be done with the chosen row without going to the other side for it.
 fn actions(ui: &mut Ui, i: &StashItem, q: Rect) {
     let mut r = q.inset(10.0, 0.0);
     let pin = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
-    // From the right, in the order they have next to the big button.
     for (glyph, label, act) in [(g::DELETE, tr("Delete"), Act::StashDelete(i.id)), (pin.0, pin.1, Act::StashPin(i.id)), (g::COPY, tr("Only copy"), Act::StashCopy(i.id))] {
         ui.icon_button(r.cut_right(32.0).center(30.0, 30.0), glyph, label, act).tip = Some(label.into());
     }
 }
 
-/// Makes a place in the list behave: choose, paste, menu, drag.
 fn choice(ui: &mut Ui, i: &StashItem, q: Rect, radius: f32, n: usize) {
     let on = n == ui.st.selected;
     if on {
@@ -202,7 +189,6 @@ fn cell(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
 fn base(path: &str) -> &str {
     path.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(path)
 }
-/// What a copied thing is called.
 pub fn title(i: &StashItem) -> String {
     match &i.kind {
         StashKind::Text(_) => match i.link() {
@@ -222,7 +208,6 @@ pub fn title(i: &StashItem) -> String {
         StashKind::Code { code, .. } => super::bar::spaced(code),
     }
 }
-/// A few words more.
 pub fn about(i: &StashItem) -> String {
     match &i.kind {
         StashKind::Image(_) => i.picture.map_or(String::new(), |p| format!("{} × {}", p.w, p.h)),
@@ -234,7 +219,6 @@ pub fn about(i: &StashItem) -> String {
         StashKind::Files(f) => f.first().and_then(|f| f.rsplit_once(['\\', '/'])).map(|(dir, _)| base(dir).to_string()).unwrap_or_default(),
     }
 }
-/// The small picture of it: itself, its icon, its colour, or a sign.
 pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
     let c = ui.c;
     if !ui.p.sees(r) {
@@ -267,7 +251,6 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
     ui.p.icon(sign, r, (r.h * 0.4).min(22.0), c.dim);
 }
 
-/// A closer look at what is selected, and all that can be done with it.
 fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     let (st, c) = (ui.st, ui.c);
     ui.card(a);
@@ -301,7 +284,6 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     a.cut_bottom(8.0);
 
     if let Some(p) = i.face() {
-        // The small one stands in until the large one is there.
         let large = st.icon(&format!("{BIG}{p}"));
         match large.or_else(|| st.icon(&format!("preview:{p}"))) {
             Some(b) => framed(ui, &b, a),
@@ -329,7 +311,6 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
                 ui.p.text(t, a, TextStyle { size: 12.5, weight: 400, align: Align::Center, color: c.written(), wrap: true });
                 ui.p.unclip();
             }
-            // A few words get the whole place.
             None if t.trim().chars().count() <= 90 && t.trim().lines().count() <= 3 => {
                 let (t, w) = (t.trim(), a.w - 24.0);
                 let h = ui.p.height(t, 19.0, 400, w).min(a.h);
@@ -357,7 +338,6 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
         _ => tile(ui, i, a.center(96.0, 96.0), 22.0),
     }
 }
-/// A picture as large as fits, but a small one is not blown up much.
 fn framed(ui: &Ui, b: &smooth_compose::Bitmap, a: Rect) {
     let (w, h) = (b.w as f32, b.h as f32);
     let k = (a.w / w).min(a.h / h).min(2.0);
@@ -378,7 +358,6 @@ pub fn shot_size(st: &State) -> (f32, f32) {
     let shape = shot_item(st).and_then(|i| i.picture).map_or(0.6, |p| p.h as f32 / p.w.max(1) as f32);
     (SHOT_W, SHOT_PAD + ((SHOT_W - 2.0 * SHOT_PAD) * shape).clamp(96.0, 250.0).round() + 8.0 + SHOT_FOOT + SHOT_PAD)
 }
-/// The screenshot preview, ready to drag away, draw on, keep or delete.
 pub fn shot(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let Some(i) = shot_item(st) else { return };
@@ -396,7 +375,6 @@ pub fn shot(ui: &mut Ui) {
     let s = ui.spot(a, &format!("{}: {}", tr("Screenshot"), tr("Draw on it")), 18.0, Act::Edit(p.into()));
     s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
     s.take = Some(i.id);
-    // Light over it would only dull the picture.
     s.glow = None;
     let keep = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
     for (glyph, label, act) in [

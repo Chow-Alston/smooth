@@ -1,4 +1,3 @@
-//! Files and text dragged onto the bar from other programs.
 use crate::win::{push, Ev};
 use smooth_platform::clipboard;
 use smooth_platform::util::hwnd;
@@ -14,9 +13,7 @@ use windows::Win32::UI::Shell::*;
 #[implement(IDropTarget)]
 struct Target {
     win: isize,
-    /// Whether there is anything we can keep in what is being dragged.
     good: Cell<bool>,
-    /// Draws the dragged picture under the pointer, as Explorer does.
     helper: Option<IDropTargetHelper>,
 }
 
@@ -103,7 +100,6 @@ impl IDropTarget_Impl for Target_Impl {
     }
 }
 
-/// Let things be dropped on a window.
 pub fn accept(win: isize) {
     unsafe {
         let helper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok();

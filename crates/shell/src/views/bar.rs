@@ -1,4 +1,3 @@
-//! The bar: the islands and the pill at rest.
 use super::alarms::{call, clocks, urgent};
 use super::charge::{charge_rings, charges};
 use crate::alarms::session_name;
@@ -19,15 +18,12 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
-/// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
-/// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
-/// Lays things out from left to right. Without a painter it only measures.
 pub(super) struct Flow<'u, 'a, 'p> {
     pub(super) ui: Option<&'u mut Ui<'a, 'p>>,
     pub(super) sh: &'u Shared,
@@ -49,12 +45,10 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     pub(super) fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
         self.sized(s, s, size, weight, col);
     }
-    /// Text in the space `like` would take, so that the island does not twitch with every digit.
     pub(super) fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
         let w = self.wide(s, size, weight).max(self.wide(like, size, weight)).ceil() + 1.0;
         let sh = self.sh;
         self.add(w, |ui, r| {
-            // Each in the middle of the island, two sizes next to each other could be a pixel apart. What is bigger stands alone.
             let up = if size < 14.0 { sh.baseline(s, size, weight) - sh.baseline("0", 13.0, 400) } else { 0.0 };
             ui.text(s, r.offset(0.0, -up), size, weight, col)
         });
@@ -111,7 +105,6 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.detail = detail(st, i);
         s.take = shot(st, &st.pill()).filter(|_| i == Island::Pill);
         s.tip = match i {
-            // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
             Island::ShowDesktop | Island::Spaces | Island::Settings => Some(s.label.clone()),
             _ => None,
@@ -120,12 +113,10 @@ pub fn draw(ui: &mut Ui, i: Island) {
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
 
-/// The meters that need no new picture while what they say stays the same.
 pub fn meters(st: &State) -> [(u64, String); 3] {
     use super::topic::*;
     [(MEMORY, Island::Memory), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i)))
 }
-/// What an island says, in words.
 fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
     match i {
@@ -146,7 +137,6 @@ fn detail(st: &State, i: Island) -> String {
     }
 }
 
-/// Islands that are one big button: what they are called and what they open.
 fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
@@ -207,7 +197,6 @@ fn tells(st: &State, p: &Pill) -> Option<(String, Act)> {
     })
 }
 
-/// The AI accounts on the bar, each with the limit that stands for it.
 fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
     let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
     st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
@@ -229,7 +218,6 @@ pub fn load_color(c: &Palette, v: f32) -> Color {
 pub struct Usage {
     pub fill: Color,
     pub ring: Color,
-    /// The empty part next to it. That is all there is to see of a limit with nothing left, so it has to say so.
     pub track: Color,
     pub ink: Color,
 }
@@ -247,7 +235,6 @@ pub fn usage(c: &Palette, own: Option<Color>, used: f32) -> Usage {
     let (fill, calm) = (load_color(c, used), used <= LOAD.0);
     Usage { fill, ring: if calm { c.dim } else { fill }, track: if calm { c.track } else { fill.alpha(0.3) }, ink: if calm { c.text } else { fill } }
 }
-/// How far a limit is used, in words.
 pub fn limit(ai: &Ai, used: f32) -> String {
     let words = if ai.count == Count::Left { tr("{} left") } else { tr("{} used") };
     words.replace("{}", &percent(ai.shown(used / 100.0)))
@@ -336,7 +323,6 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-/// What stands out about a battery. `rest` is for one that is simply there.
 pub fn battery_color(b: &smooth_platform::power::Battery, c: &Palette, rest: Color) -> Color {
     if b.percent <= 10 && !b.plugged {
         c.bad
@@ -360,7 +346,6 @@ pub fn device_glyph(k: DeviceKind) -> char {
         DeviceKind::Phone => g::PHONE,
     }
 }
-/// The battery of a device is nobody's business until it runs out.
 pub fn device_color(percent: u8, c: &Palette) -> Color {
     match percent {
         0..=10 => c.bad,
@@ -369,7 +354,6 @@ pub fn device_color(percent: u8, c: &Palette) -> Color {
     }
 }
 
-/// The symbols that open the quick settings, from left to right.
 fn symbols(st: &State) -> Vec<Symbol> {
     let all = [
         (Symbol::Microphone, !st.in_use.microphone.is_empty()),
@@ -380,11 +364,9 @@ fn symbols(st: &State) -> Vec<Symbol> {
     ];
     all.into_iter().filter(|(s, there)| *there && st.cfg.status.shows(*s)).map(|(s, _)| s).collect()
 }
-/// Is there always one of them to click on? What is only in use now and then does not count.
 pub fn opens_quick(st: &State) -> bool {
     symbols(st).iter().any(|s| !matches!(s, Symbol::Microphone | Symbol::Camera))
 }
-/// What they say, in words.
 pub fn status(st: &State) -> Vec<String> {
     let words = |s: &Symbol| match s {
         Symbol::Microphone => Some(tr("{} is listening").replace("{}", &st.app_name(st.in_use.microphone.first()?))),
@@ -425,7 +407,6 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
-/// One button for the microphones and one for what is heard.
 fn mutes(f: &mut Flow, st: &State) {
     let c = f.c;
     let mic = st.sound.deaf.map(|off| (g::MIC, off, if off { tr("Unmute the microphone in Windows") } else { tr("Mute the microphone in Windows") }, Act::Deafen(!off)));
@@ -501,7 +482,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
-                // The clickable area goes under what is drawn, so reserve it first.
                 f.gap(9.0);
                 draw(f);
                 f.gap(9.0);
@@ -523,7 +503,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             if let Some(l) = st.keyboard.layout() {
                 chunk(f, tr("Keyboard language"), l.name.clone(), Some(l.name.clone()), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {
-                    // As wide as the widest of them, so that the clock stays where it is.
                     let widest = st.keyboard.layouts.iter().map(|l| l.short.as_str()).max_by(|a, b| f.wide(a, 12.5, 600).total_cmp(&f.wide(b, 12.5, 600)));
                     f.sized(st.keyboard.sign.unwrap_or(&l.short), widest.unwrap_or(""), 12.5, 600, c.dim);
                 });
@@ -539,7 +518,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                         match (s, &st.battery) {
                             (Symbol::Microphone, _) => f.icon(g::MIC, 13.0, c.warn),
                             (Symbol::Camera, _) => f.icon(g::CAMERA, 13.0, c.good),
-                            // Wi-Fi can stay on in airplane mode, and then nothing else would tell.
                             (Symbol::Network, _) if st.net.flight => f.icon(g::AIRPLANE, 15.0, c.text),
                             (Symbol::Network, _) => f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim }),
                             (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text }),
@@ -562,7 +540,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 });
             }
             let date = st.bar_date(st.cfg.status.date);
-            // With everything hidden there would be no island left to click on.
             let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == 6.0;
             if !clock && date.is_empty() {
                 f.gap(6.0);
@@ -602,7 +579,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(8.0);
             f.sized(&percent(v), &percent(1.0), 13.0, 600, c.text);
             f.gap(6.0);
-            // As wide as with a digit after the point, which is not always there.
             const GB: u64 = 1 << 30;
             f.sized(&bytes(s.mem_used), &bytes(s.mem_total / GB * GB + GB * 4 / 5), 12.5, 400, c.dim);
         }
@@ -719,7 +695,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     f.gap(14.0);
 }
 
-/// Seconds since 1970 in UTC; the state keeps local time.
 pub fn utc(_: &State) -> i64 {
     smooth_platform::util::now()
 }
@@ -730,8 +705,6 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
-/// Where the icon of an app goes, and the top of its dot. Icons grow away from the edge of the screen, so the dot is on
-/// the side of the edge.
 fn places(r: Rect, icon: f32, edge: Edge) -> (Rect, f32) {
     let (up, dot) = if edge == Edge::Top { (-1.0, r.y + 2.6) } else { (1.0, r.bottom() - 6.0) };
     (rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - up, icon, icon), dot)
@@ -800,7 +773,6 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
-/// What an agent is up to.
 pub fn doing(p: Phase) -> &'static str {
     match p {
         Phase::Question => tr("Waiting for your answer"),
@@ -820,7 +792,6 @@ pub fn greeting(st: &State) -> String {
     let name = if st.cfg.general.name.is_empty() { tr("User") } else { &st.cfg.general.name };
     format!("{hello}, {name}")
 }
-/// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State, pal: &Palette) -> Color {
     match &st.cover {
         Some(c) if st.cfg.look.album_colour => c.2.first().map_or(pal.text.mix(pal.dim, 0.35), |t| vivid(*t)),
@@ -834,7 +805,6 @@ pub fn music_wash(st: &State, pal: &Palette) -> Vec<Color> {
     }
 }
 
-/// Where the picture of a screenshot sits in the pill.
 pub fn shot_place(st: &State) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
     let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
@@ -966,7 +936,6 @@ fn pill(f: &mut Flow, st: &State, what: Pill) {
                         ui.p.image(&b, r, SHOT_ROUND, 1.0);
                         ui.p.stroke(r, SHOT_ROUND, 1.0, c.line);
                     }
-                    // Its place, until it is there.
                     _ => ui.p.fill(r, SHOT_ROUND, c.track),
                 }
             });
@@ -1037,7 +1006,6 @@ fn pill(f: &mut Flow, st: &State, what: Pill) {
     }
 }
 
-/// `482913` → `482 913`.
 pub fn spaced(d: &str) -> String {
     let n = d.chars().count();
     if n < 5 || d.contains(['-', ' ']) {
@@ -1046,7 +1014,6 @@ pub fn spaced(d: &str) -> String {
     d.chars().take(n / 2).chain([' ']).chain(d.chars().skip(n / 2)).collect()
 }
 
-/// A one-time code from a notification.
 pub fn code(ui: &mut Ui) {
     let Some(k) = &ui.st.code else { return };
     let c = ui.c;
@@ -1156,7 +1123,6 @@ mod tests {
         st.in_use.microphone = vec!["C:\\Recorder.exe".into()];
         assert_eq!((symbols(&st), opens_quick(&st)), (vec![Symbol::Microphone], false), "a program that listens does not do so for ever");
         assert_eq!(says(&st), "Recorder is listening");
-        // With nothing left the time stays, or there would be nothing to point at.
         let sh = smooth_compose::Gfx::fonts().unwrap();
         let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0, flat: true };
         st.cfg.status.date = smooth_core::config::DateShows::Off;

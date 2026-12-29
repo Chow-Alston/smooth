@@ -1,4 +1,3 @@
-//! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
 use crate::overlay::{grows_from, movable, panel_owner, Slot};
@@ -20,7 +19,6 @@ use smooth_platform::{apps, audio, clipboard, media, net, nightlight, notify, po
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
-/// Where an action was started.
 #[derive(Clone, Copy)]
 pub struct At {
     pub monitor: isize,
@@ -30,7 +28,6 @@ pub struct At {
     pub y: f32,
 }
 
-/// Whether an entry of a menu is done at once, without a window or a panel that would want the keyboard.
 fn brings_nothing(a: &Act) -> bool {
     matches!(
         a,
@@ -51,7 +48,6 @@ fn brings_nothing(a: &Act) -> bool {
 }
 
 impl App {
-    /// Switch something of the network on or off. Answers from before that do not count.
     fn switch(&mut self, c: net::Cmd) {
         self.switched += 1;
         let _ = self.to.net.send(c);
@@ -63,7 +59,6 @@ impl App {
         }
     }
     pub fn act(&mut self, a: Act, at: At) {
-        // A menu is gone once something was chosen from it.
         let chosen = at.slot == Slot::Menu;
         if chosen {
             self.close_menu();
@@ -73,11 +68,9 @@ impl App {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 let mut x = at.x;
-                // A menu of the bar has nothing to do with the panel that is open next to it.
                 if let Slot::Bar(i) = at.slot {
                     if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i)) {
                         let was = self.screen(at.monitor).and_then(|s| s.island(i));
-                        // The keyboard goes back to the same window, only later.
                         let before = self.before;
                         self.close(false);
                         self.before = before;
@@ -90,7 +83,6 @@ impl App {
                 let from = if below { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(x, at.y, 0.0, 0.0) };
                 self.open_menu(What::Menu(m), at.monitor, from)
             }
-            // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
@@ -114,7 +106,6 @@ impl App {
                 }
             }
             Act::Close => self.shut(true),
-            // The menu has the keyboard at the moment.
             Act::Keyboard(id) => self.type_with(if self.before != 0 { self.before } else { wins::foreground() }, id),
 
             Act::App(id) => self.app(&id, at.monitor),
@@ -202,7 +193,6 @@ impl App {
 
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {
-                    // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
                         self.dirty |= topic::MEDIA;
@@ -297,7 +287,6 @@ impl App {
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
                     Some(n) if n.tray.as_ref().is_some_and(tray::balloon_clicked) => {
-                        // Not every program listens. Then its window has to do.
                         let front = wins::foreground();
                         let there = n.tray.as_ref().is_some_and(|i| tray::owner_pid(i) == tray::window_pid(front));
                         if !n.aumid.is_empty() && !there {
@@ -345,7 +334,6 @@ impl App {
                 self.dirty |= topic::TURN;
             }
             Act::Month => {
-                // The one for a to-do may have to leave.
                 self.set_field(None);
                 if self.st.travel.take().is_none() {
                     self.st.month ^= true;
@@ -387,7 +375,6 @@ impl App {
                 }
             }
 
-            // As in Windows, Shift with Restart leads to the recovery options.
             Act::Session(s) => self.session(s, win::held(VK_SHIFT)),
             Act::Space(i) => self.open_space(i),
             Act::SpaceEdit(i) => self.edit_space(i),
@@ -541,7 +528,6 @@ impl App {
                 let shot = u.starts_with("ms-screenclip:");
                 util::thread("open", move || {
                     if shot {
-                        // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
                     }
                     util::open(&u);
@@ -638,7 +624,6 @@ impl App {
                 for p in pids {
                     wins::end(p);
                 }
-                // Windows usually starts it again by itself.
                 std::thread::sleep(Duration::from_secs(3));
                 if taskbar::explorer_bars().is_empty() {
                     util::run(&util::explorer(), "", false);
@@ -653,7 +638,6 @@ impl App {
     fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
-    /// A click on an app: start it, bring it forward, put it away, or go to its next window.
     fn app(&mut self, id: &str, monitor: isize) {
         let w = self.windows_of(id, monitor);
         let front = w.iter().position(|h| *h == self.st.active);
@@ -673,7 +657,6 @@ impl App {
             Some(_) => {
                 self.close(false);
                 self.poke(id, Poke::Hop(STEP));
-                // The one at the very back comes next, so clicking again goes through all of them.
                 self.pull_up(*w.last().unwrap());
             }
             None => {
@@ -683,9 +666,7 @@ impl App {
             }
         }
     }
-    /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
     pub fn show(&mut self, id: &str) {
-        // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
             return self.launch(id.to_string(), false);
@@ -694,7 +675,6 @@ impl App {
         self.poke(id, Poke::Hop(STEP));
         self.pull_up(w);
     }
-    /// Whoever says no to Windows' question knows why nothing opens.
     fn begins(&mut self, name: String, admin: bool, go: impl FnOnce() -> bool + Send + 'static) {
         self.expect();
         self.close(false);
@@ -747,7 +727,6 @@ impl App {
         }
     }
     pub fn dismiss(&mut self, id: u32) {
-        // Windows may have filed the message of a tray icon under a number of its own.
         let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
         if let Some(filed) = shown.and_then(|c| self.st.notes.iter().find(|n| self.st.same_message(c, n))).map(|n| n.id) {
             self.to.notes(notify::Cmd::Remove(filed));
@@ -766,10 +745,8 @@ impl App {
         self.dirty |= topic::NOTES | topic::TURN;
     }
     fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
-        // Keyboard users can have their pointer on an entirely different monitor.
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let (x, y, place) = screen.on_desktop((at.x, at.y), at.from);
-            // Some programs open their menu with the left button too.
             if c == tray::Click::Right || self.shown.panel.is_none() {
                 self.begin_tray_menu(screen.input, t.hwnd, tray::owner_pid(&t));
             }
@@ -777,7 +754,6 @@ impl App {
         }
     }
     pub fn copy(&self, t: &str) -> bool {
-        // Automatic checks leave the user's clipboard alone.
         if self.run.hands_off {
             return true;
         }
@@ -786,7 +762,6 @@ impl App {
     fn copy_code(&self, t: &str) -> bool {
         self.run.hands_off || clipboard::write_secret(self.link_host(), t)
     }
-    /// Remember what was picked for what was typed.
     pub fn chose(&mut self, h: &Hit) {
         if let Some(what) = crate::search::habit(h) {
             let typed = self.st.draft(Field::Search).to_string();
@@ -806,7 +781,6 @@ impl App {
         self.dirty |= topic::AGENDA;
     }
 
-    /// Enter in a field, or the button next to it.
     pub fn submit(&mut self, f: Field) {
         let text = self.st.draft(f).trim().to_string();
         let clear = |a: &mut App| {
@@ -823,7 +797,6 @@ impl App {
             }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
-                // On another day's page a day has to be named only to mean a different one.
                 let page = if f == Field::Agenda { self.st.day } else { today };
                 let Some(e) = quickadd::parse(&text, today, page) else { return };
                 let day = e.day;
@@ -901,7 +874,6 @@ impl App {
                 }
             }
             Field::Limits => {
-                // Explorer copies paths in quotes.
                 let from = text.trim().trim_matches('"').to_string();
                 if from.starts_with("http://") {
                     self.say(tr("Only addresses that start with https:// work"), "");
@@ -958,7 +930,6 @@ impl App {
             Field::AlarmName | Field::SpaceName | Field::Name | Field::Font | Field::Github | Field::Seconds | Field::Rename(_) => self.set_field(None),
         }
     }
-    /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
         let Some(f) = self.st.field else { return };
         let t = self.st.draft(f).trim().to_string();
@@ -994,7 +965,6 @@ impl App {
         }
     }
 
-    /// The colour under the pointer, and the click that takes it.
     pub fn picked(&mut self, p: Option<(smooth_core::color::Color, i32, i32, bool)>) {
         self.shown.picker = None;
         self.dirty |= topic::VIEW;
@@ -1002,7 +972,6 @@ impl App {
         let hex = c.hex();
         if taken {
             self.copy(&hex);
-            // Our own copies do not come by like those of others.
             if self.st.cfg.feeds.clipboard {
                 self.keep(StashKind::Text(hex.clone()));
             }
@@ -1012,7 +981,6 @@ impl App {
         }
     }
 
-    /// To-dos ticked off before today have done their duty.
     pub fn tidy(&mut self) {
         let today = self.st.today();
         self.st.todos.retain(|t| !(t.done && t.day < today));

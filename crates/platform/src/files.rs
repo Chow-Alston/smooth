@@ -1,4 +1,3 @@
-//! Finding files through the index Windows already keeps. Nothing is indexed here.
 use windows::core::*;
 use windows::Storage::Search::*;
 use windows::Storage::*;
@@ -8,13 +7,11 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
 use windows::Win32::UI::Shell::*;
 
-/// Reports whenever something in a folder is written, renamed or deleted; sleeps in between.
 pub fn watch(dir: &std::path::Path, post: crate::Post<()>) {
     let dir = HSTRING::from(dir.as_os_str());
     crate::util::thread("files-watch", move || unsafe {
         let Ok(h) = FindFirstChangeNotificationW(&dir, false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE) else { return };
         while WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 {
-            // Asked for again first, so that nothing is missed in between.
             let more = FindNextChangeNotification(h).is_ok();
             post(());
             if !more {
@@ -32,13 +29,10 @@ pub struct Hit {
     pub folder: bool,
 }
 
-/// Files and folders under the user's profile whose name contains every word of `query`.
 pub fn search(query: &str, max: usize) -> Result<Vec<Hit>> {
     let Some((home, names)) = home().zip(names(query)) else { return Ok(vec![]) };
     find(&home, &names, max)
 }
-/// The same everywhere else, for those who let Windows index more than their own folders. A disk it does not index has
-/// nothing to say, and says so at once.
 pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
     let Some((home, names)) = home().zip(names(query)) else { return vec![] };
     let filter = format!("{names} AND NOT System.ItemPathDisplay:~<\"{home}\\\"");
@@ -68,7 +62,6 @@ pub fn recycle(path: &str) -> Result<bool> {
     }
 }
 
-/// What programs keep for themselves, and shortcuts to apps, which are found as apps.
 fn of_use(path: &str) -> bool {
     const NOT: [&str; 5] = [r"\appdata\", r"\start menu\", r"\node_modules\", r"\.git\", r"\__pycache__\"];
     let path = path.to_ascii_lowercase();
@@ -78,7 +71,6 @@ fn of_use(path: &str) -> bool {
 fn home() -> Option<String> {
     std::env::var("USERPROFILE").ok().filter(|h| !h.is_empty())
 }
-/// The question to the index: every word somewhere in the name.
 fn names(query: &str) -> Option<String> {
     let words: Vec<String> = query.split_whitespace().map(|w| w.replace(['"', '*', '(', ')', ':'], "")).filter(|w| !w.is_empty()).collect();
     (!words.is_empty()).then(|| words.iter().map(|w| format!("System.FileName:~=\"{w}\"")).collect::<Vec<_>>().join(" AND "))
@@ -92,7 +84,6 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     sort.Clear()?;
     sort.Append(&SortEntry { PropertyName: h!("System.DateModified").clone(), AscendingOrder: false })?;
     let dir = StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.join()?;
-    // More than needed, as the folders of programs can fill the first ones.
     let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, 4 * max as u32)?.join()?;
     Ok(items
         .into_iter()

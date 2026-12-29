@@ -1,4 +1,3 @@
-//! Alt+Tab: live pictures of every window, numbered, filtered by typing.
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::fan;
@@ -15,13 +14,10 @@ const DOTS: usize = 24;
 const DOT: f32 = 6.0;
 const DOT_STEP: f32 = 14.0;
 
-/// Columns and tile size for `n` windows on this screen.
 fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
     let n = n.max(1);
     let room = (ctx.w * 0.86 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD);
     let tile = |cols: usize| (room.0 / cols as f32).min(330.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
-    // Allow a small reduction in tile width to avoid an unnecessarily tall grid.
-    // E.g. nine windows on a 1920x1080 screen fit 5+4 almost as large as 3+3+3.
     let most = (1..=n.min(9)).map(tile).fold(0.0, f32::max);
     let shape = |cols: usize| {
         let rows = n.div_ceil(cols);
@@ -35,7 +31,6 @@ fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
     (cols, w, w / 1.6 + HEAD)
 }
 
-/// Column and row of the `i`th of `n` windows. A last row that is not full stands in the middle.
 fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
     let row = i / cols;
     let free = cols - (n - row * cols).min(cols);
@@ -102,7 +97,6 @@ pub fn draw(ui: &mut Ui) {
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
         ui.p.fill(shot, 11.0, c.card);
         if win.minimized {
-            // The window manager keeps the last picture of it, which covers this. One that was never open has none.
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
         }
         ui.out.thumbs.push((*hwnd, shot));
@@ -157,7 +151,6 @@ mod tests {
     use super::*;
     use crate::ui::tests::{screen, state, Easel};
     use smooth_core::places::Places;
-    /// Draw the windows given as (window, app, minimized), and say which have a live picture.
     fn drawn(st: &mut State, windows: &[(isize, &str, bool)]) -> Vec<isize> {
         for &(hwnd, id, minimized) in windows {
             st.wins.push(smooth_platform::wins::Win { hwnd, title: "Files".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized, monitor: 0 });

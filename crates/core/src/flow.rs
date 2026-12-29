@@ -1,9 +1,5 @@
-//! How fast bytes go through a network adapter that only counts them.
-
-/// What an adapter has counted so far.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Count {
-    /// Which adapter it is. Each has counted since it was started, so two of them cannot be compared.
     pub adapter: u32,
     pub down: u64,
     pub up: u64,
@@ -14,7 +10,6 @@ pub struct Flow {
     last: Option<Count>,
 }
 impl Flow {
-    /// Bytes per second down and up, `secs` after the last time it was asked. `None` when there is no network.
     pub fn speed(&mut self, now: Option<Count>, secs: f64) -> (f64, f64) {
         let last = std::mem::replace(&mut self.last, now);
         let (Some(a), Some(b)) = (last, now) else { return (0.0, 0.0) };
@@ -22,7 +17,6 @@ impl Flow {
             return (0.0, 0.0);
         }
         let secs = secs.max(0.001);
-        // An adapter that was started again counts from the beginning.
         (b.down.saturating_sub(a.down) as f64 / secs, b.up.saturating_sub(a.up) as f64 / secs)
     }
 }

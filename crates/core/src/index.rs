@@ -649,7 +649,6 @@ pub struct Query {
     not: Vec<Word>,
     pub sieve: Sieve,
 }
-/// For each word, which folders have it in their path.
 struct Above {
     words: Vec<Vec<bool>>,
     inside: Vec<Vec<bool>>,
@@ -670,7 +669,6 @@ fn rarity(b: u8) -> usize {
 }
 
 impl Query {
-    /// `now` and `away`, how far the local time is ahead of it, in seconds.
     pub fn new(s: &str, now: i64, away: i64) -> Query {
         let (words, sieve) = sieve::read(s, now, away);
         let word = |w: &String| {
@@ -740,7 +738,6 @@ pub struct Found {
     pub size: u64,
     pub time: u32,
     pub score: i32,
-    /// The larger, the further up.
     pub rank: (bool, i64),
 }
 #[derive(Clone, Copy)]

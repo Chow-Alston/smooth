@@ -1,5 +1,3 @@
-//! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
-//! Used to look at the interface while working on it, and for the pictures in the docs.
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
@@ -37,8 +35,6 @@ mod tools;
 use scenes::*;
 
 const SCREEN: (f32, f32) = (1920.0, 1080.0);
-/// `what out.png [light] [12h] [en|pl|ru|…] [scale=1.5] [scroll=300] [type=words] [chosen=2] [set=status.seconds=true] [order=apps,pill,status] [join=status] [pill=keyboard] [mic=off] [tab=todo] [screen=1366x768] [wall=picture.jpg] [accent=#rrggbb]`
-/// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
         RoInitialize(RO_INIT_SINGLETHREADED)?;
@@ -106,7 +102,6 @@ pub fn run(args: &[String]) -> Result<()> {
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
             let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && *a != "liquid" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
-            // Sharp enough to be seen from up close.
             crate::icons::SIZE.store(256, std::sync::atomic::Ordering::Relaxed);
             let picture = |f: &str| val(f).and_then(|p| os::image::load(p, 512).ok()).map(|p| Bitmap::new(p.w, p.h, p.bgra));
             let mut icons = std::collections::HashMap::from([("Notes".to_string(), picture("icon"))]);
@@ -137,7 +132,6 @@ pub fn run(args: &[String]) -> Result<()> {
             st.selected = val("chosen").and_then(|s| s.parse().ok()).unwrap_or(0);
         }
         let out = args.get(1).cloned().unwrap_or("out.png".into());
-        // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
             let (w, h, px) = paint(&gfx, &st, &list, scale, screen, scroll)?;
@@ -539,7 +533,6 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
             Some(("settings", p)) => {
-                // `settings-bar-screen`: for one screen alone.
                 let one = p.strip_suffix("-screen");
                 st.only = one.map(|_| st.displays[1].key.clone());
                 What::Settings(page(one.unwrap_or(p))?)
@@ -587,7 +580,6 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
 
 type Pile = &'static [(&'static str, u64, usize)];
 
-/// Somebody has been copying for a while; the pictures are the ones Windows comes with.
 fn copy(st: &mut State) {
     let utc = os::util::now();
     let mut put = |k, ago, p| {
@@ -627,8 +619,6 @@ fn copy(st: &mut State) {
     }
 }
 
-/// The parts of views, each in a file of its own and without the glass, for putting them together elsewhere.
-/// `layers.json` says where everything goes. A view can have a value: `pill-volume:0.4`, `search:timer 10`.
 fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::HashMap<String, Option<Rc<Bitmap>>>, dir: &std::path::Path, names: &[&String], scale: f32) -> Result<()> {
     let _ = std::fs::create_dir_all(dir);
     let sh = &gfx.shared;
@@ -672,7 +662,6 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             };
             let file = |k: &str| format!("{n}{}{k}.png", if whole { key.rsplit('/').next().unwrap_or("") } else { "" });
             let mut out = Out::default();
-            // Twice: the first time finds out which pictures are needed.
             for _ in 0..2 {
                 st.icons.borrow_mut().extend(icons.clone());
                 let (w, h) = ((r.w * scale).ceil() as u32, (r.h * scale).ceil() as u32);
@@ -756,7 +745,6 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
     }
 }
 
-/// One view the way the compositor would show it.
 fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f32) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
@@ -865,7 +853,6 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32
     Ok((pw, ph, px))
 }
 
-/// A made-up day, so that every view has something to show.
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();

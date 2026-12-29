@@ -1,7 +1,3 @@
-//! Hiding the Windows taskbar, and always being able to bring it back.
-//!
-//! Before anything is hidden the original state is written to a file. As long as that file
-//! exists the taskbar is ours to restore: on exit, by the guard process, or on the next start.
 use crate::util::data_dir;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -19,7 +15,6 @@ fn note() -> PathBuf {
     data_dir().join("taskbar.txt")
 }
 
-/// Explorer's taskbars. The tray host of this app has the same class name and must not be touched.
 pub fn explorer_bars() -> Vec<HWND> {
     let mut out = vec![];
     unsafe {
@@ -38,25 +33,20 @@ pub fn explorer_bars() -> Vec<HWND> {
     out
 }
 
-// Commands of Explorer's taskbar. Microsoft does not document the numbers. The official ways look for the first taskbar and may find
-// ours, or end in a message that no program can open this.
 const RUN: usize = 401;
 const SHOW_DESKTOP: usize = 407;
 
 fn command(bar: HWND, id: usize) -> bool {
     unsafe { PostMessageW(Some(bar), WM_COMMAND, WPARAM(id), LPARAM(0)).is_ok() }
 }
-/// Hide all windows, or bring back those that were hidden. Explorer keeps track of them.
 pub fn toggle_desktop() -> bool {
     explorer_bars().first().is_some_and(|b| command(*b, SHOW_DESKTOP))
 }
-/// Close the Start menu of Windows. The same would open it, so only for when it is open.
 pub fn close_start() {
     if let Some(b) = explorer_bars().first() {
         let _ = unsafe { PostMessageW(Some(*b), WM_SYSCOMMAND, WPARAM(SC_TASKLIST as usize), LPARAM(0)) };
     }
 }
-/// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
 pub fn run_dialog() -> bool {
     let Some(bar) = explorer_bars().first().copied() else { return false };
     let mut explorer = 0;
@@ -101,8 +91,6 @@ fn set_state(state: u32) {
     }
 }
 
-/// Whoever asks Explorer for something waits for its answer, and on some computers that takes very long. So a thread
-/// of its own does the asking, one thing after the other, and the interface never stands still for it.
 fn ask(what: impl FnOnce() + Send + 'static) {
     type Job = Box<dyn FnOnce() + Send>;
     static ASKER: OnceLock<Sender<Job>> = OnceLock::new();
@@ -113,7 +101,6 @@ fn ask(what: impl FnOnce() + Send + 'static) {
     });
     let _ = asker.send(Box::new(what));
 }
-/// Wait until all that was asked so far is done, but not for longer than that.
 pub fn finish(time: Duration) -> bool {
     let (tx, rx) = channel();
     ask(move || {
@@ -124,7 +111,6 @@ pub fn finish(time: Duration) -> bool {
         match rx.recv_timeout(Duration::from_millis(5)) {
             Ok(()) => return true,
             Err(RecvTimeoutError::Timeout) if since.elapsed() < time => unsafe {
-                // Explorer may be waiting for one of our windows itself. This lets them answer, and nothing else.
                 let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
             },
             Err(_) => return false,
@@ -132,22 +118,16 @@ pub fn finish(time: Duration) -> bool {
     }
 }
 
-/// Kept on a taskbar that was made clear, so whoever puts it back knows, also another process. The value says what
-/// it was like.
 const CLEAR: PCWSTR = w!("Smooth.Clear");
 const WAS_PLAIN: isize = 1;
 const WAS_LAYERED: isize = 2;
 
-/// Out of sight: a window that is entirely see-through also lets the mouse through. To Windows it stays a window that is shown, and it has to.
-/// Programs that change the keyboard layout stop working without a taskbar, and Explorer has nothing to show again.
-/// Waits for Explorer.
 fn clear(h: HWND) {
     unsafe {
         let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
         let layered = style & WS_EX_LAYERED.0 as isize != 0;
         if GetPropW(h, CLEAR).is_invalid() {
             let was = if layered { WAS_LAYERED } else { WAS_PLAIN };
-            // Without the note nobody would make it solid again.
             if SetPropW(h, CLEAR, Some(HANDLE(was as _))).is_err() {
                 return;
             }
@@ -165,7 +145,6 @@ fn clear(h: HWND) {
 pub(crate) fn is_clear(h: HWND) -> bool {
     alpha(h) == Some(0)
 }
-/// Every taskbar that can be seen goes: at once, and see-through as soon as Explorer has answered. One that cannot be made so stays hidden.
 fn clear_all() {
     for h in explorer_bars() {
         cover_one(h);
@@ -175,7 +154,6 @@ fn clear_all() {
         }
     }
 }
-/// Not waiting: if Explorer hangs, the bar must not hang with it.
 fn cover_one(h: HWND) -> bool {
     let seen = !is_clear(h) && unsafe { IsWindowVisible(h) }.as_bool();
     if seen {
@@ -188,7 +166,6 @@ fn alpha(h: HWND) -> Option<u8> {
     unsafe { GetLayeredWindowAttributes(h, None, Some(&mut a), Some(&mut how)) }.ok()?;
     how.contains(LWA_ALPHA).then_some(a)
 }
-/// Undo `clear`. What can be seen comes first and needs no answer.
 fn solid(h: HWND) {
     unsafe {
         let was = GetPropW(h, CLEAR).0 as isize;
@@ -203,8 +180,6 @@ fn solid(h: HWND) {
     }
 }
 
-/// It is not ours, or is being given back, so nobody may hide it again. A copy that never took it leaves it alone, even
-/// if there is a note of another one.
 static RETURNED: AtomicBool = AtomicBool::new(true);
 
 pub fn hidden() -> bool {
@@ -217,7 +192,6 @@ pub fn hide() {
             return;
         }
         RETURNED.store(false, SeqCst);
-        // Out of sight first: that needs no answer.
         for h in explorer_bars() {
             cover_one(h);
         }
@@ -226,7 +200,6 @@ pub fn hide() {
         clear_all();
     });
 }
-/// Hide what Explorer has made anew, such as the taskbar of another screen.
 pub fn cover() {
     if RETURNED.load(SeqCst) || !hidden() {
         return;
@@ -239,13 +212,11 @@ pub fn cover() {
         });
     }
 }
-/// After Explorer restarted: its new taskbar knows nothing of the old one.
 pub fn cover_again() {
     cover();
     ask(|| {
         if !RETURNED.load(SeqCst) && hidden() {
             clear_all();
-            // Being told makes Explorer arrange its taskbars anew, and it may show one of them again over that.
             if state() & ABS_AUTOHIDE == 0 {
                 set_state(ABS_AUTOHIDE);
                 clear_all();
@@ -253,19 +224,16 @@ pub fn cover_again() {
         }
     });
 }
-/// Put everything back, without waiting for Explorer longer than that. The guard does what is not done by then.
 pub fn give_back(time: Duration) {
     ask(restore);
     if !time.is_zero() {
         finish(time);
     }
 }
-/// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
     let Ok(t) = std::fs::read_to_string(note()) else { return };
     let bars = explorer_bars();
     if bars.is_empty() {
-        // Explorer is not running; it will start with a visible taskbar and the note stays for later.
         return;
     }
     RETURNED.store(true, SeqCst);
@@ -279,14 +247,10 @@ pub fn restore() {
     show();
     bars.iter().for_each(|h| solid(*h));
     set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
-    // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     let _ = std::fs::remove_file(note());
-    // Another copy that is still running may have hidden it in the meantime.
     show();
 }
 
-/// A taskbar that hides itself can come back stuck in view, until the pointer passes over it.
-/// Called once things have calmed down after `restore`.
 pub fn settle() {
     let stuck = || unsafe {
         let mut p = POINT::default();
@@ -297,7 +261,6 @@ pub fn settle() {
             let ok = IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool();
             let s = m.rcMonitor;
             let inside = (r.right.min(s.right) - r.left.max(s.left)).max(0) * (r.bottom.min(s.bottom) - r.top.max(s.top)).max(0);
-            // In use, or meant to be there: not stuck.
             ok && inside * 2 > (r.right - r.left) * (r.bottom - r.top) && !PtInRect(&r, p).as_bool()
         })
     };
@@ -308,14 +271,12 @@ pub fn settle() {
     }
 }
 
-/// The screen-edge rectangle a strip reserves on `m`.
 pub fn strip_rect(m: &crate::util::Monitor, top: bool, height: i32) -> RECT {
     let h = height.max(0);
     let (from, to) = if top { (m.y, m.y + h) } else { (m.y + m.h - h, m.y + m.h) };
     RECT { left: m.x, top: from, right: m.x + m.w, bottom: to }
 }
 
-/// Whether `work` (`left, top, right, bottom`) still overlaps the reserved edge strip.
 pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, top: bool, height: i32) -> bool {
     if height <= 0 {
         return false;
@@ -327,7 +288,6 @@ pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, top
     }
 }
 
-/// Current work area of `monitor` as `(left, top, right, bottom)`.
 pub fn work_area(monitor: isize) -> Option<(i32, i32, i32, i32)> {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe { GetMonitorInfoW(HMONITOR(monitor as _), &mut info).as_bool() }.then(|| {
@@ -336,7 +296,6 @@ pub fn work_area(monitor: isize) -> Option<(i32, i32, i32, i32)> {
     })
 }
 
-/// Reserves a strip along the screen edge, so maximised windows do not go under the bar.
 pub struct Strip {
     hwnd: isize,
 }
@@ -357,7 +316,6 @@ impl Strip {
             let mut d = data(crate::util::hwnd(hwnd));
             d.uEdge = edge;
             d.rc = rc;
-            // No ABM_QUERYPOS: the bar's place is fixed, only the reservation matters.
             unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
         });
     }
@@ -406,7 +364,6 @@ mod tests {
             for ex in [WS_EX_TOOLWINDOW, WS_EX_TOOLWINDOW | WS_EX_LAYERED] {
                 let h = CreateWindowExW(ex, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
                 let before = GetWindowLongPtrW(h, GWL_EXSTYLE);
-                // Twice changes nothing, and does not forget what it was like.
                 for _ in 0..2 {
                     clear(h);
                     assert_eq!(alpha(h), Some(0));
@@ -426,10 +383,8 @@ mod tests {
         let top = strip_rect(&m, true, 60);
         assert_eq!((top.left, top.top, top.right, top.bottom), (-1920, 120, 0, 180));
 
-        // Full monitor work area leaves the strip uncovered.
         assert!(strip_uncovered((-1920, 120, 0, 1320), &m, false, 60));
         assert!(strip_uncovered((-1920, 120, 0, 1320), &m, true, 60));
-        // Exact reservation or extra space reserved by another bar is covered.
         assert!(!strip_uncovered((-1920, 120, 0, 1260), &m, false, 60));
         assert!(!strip_uncovered((-1920, 120, 0, 1200), &m, false, 60));
         assert!(!strip_uncovered((-1920, 180, 0, 1320), &m, true, 60));

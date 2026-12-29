@@ -32,7 +32,6 @@ pub fn looks(p: Player) -> Looks {
     Looks { height, wave }
 }
 
-/// The next line starts to come a little before it is sung, so that it is there in time.
 pub const AHEAD: f64 = 0.2;
 fn sung(lines: &[Line], t: &Track) -> usize {
     passed(lines, t.now() + AHEAD)
@@ -67,10 +66,8 @@ const APART: f32 = 12.0;
 const WORDS: f32 = 372.0;
 const NOTE: f32 = 26.0;
 const LINES: f32 = 12.0;
-/// How much of the words is above the line that is sung.
 const EYE: f32 = 0.4;
 
-/// How tall the part above the player is.
 fn words_height(st: &State, room: f32) -> f32 {
     known(st).map_or(0.0, |l| if l.is_empty() { NOTE } else { WORDS.min(room - APART) })
 }
@@ -123,7 +120,6 @@ fn said(l: &Line, timed: bool) -> &str {
         &l.text
     }
 }
-/// Where each line starts and how tall it is.
 fn rows(p: &Painter, lines: &[Line], w: f32) -> Vec<(f32, f32)> {
     let ((size, weight), timed) = (face(lines), timed(lines));
     let (one, gap) = (p.height("♪", size, weight, w), if timed { LINES } else { 4.0 });
@@ -164,7 +160,6 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
-/// The colours of the cover, from one side to the other.
 fn wash(ui: &mut Ui, r: Rect, radius: f32) {
     let wash = music_wash(ui.st, &ui.c);
     let last = (wash.len() - 1).max(1) as f32;

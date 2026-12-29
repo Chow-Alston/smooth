@@ -60,7 +60,6 @@ impl App {
     pub fn call_mute(&mut self, on: bool) {
         thread("microphone", move || drop(audio::mute_microphones(on, &file(KEPT))));
     }
-    /// Stays like that after a call, unlike `call_mute`.
     pub fn deafen(&mut self, on: bool) {
         let _ = std::fs::remove_file(file(KEPT));
         self.st.sound.deaf = Some(on);

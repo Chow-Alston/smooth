@@ -54,7 +54,6 @@ impl App {
                     self.dirty |= topic::SEARCH;
                 }
             }
-            // Windows knows nothing of what else was asked for.
             Event::NotReady(q) if smooth_core::sieve::read(&q, 0, 0).1.active() => {}
             Event::NotReady(q) => crate::jobs::files(&self.link, q),
             Event::Disks(d) if st.storage.open => {

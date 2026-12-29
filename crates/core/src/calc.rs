@@ -1,10 +1,5 @@
-//! The calculator inside search: `2*(3+4)`, `sqrt(2)`, `15% of 80`.
-
-/// `comma`: the user writes decimals with one, so `1,500` is one and a half. Everybody else means fifteen hundred.
-/// `points`: and thousands with points. Where they are parted by spaces, as in Polish or French, `1.500` is one and a half too.
 pub fn eval(src: &str, comma: bool, points: bool) -> Option<f64> {
     let s = src.trim().trim_end_matches('=');
-    // Names of functions and of mean the same with capitals.
     let s = s.to_lowercase();
     let s = match (comma, points) {
         (false, _) => ungroup(&s, ',', '.'),
@@ -16,7 +11,6 @@ pub fn eval(src: &str, comma: bool, points: bool) -> Option<f64> {
         return None;
     }
     let whole: String = s.split_whitespace().collect();
-    // A bare number is not a calculation.
     if whole == "e" || whole.parse::<f64>().is_ok() || !spaced(&s) {
         return None;
     }
@@ -25,8 +19,6 @@ pub fn eval(src: &str, comma: bool, points: bool) -> Option<f64> {
     (p.i == p.c.len() && v.is_finite()).then_some(v)
 }
 
-/// `5,000` → `5000`. What is not grouped in thousands stays as it is: `1,5`, `0,500`. `part` stands between the thousands,
-/// `point` before the decimals.
 fn ungroup(s: &str, part: char, point: char) -> String {
     let number = |c: char| c.is_ascii_digit() || matches!(c, ',' | '.');
     let mut out = String::with_capacity(s.len());
@@ -47,7 +39,6 @@ fn ungroup(s: &str, part: char, point: char) -> String {
     out + rest
 }
 
-/// Between two digits a space can only part thousands: `10 000`, but not `2 3`.
 fn spaced(s: &str) -> bool {
     let other = |c: char| !c.is_ascii_digit() && c != '.';
     let words: Vec<&str> = s.split_whitespace().collect();
@@ -57,13 +48,11 @@ fn spaced(s: &str) -> bool {
     })
 }
 
-/// `comma`: the same as for `eval`, so that a result can be typed or pasted again.
 pub fn show(v: f64, comma: bool) -> String {
     if v == v.trunc() && v.abs() < 1e15 {
         return format!("{}", v as i64);
     }
     let s = if v.abs() < 1e-6 {
-        // Too many zeros to count, or nothing at all with ten decimals.
         let s = format!("{v:.6e}");
         let (n, power) = s.split_once('e').unwrap_or((&s, "0"));
         format!("{}e{power}", n.trim_end_matches('0').trim_end_matches('.'))
@@ -99,7 +88,6 @@ impl P {
         }
         let mut from = self.i;
         let mut v = self.product()?;
-        // As long as there are only percentages they add up by themselves: `5%+5%` is `10%`.
         let mut of_nothing = self.percentage(from);
         let mut largest = v.abs();
         loop {
@@ -113,7 +101,6 @@ impl P {
             };
             from = self.i;
             let mut by = self.product()?;
-            // `100+10%` is ten percent more, as on every pocket calculator.
             if !self.percentage(from) {
                 of_nothing = false;
             } else if !of_nothing {
@@ -121,14 +108,11 @@ impl P {
             }
             largest = largest.max(by.abs());
             v += sign * by;
-            // `1-0.9-0.1` is a hair below zero, only because computers count in halves.
             if v.abs() < largest * 1e-14 {
-                // What comes next is compared with nothing: `5-5+1/10^15`.
                 (v, largest) = (0.0, 0.0);
             }
         }
     }
-    /// Whether what was read since `from` is only a number with `%`.
     fn percentage(&self, from: usize) -> bool {
         matches!(&self.c[from..self.i], [n @ .., '%'] if !n.is_empty() && n.iter().all(|c| c.is_ascii_digit() || *c == '.'))
     }
@@ -198,7 +182,6 @@ impl P {
         if !self.eat(')') {
             return None;
         }
-        // The sine of pi is nothing, but pi has more digits than fit here.
         let round = |v: f64| if v.abs() < 1e-15 { 0.0 } else { v };
         Some(match name.as_str() {
             "sqrt" => v.sqrt(),

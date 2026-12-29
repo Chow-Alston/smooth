@@ -80,8 +80,6 @@ pub fn is_browser(path: &str) -> bool {
 }
 
 const ONE_BY_ONE: [&str; 7] = ["youtube.com/shorts", "instagram.com/reels", "tiktok.com/", "tiktok.com/foryou", "tiktok.com/following", "tiktok.com/friends", "tiktok.com/*/video"];
-/// Pages that jump from one video to the next. They wait for the wheel to rest, so a glide makes them late.
-/// `*` is any part, and with a `/` at the end nothing may follow. Says whether the address names the video too.
 pub fn one_by_one(address: &str) -> Option<bool> {
     let a = address.trim().to_lowercase();
     let a = a.split_once("://").map_or(a.as_str(), |x| x.1);
@@ -96,7 +94,6 @@ pub fn one_by_one(address: &str) -> Option<bool> {
     ONE_BY_ONE.iter().any(fits).then_some(here.len() > 1)
 }
 
-/// One turn of the wheel is one video, however many notches it has.
 #[derive(Clone, Debug, Default)]
 pub struct Jumps {
     last: Option<Instant>,
@@ -116,7 +113,6 @@ struct Begun {
 pub enum Jump {
     Now,
     Wait,
-    /// Comments and the like, which scroll as anywhere else.
     Free,
 }
 impl Jumps {
@@ -125,7 +121,6 @@ impl Jumps {
     const NAMED: Duration = Duration::from_millis(600);
     const ON_AND_ON: Duration = Duration::from_millis(700);
 
-    /// `beside`: right of the middle, where the comments open. Whether they are there shows in the address: they leave it alone.
     pub fn turn(&mut self, delta: i32, beside: bool, address: &str, now: Instant) -> Option<Jump> {
         let named = one_by_one(address)?;
         let since = |t: Option<Instant>| t.map(|t| now.saturating_duration_since(t));

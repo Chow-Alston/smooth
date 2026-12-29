@@ -1,4 +1,3 @@
-//! Live pictures of other windows. They hang in our own tree, so they move, fade and are cut together with what holds them.
 use crate::gfx::Gfx;
 use crate::parts::glide;
 use smooth_motion::Spring;
@@ -15,7 +14,6 @@ use windows_numerics::Vector2;
 
 pub(crate) type Shared = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PROPERTIES, *mut c_void, *mut *mut c_void, *mut isize) -> HRESULT;
 
-/// Not in the documentation, but what the system's own window switcher is made of.
 pub(crate) fn shared() -> Option<Shared> {
     unsafe {
         let f = GetProcAddress(GetModuleHandleW(w!("dwmapi.dll")).ok()?, PCSTR(147 as _))?;
@@ -23,7 +21,6 @@ pub(crate) fn shared() -> Option<Shared> {
     }
 }
 
-/// `from`: where the picture begins in the window, its invisible border included.
 fn part(from: POINT, size: SIZE, to: SIZE) -> DWM_THUMBNAIL_PROPERTIES {
     const ENABLE_3D: u32 = 0x400_0000;
     let at = |p: POINT, s: SIZE| RECT { left: p.x, top: p.y, right: p.x + s.cx, bottom: p.y + s.cy };
@@ -79,12 +76,10 @@ pub(crate) fn size_of(win: HWND, source: isize) -> Result<SIZE> {
     }
 }
 
-/// Where the visible part of a window begins. Most have an invisible border to be resized by.
 pub(crate) fn start_of(source: isize) -> POINT {
     let (h, mut all, mut seen) = (HWND(source as _), RECT::default(), RECT::default());
     let mut place = WINDOWPLACEMENT { length: size_of_val(&WINDOWPLACEMENT::default()) as u32, ..Default::default() };
     unsafe {
-        // Minimised, it no longer says that its border was off the screen.
         if IsIconic(h).as_bool() && GetWindowPlacement(h, &mut place).is_ok() && place.flags.contains(WPF_RESTORETOMAXIMIZED) {
             let dpi = GetDpiForWindow(h);
             let side = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
@@ -116,7 +111,6 @@ impl Preview {
         let q = at.center((w * k).round().max(1.0), (h * k).round().max(1.0));
         let fills = on_pixels(q);
 
-        // Windows makes it small. Shrunk by the compositor, text loses whole rows of pixels.
         let live = Live::drawn(gfx, win, source, start_of(source), size, SIZE { cx: q.w as i32, cy: q.h as i32 })?;
         let c = &gfx.compositor;
         let visual = c.CreateContainerVisual()?;

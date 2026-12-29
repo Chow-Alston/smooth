@@ -1,6 +1,3 @@
-//! Updating. The new version is fetched, checked and tried before anything is replaced. The old file
-//! stays next to it, and that old program watches over the first seconds of the new one: if it does not
-//! start, everything goes back to how it was.
 use crate::install::exe;
 use crate::jobs::{Link, Msg};
 use crate::{guard, win};
@@ -17,26 +14,21 @@ use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WIND
 
 const FIRST_ASIDE: u32 = 2;
 
-/// What came of looking for a new version.
 pub enum Answer {
     Newest(Release),
-    /// There is no release, or none this program could use.
     Nothing,
     Silence,
 }
 
-/// What is remembered between two runs.
 pub fn memory_file() -> PathBuf {
     crate::app::file("update.json")
 }
-/// The files next to the program that updating needs: the one to come and the one before.
 fn new(exe: &Path) -> PathBuf {
     exe.with_extension("new.exe")
 }
 fn old(exe: &Path) -> PathBuf {
     exe.with_extension("old.exe")
 }
-/// Once nobody needs them any more.
 pub fn clean(exe: &Path) {
     let _ = std::fs::remove_file(new(exe));
     let Some(files) = exe.parent().and_then(|d| std::fs::read_dir(d).ok()) else { return };
@@ -62,8 +54,6 @@ pub fn free(exe: &Path, file: &Path) -> std::io::Result<Option<PathBuf>> {
     }
 }
 
-/// GitHub shows a private repository only to those who have signed in, and `gh` has, if it is there.
-/// Smooth itself never sees a password or a token.
 fn gh(args: &[&str]) -> Option<Vec<u8>> {
     let out = Command::new(smooth_platform::util::on_path("gh.exe")?).arg("api").args(args).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output().ok()?;
     out.status.success().then_some(out.stdout)
@@ -126,7 +116,6 @@ fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
 fn write(exe: &Path, bytes: &[u8]) -> Result<(), Trouble> {
     use std::io::Write;
     let done = free(exe, &new(exe)).and_then(|_| std::fs::File::create(new(exe))).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
-    // A folder that belongs to administrators, for example.
     done.map_err(|e| Trouble::Folder(format!("{} {e}", tr("Smooth cannot change its own file:"))))
 }
 fn bring(exe: &Path, bytes: &[u8], r: &Release) -> Result<(), Trouble> {
@@ -145,7 +134,6 @@ fn swap(exe: &Path, r: &Release, trial: bool) -> Result<(), String> {
         return Err(tr("What arrived is not what was published").into());
     }
     let _ = free(exe, &old);
-    // Windows lets a program that is running be renamed, but not overwritten.
     let swapped = std::fs::rename(exe, &old).and_then(|_| std::fs::rename(&new, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))));
     swapped.map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
     let mut c = Command::new(&old);
@@ -156,10 +144,8 @@ fn swap(exe: &Path, r: &Release, trial: bool) -> Result<(), String> {
         e.to_string()
     })
 }
-/// What a program answers to `--version`, if it does so within a moment.
 fn says(exe: &Path) -> Option<String> {
     let mut p = Command::new(exe).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).spawn().ok()?;
-    // Whoever looks for viruses wants to see a new program first, and may take a while.
     let end = wait(&mut p, Duration::from_secs(20));
     if end.is_none() {
         let _ = p.kill();
@@ -167,7 +153,6 @@ fn says(exe: &Path) -> Option<String> {
     let out = p.wait_with_output().ok()?;
     end.filter(|ok| *ok).map(|_| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
-/// `Some(true)`: it has ended well. `None`: it is still running after that time.
 fn wait(p: &mut Child, time: Duration) -> Option<bool> {
     let since = Instant::now();
     loop {
@@ -181,21 +166,17 @@ fn wait(p: &mut Child, time: Duration) -> Option<bool> {
     }
 }
 
-/// The old program, started under its new name: wait for the running copy to end, start the new one,
-/// and take its place again if it ends badly or never gets anywhere.
 pub fn hand_over(pid: u32, version: &str, args: &[String]) {
     if !guard::ended(pid, Duration::from_secs(20)) {
         smooth_platform::wins::end(pid);
     }
     let me = exe();
-    // smooth.old.exe → smooth.exe
     let exe = me.with_extension("").with_extension("exe");
     if exe == me {
         return;
     }
     let start = || Command::new(&exe).args(args).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
     let ok = start().is_ok_and(|mut p| match wait(&mut p, Duration::from_secs(20)) {
-        // Somebody may have closed it already.
         Some(ok) => ok,
         None if win::there() => true,
         None => {
@@ -206,7 +187,6 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
     if ok {
         return;
     }
-    // Its guard may still be busy with the taskbar, so the file can be renamed but not deleted.
     let _ = free(&exe, &new(&exe));
     if std::fs::rename(&exe, new(&exe)).and_then(|_| std::fs::rename(&me, &exe)).is_ok() {
         let mut m: Memory = store::load(&memory_file());
@@ -235,7 +215,6 @@ mod tests {
     fn release(sum: String) -> Release {
         Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum, page: String::new() }
     }
-    /// Something that is not the program must leave the running one alone.
     #[test]
     fn a_wrong_file_changes_nothing() {
         let (dir, exe) = folder("wrong");

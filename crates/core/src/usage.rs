@@ -1,4 +1,3 @@
-//! How much of an AI plan is used up, read from what the tools leave on this PC.
 use crate::color::{rgb, Color};
 use crate::config::{Ai, Number, Seat};
 use crate::date::{Date, DAY};
@@ -6,11 +5,8 @@ use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Window {
-    /// What is limited, when it is not simply everything: a model, a feature.
     pub label: String,
-    /// Per cent.
     pub used: f32,
-    /// Unix seconds; 0 when nobody said.
     pub resets_at: i64,
     pub length: i64,
 }
@@ -31,22 +27,16 @@ pub fn brand(maker: &str) -> Brand {
     known.unwrap_or_else(|| OTHERS[maker.bytes().fold(0, |n: usize, b| n.wrapping_mul(31).wrapping_add(b.to_ascii_lowercase() as usize)) % OTHERS.len()])
 }
 
-/// One account somewhere.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
-    /// Stays the same from one reading to the next, whoever did the reading.
     pub id: String,
     pub name: String,
-    /// Whose service it is; may be the same as the name.
     pub maker: String,
     pub windows: Vec<Window>,
-    /// When the numbers were written, Unix seconds.
     pub seen: i64,
-    /// How often a limit can still be reset by hand.
     pub spare: u32,
 }
 
-/// Something worth telling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Turn {
     NearlyOut,
@@ -54,7 +44,6 @@ pub enum Turn {
 }
 const NEARLY: f32 = 90.0;
 
-/// What happened between two readings of the same limit, in per cent.
 pub fn turn(was: f32, is: f32) -> Option<Turn> {
     match (was >= NEARLY, is >= NEARLY) {
         (false, true) => Some(Turn::NearlyOut),
@@ -64,21 +53,17 @@ pub fn turn(was: f32, is: f32) -> Option<Turn> {
 }
 
 impl Window {
-    /// The window as of `now`: after its reset nothing is used.
     pub fn current(&self, now: i64) -> Window {
         let over = self.resets_at > 0 && now >= self.resets_at;
         Window { used: if over { 0.0 } else { self.used }, ..self.clone() }
     }
-    /// How much of its time has gone by, 0–1.
     pub fn gone(&self, now: i64) -> Option<f32> {
         let left = self.resets_at - now;
         (self.length > 0 && left > 0 && left <= self.length).then_some(1.0 - left as f32 / self.length as f32)
     }
-    /// In how many seconds it will be used up, if things go on like this and that is before the reset.
     pub fn runs_out(&self, now: i64) -> Option<i64> {
         let left = self.resets_at - now;
         let gone = self.length - left;
-        // The first moments of a window say little about the rest.
         if left <= 0 || gone <= self.length / 20 || self.used <= 1.0 {
             return None;
         }
@@ -88,9 +73,7 @@ impl Window {
 }
 
 impl Plan {
-    /// The one number that stands for the whole plan.
     pub fn main(&self, which: Number, now: i64) -> Option<Window> {
-        // A limit on everything says more than one on a single model.
         let whole: Vec<_> = self.windows.iter().filter(|w| w.label.is_empty()).collect();
         let from = if whole.is_empty() { self.windows.iter().collect() } else { whole };
         let from = from.into_iter().map(|w| w.current(now));
@@ -102,8 +85,6 @@ impl Plan {
     }
 }
 
-/// Where each account is shown. Unless told otherwise, the first account of each of the first three
-/// services is on the bar.
 pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
     let mut makers: Vec<&str> = vec![];
     plans
@@ -118,8 +99,6 @@ pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
         .collect()
 }
 
-/// The same account can be read in more than one way: keep the newest numbers, in the order of first sight. When a limit starts over is
-/// as true as before if only an older reading says it.
 pub fn merge(all: Vec<Plan>) -> Vec<Plan> {
     let mut out: Vec<Plan> = vec![];
     for p in all {
@@ -141,21 +120,17 @@ fn num(v: &Value, keys: &[&str]) -> Option<f64> {
     keys.iter().find_map(|k| v.get(k)).and_then(|x| x.as_f64().or_else(|| x.as_str()?.parse().ok())).filter(|n| n.is_finite())
 }
 
-/// Percentages are drawn as f32; a finite f64 can still overflow that type.
 fn percentage(v: &Value, keys: &[&str]) -> Option<f32> {
     num(v, keys).map(|n| n as f32).filter(|n| n.is_finite())
 }
-/// Whole seconds, within reason: what is read may be anything.
 fn secs(n: f64) -> i64 {
     n.clamp(0.0, 1e11) as i64
 }
 fn length(minutes: Option<f64>) -> i64 {
     secs(minutes.unwrap_or(0.0) * 60.0)
 }
-/// A moment as Unix seconds, or written out: `2026-12-26T17:50:51.000Z`.
 fn moment(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_f64() {
-        // Some count in thousandths.
         return Some(secs(if n > 1e11 { n / 1000.0 } else { n }));
     }
     let s = v.as_str()?;
@@ -163,11 +138,9 @@ fn moment(v: &Value) -> Option<i64> {
     let part = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<i64>().ok());
     let mut t = day.days() * DAY;
     if s.len() > 10 {
-        // In 12:30+05:30 the digits at 17..19 belong to the offset.
         let seconds = if s.as_bytes().get(16) == Some(&b':') { part(17..19)? } else { 0 };
         t += part(11..13)? * 3600 + part(14..16)? * 60 + seconds;
     }
-    // `+02:00` at the end.
     let zone = s.len().checked_sub(6).and_then(|i| s.get(i..)).filter(|z| s.len() > 19 && z.starts_with(['+', '-']) && z.as_bytes()[3] == b':');
     if let Some(z) = zone {
         let away = z.get(1..3)?.parse::<i64>().ok()? * 3600 + z.get(4..6)?.parse::<i64>().ok()? * 60;
@@ -176,7 +149,6 @@ fn moment(v: &Value) -> Option<i64> {
     Some(t)
 }
 
-/// What Claude Code passes to a status line command on stdin.
 pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
     let limits = v.get("rate_limits")?;
@@ -188,13 +160,10 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
 }
 
-/// The time of a session file says little: what was written last can be about something else, and Windows may still show an
-/// older time than what is in it already. So the readings themselves are compared.
 pub fn newest_codex<T>(files: &[(i64, T)], signed_in: Option<i64>, read: impl Fn(&T) -> Option<Vec<u8>>) -> Option<Plan> {
     let mut best: Option<Plan> = None;
     for (at, file) in files {
         let Some(bytes) = read(file) else { continue };
-        // File timestamps alone cannot establish which side of a sign-in a reading belongs to.
         let fallback = if signed_in.is_some() { 0 } else { *at };
         let Some(plan) = codex(&String::from_utf8_lossy(&bytes), fallback) else { continue };
         if signed_in.is_some_and(|t| plan.seen <= t) {
@@ -206,7 +175,6 @@ pub fn newest_codex<T>(files: &[(i64, T)], signed_in: Option<i64>, read: impl Fn
     }
     best
 }
-/// `Dec 28, 5:20am`, `Jan 2, 2027, 10am` or `5:20am`, in local time.
 fn written(s: &str, now: i64, to_local: &dyn Fn(i64) -> i64) -> Option<i64> {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let parts: Vec<&str> = s.split([' ', ',']).filter(|p| !p.is_empty()).collect();
@@ -234,7 +202,6 @@ fn written(s: &str, now: i64, to_local: &dyn Fn(i64) -> i64) -> Option<i64> {
     let guess = at - (here - now);
     Some(guess - (to_local(guess) - at))
 }
-/// What Claude Code answers to `/usage`, as it would hand it to its status line.
 pub fn told(text: &str, now: i64, to_local: &dyn Fn(i64) -> i64) -> Option<String> {
     let win = |name: &str| {
         let l = text.lines().find_map(|l| l.trim().strip_prefix(name))?;
@@ -246,8 +213,6 @@ pub fn told(text: &str, now: i64, to_local: &dyn Fn(i64) -> i64) -> Option<Strin
         [("five_hour", "Current session:"), ("seven_day", "Current week (all models):")].into_iter().filter_map(|(k, name)| Some((k.to_string(), win(name)?))).collect();
     (!limits.is_empty()).then(|| serde_json::json!({ "rate_limits": limits }).to_string())
 }
-/// The history the Claude app keeps of the limits of the plan. It does not say when they start over, so nothing is known of a limit once
-/// all of its time has gone by since.
 pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
     let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
@@ -259,7 +224,6 @@ pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
 }
 
-/// The last limits recorded in a Codex session file (one JSON object per line).
 pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
     jsonl.lines().rev().filter(|l| l.contains("rate_limits")).find_map(|l| {
         let v: Value = serde_json::from_str(l).ok()?;
@@ -267,11 +231,9 @@ pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
             return None;
         }
         let limits = v.pointer("/payload/rate_limits").or_else(|| v.get("rate_limits"))?;
-        // Extra limits (for example, a single model) can follow the plan in the same session.
         if limits.get("limit_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id != "codex") {
             return None;
         }
-        // Later writes to the session do not make this reading newer.
         let seen = v.get("timestamp").and_then(moment).unwrap_or(seen);
         let mut windows = vec![];
         for k in ["primary", "secondary"] {
@@ -284,7 +246,6 @@ pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
     })
 }
 
-/// One of the files in which T3 Code keeps what it knows about a provider.
 pub fn t3(json: &str) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default();
@@ -330,8 +291,6 @@ pub fn t3(json: &str) -> Option<Plan> {
     })
 }
 
-/// Numbers somebody writes down for us: one account, a list of them, or `{"accounts": […]}`.
-/// `{"name": "…", "windows": [{"label": "…", "used": 42, "of": 100, "resets_at": …, "minutes": 10080}]}`
 pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
     if let Some(p) = t3(json) {
         return vec![p];

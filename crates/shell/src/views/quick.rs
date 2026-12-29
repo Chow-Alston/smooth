@@ -1,4 +1,3 @@
-//! Quick settings: what the status island grows into.
 use super::bar::{battery_color, battery_glyph, device_color, device_glyph, level_glyph, net_glyph, percent, volume_glyph};
 use super::charge::{level, wireless, DEVICE_GAP};
 use crate::state::*;
@@ -15,7 +14,6 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
-/// Where Windows has its Bluetooth devices, and pairs new ones.
 const DEVICES: &str = "ms-settings:bluetooth";
 
 fn tray(st: &State) -> Vec<usize> {
@@ -56,7 +54,6 @@ fn brightness_never_controls_a_different_screen() {
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
-    // Unless it is there for all of them.
     st.screens.pop();
     st.cfg.quick.all_screens = true;
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.5);
@@ -75,12 +72,10 @@ fn one_click_does_not_cut_the_connection() {
     st.net.joining = Some("other".into());
     assert!(click(&st, &other).is_none());
 
-    // A password is hidden until somebody wants to see it, and nothing else ever is.
     assert!(st.masked(Field::WifiPassword) && !st.masked(Field::Search));
     st.wifi_show = true;
     assert!(!st.masked(Field::WifiPassword));
 
-    // One that could not be joined can be forgotten, if there is something to forget.
     (st.net.joining, st.net.failed) = (None, Some("other".into()));
     assert!(!opened(&st, &other));
     let saved = Wifi { known: true, ..other };
@@ -89,7 +84,6 @@ fn one_click_does_not_cut_the_connection() {
     assert!(!opened(&st, &saved));
 }
 
-/// How tiles look and what they are called.
 pub fn tile(t: Tile) -> (char, &'static str) {
     match t {
         Tile::Network => (g::WIFI[4], tr("Network")),
@@ -113,7 +107,6 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::Recording => (g::RECORD, tr("Record screen")),
     }
 }
-/// The page Windows has for it, or else the list of tiles.
 fn page(t: Tile) -> Act {
     let page = match t {
         Tile::Network => "ms-settings:network",
@@ -131,20 +124,17 @@ fn page(t: Tile) -> Act {
     };
     Act::Url(page.into())
 }
-/// Whether this computer has any use for it.
 pub fn useful(st: &State, t: Tile) -> bool {
     t != Tile::BatterySaver || st.battery.is_some()
 }
 fn offered(st: &State) -> Vec<Tile> {
     Tile::ALL.iter().copied().filter(|t| useful(st, *t)).collect()
 }
-/// Those of one kind that are shown, in their order.
 fn tiles(st: &State, wide: bool) -> Vec<Tile> {
     st.cfg.quick.tiles.iter().copied().filter(|t| t.wide() == wide && useful(st, *t)).collect()
 }
 const WIDE: (usize, f32) = (2, 62.0);
 const SMALL: (usize, f32) = (4, 66.0);
-/// What so many tiles take up, with the gap below them.
 fn tiles_height(n: usize, (cols, h): (usize, f32)) -> f32 {
     match n.div_ceil(cols) {
         0 => 0.0,
@@ -153,7 +143,6 @@ fn tiles_height(n: usize, (cols, h): (usize, f32)) -> f32 {
 }
 fn small_height(st: &State) -> f32 {
     let h = tiles_height(tiles(st, false).len(), SMALL);
-    // The mixer takes their place, and has to fit into it.
     if st.mixer {
         h.max(tiles_height(8, SMALL))
     } else {
@@ -161,7 +150,6 @@ fn small_height(st: &State) -> f32 {
     }
 }
 
-/// The icons in the background, and the last row.
 fn foot_height(st: &State) -> f32 {
     match tray(st).len().div_ceil(TRAY_COLS) {
         0 => 36.0,
@@ -242,12 +230,10 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
     ui.text(title, h, 15.0, 600, ui.c.text);
 }
 
-/// A wide tile: the left part switches, the arrow leads further.
 #[allow(clippy::too_many_arguments)]
 fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
     ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
-    // Some have nothing to switch and only lead further.
     let role = if matches!(act, Act::Open(_) | Act::Url(_)) { Role::Button } else { Role::Toggle(on) };
     let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
     s.role = role;
@@ -281,9 +267,7 @@ fn small(ui: &mut Ui, r: Rect, face: Face, label: &str, on: Option<bool>, act: A
         Face::Sky(s) => ui.out.skies.push((at, ink, s)),
     }
     let name = rect(r.x + 2.0, r.bottom() - 25.0, r.w - 4.0, 16.0);
-    // The same name as in the settings, or a shorter one where a language has no room for it.
     let short = if label == tr("Do not disturb") && ui.p.measure(label, 10.8, 400) > name.w { tr("Quiet") } else { label };
-    // Some languages need a little more room.
     let size = (10.8 * name.w / ui.p.measure(short, 10.8, 400)).clamp(9.6, 10.8);
     ui.center(short, name, size, 400, if lit { c.on_accent } else { c.dim });
     let s = ui.spot(r, label, 15.0, act);
@@ -320,7 +304,6 @@ fn wide_tile(ui: &mut Ui, r: Rect, t: Tile) {
         }
         Tile::Bluetooth => {
             let on = n.bluetooth.unwrap_or(false);
-            // Of several the one that needs charging first.
             let device = n.devices.iter().filter(|d| d.connected).min_by_key(|d| d.battery.unwrap_or(u8::MAX));
             let device = device.map(|d| d.battery.map_or(d.name.clone(), |v| format!("{} · {}", smooth_core::i18n::percent(v), d.name)));
             let sub = match &device {
@@ -377,7 +360,6 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::DarkMode => (Some(st.all_dark), Act::AllDark(!st.all_dark)),
         Tile::Airplane => (st.net.airplane, st.net.airplane.map_or(page(t), |on| Act::Airplane(!on))),
         Tile::Hotspot => (st.net.hotspot, st.net.hotspot.map_or(page(t), |on| Act::Hotspot(!on))),
-        // Windows lets nobody else switch it.
         Tile::BatterySaver => (st.battery.map(|b| b.saver), page(t)),
         Tile::Microphones => {
             let deaf = st.sound.deaf == Some(true);
@@ -406,7 +388,6 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let all = tiles(st, true);
     let mut area = a.cut_top(tiles_height(all.len(), WIDE));
     for row in all.chunks(WIDE.0) {
-        // One without a neighbour has the row for itself.
         for (t, r) in row.iter().zip(area.cut_top(WIDE.1).columns(row.len(), 8.0)) {
             wide_tile(ui, r, *t);
         }
@@ -434,7 +415,6 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.role = Role::Toggle(st.mixer);
     toggle.tip = Some(label.into());
 
-    // Use the tile area so the volume control and the tray stay under the pointer.
     let all = small_height(st);
     let mut area = a.cut_top(all.min((a.h - foot_height(st)).max(SMALL.1)));
     if st.mixer {
@@ -442,7 +422,6 @@ fn main(ui: &mut Ui, mut a: Rect) {
         area.cut_bottom(12.0);
         ui.out.body = Some((area, session_height(st)));
     } else if area.h < all - 1.0 {
-        // A low screen has no room for all of them at once.
         area.cut_bottom(8.0);
         ui.out.body = Some((area, all - 12.0));
     } else {
@@ -477,7 +456,6 @@ fn main(ui: &mut Ui, mut a: Rect) {
         foot.cut_left(6.0);
         let name = st.app_name(m);
         let whole = tr("{} is listening").replace("{}", &name);
-        // Next to the battery there is often only room for the name.
         let text = if ui.p.measure(&whole, 12.5, 400) <= foot.w { whole } else { name };
         told(ui, &mut foot, &text);
     }
@@ -490,7 +468,6 @@ fn told(ui: &mut Ui, foot: &mut Rect, s: &str) {
     foot.cut_left(DEVICE_GAP.min(foot.w));
 }
 
-/// What the battery is doing, in words.
 pub fn battery(b: &smooth_platform::power::Battery) -> String {
     if b.charging {
         tr("Charging").to_string()
@@ -530,8 +507,6 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// What a click on a paired device does. Only headphones and speakers can be asked, and one that was asked is left alone
-/// until it has answered. Windows knows more about the others.
 fn device(st: &State, d: &Bluetooth) -> Option<Act> {
     match st.net.asked(d) {
         Some(a) if !a.failed => None,
@@ -540,15 +515,11 @@ fn device(st: &State, d: &Bluetooth) -> Option<Act> {
     }
 }
 
-/// Whether there are buttons under a network: when the one in use was clicked, and when a saved one could not be joined.
-/// Its password may have changed, and Windows asks for the new one only after the old one is forgotten.
 fn opened(st: &State, w: &Wifi) -> bool {
     let is = |n: &Option<String>| n.as_deref() == Some(&w.ssid);
     !is(&st.net.joining) && if w.connected { is(&st.wifi_open) } else { w.known && is(&st.net.failed) }
 }
 
-/// What a click on a network does. The one in use is not given up before somebody has seen what the button says,
-/// and one that is being joined is left alone.
 fn click(st: &State, w: &Wifi) -> Option<Act> {
     match () {
         _ if st.net.joining.as_deref() == Some(&w.ssid) => None,
@@ -557,7 +528,6 @@ fn click(st: &State, w: &Wifi) -> Option<Act> {
     }
 }
 
-/// What a click on the tile does: with a single VPN there is nothing to choose.
 fn dial(st: &State) -> Act {
     let all = &st.net.vpns;
     match (all.iter().find(|v| v.connected), all.as_slice()) {
@@ -734,7 +704,6 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Sound => {
-            // Windows also has spatial sound, and an output of its own for each app.
             part(ui, a.cut_top(28.0), tr("Play through"), "ms-settings:sound");
             for d in &st.sound.devices {
                 let r = a.cut_top(44.0).inset(0.0, 2.0);
@@ -755,7 +724,6 @@ pub fn body(ui: &mut Ui, q: Quick) {
     }
 }
 
-/// A heading with the way to the page of Windows that can do more.
 fn part(ui: &mut Ui, r: Rect, title: &str, page: &str) {
     let mut r = r.inset(4.0, 0.0);
     let more = tr("Windows settings");
@@ -771,7 +739,6 @@ fn under_way(connect: bool) -> &'static str {
         tr("Disconnecting…")
     }
 }
-/// Something that can be connected, and how things stand. Without anything to do it is left alone.
 #[allow(clippy::too_many_arguments)]
 fn line(ui: &mut Ui, r: Rect, (t, glyph): (Tile, char), name: &str, (sub, col): (&str, smooth_core::color::Color), on: bool, battery: Option<u8>, act: Option<Act>) {
     let c = ui.c;
@@ -904,7 +871,6 @@ mod tests {
             st.cfg.quick.tiles = Tile::ALL[..n].to_vec();
             let (w, h) = size(&st, ctx, Quick::Main);
             let out = easel.draw(&st, ctx, (w, h), |ui| draw(ui, Quick::Main));
-            // Whatever is chosen, the last row ends where the panel does.
             assert_eq!(out.spots.iter().map(|s| s.r.bottom()).fold(0.0, f32::max), h - PAD);
             let slider = out.spots.iter().find(|s| matches!(s.act, Act::Slide(Slide::Volume))).unwrap().r;
             let above = out.spots.iter().filter(|s| s.r.bottom() <= slider.y && s.r.w > 100.0).count();
@@ -912,7 +878,6 @@ mod tests {
             let wide = Tile::ALL[..n].iter().filter(|t| t.wide()).count();
             assert_eq!((above, below), (wide, n - wide));
         }
-        // On a low screen they are in a list, and the row below stays in reach.
         let ctx = screen(420.0);
         let (w, h) = size(&st, ctx, Quick::Main);
         let out = easel.draw(&st, ctx, (w, h), |ui| draw(ui, Quick::Main));

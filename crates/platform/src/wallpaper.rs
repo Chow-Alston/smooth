@@ -1,4 +1,3 @@
-//! The desktop picture: which it is, what it looks like, and changing it.
 use crate::image::{self, Pixels};
 use crate::util::{take, thread};
 use crate::Post;
@@ -13,7 +12,6 @@ fn desktop() -> Result<IDesktopWallpaper> {
     unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
 }
 
-/// The screen at a point of the desktop, by the name this interface has for it.
 fn monitor(d: &IDesktopWallpaper, x: i32, y: i32) -> Option<HSTRING> {
     unsafe {
         let all: Vec<HSTRING> = (0..d.GetMonitorDevicePathCount().ok()?).filter_map(|i| Some(HSTRING::from(take(d.GetMonitorDevicePathAt(i).ok()?)))).collect();
@@ -25,7 +23,6 @@ fn holds(r: &RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
-/// The picture shown at a point of the desktop, or a plain colour if there is none.
 pub enum Picture {
     File(String),
     Colour(u8, u8, u8),
@@ -41,7 +38,6 @@ pub fn current(x: i32, y: i32) -> Picture {
             if !path.is_empty() && std::path::Path::new(&path).is_file() {
                 return Ok(Picture::File(path));
             }
-            // Live wallpapers leave a copy of a frame here, and so does Windows itself.
             if let Some(a) = std::env::var_os("APPDATA") {
                 let p = std::path::Path::new(&a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper");
                 if !path.is_empty() && p.is_file() {
@@ -55,7 +51,6 @@ pub fn current(x: i32, y: i32) -> Picture {
     read().unwrap_or(Picture::Colour(20, 22, 30))
 }
 
-/// The desktop at `w`×`h`, cropped the way Windows fills the screen.
 pub fn pixels(p: &Picture, w: u32, h: u32) -> Pixels {
     let plain = |r: u8, g: u8, b: u8| Pixels { w, h, bgra: [b, g, r, 255].repeat((w * h) as usize) };
     match p {
@@ -85,8 +80,6 @@ fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
     Pixels { w, h, bgra: out }
 }
 
-/// Reports possible wallpaper changes. Slideshow changes are not broadcast reliably, but Windows writes
-/// them to this registry key.
 pub fn watch(post: Post<()>) {
     thread("desktop", move || unsafe {
         let mut k = HKEY::default();
@@ -99,7 +92,6 @@ pub fn watch(post: Post<()>) {
             return;
         }
         while WaitForSingleObject(e, INFINITE) == WAIT_OBJECT_0 {
-            // One change is written in several steps, so wait for it to settle.
             loop {
                 if !arm() {
                     return;
@@ -113,7 +105,6 @@ pub fn watch(post: Post<()>) {
     });
 }
 
-/// Change the picture of the screen at that point only.
 pub fn set(path: &str, x: i32, y: i32) -> bool {
     let change = |d: IDesktopWallpaper| match monitor(&d, x, y) {
         Some(m) => unsafe { d.SetWallpaper(&m, &HSTRING::from(path)) },
@@ -122,7 +113,6 @@ pub fn set(path: &str, x: i32, y: i32) -> bool {
     desktop().and_then(change).is_ok()
 }
 
-/// Pictures to choose from: next to the current one, in Pictures\Wallpapers, and the ones that come with Windows.
 pub fn choices(max: usize) -> Vec<String> {
     let mut dirs = vec![];
     if let Picture::File(f) = current(0, 0) {
@@ -162,7 +152,6 @@ mod tests {
 
     #[test]
     fn a_point_belongs_to_one_screen() {
-        // A main screen above two others, as Windows numbers the desktop.
         let screens = [(0, 0, 2560, 1440), (-640, 1440, 1280, 2520), (1280, 1440, 3200, 2520)].map(|(left, top, right, bottom)| RECT { left, top, right, bottom });
         let at = |x, y| screens.iter().enumerate().filter(|(_, r)| holds(r, x, y)).map(|(n, _)| n).collect::<Vec<_>>();
         assert_eq!([at(1280, 720), at(320, 1980), at(2240, 1980)], [[0], [1], [2]]);

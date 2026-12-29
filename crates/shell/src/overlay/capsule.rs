@@ -2,7 +2,6 @@ use super::*;
 
 const FADE: Duration = Duration::from_millis(120);
 
-/// The glass that islands share.
 pub(super) struct Capsule {
     pub who: Vec<Island>,
     pub rect: Rect,
@@ -11,13 +10,11 @@ pub(super) struct Capsule {
 }
 
 impl Overlay {
-    /// Where an island leaves from and comes back to: as a part of its capsule, if it is in one.
     pub(super) fn united(&self, i: Island, own: Rect) -> Rect {
         self.capsules.iter().find(|c| c.who.contains(&i)).map_or(own, |c| c.rect)
     }
     pub(super) fn merge(&mut self, st: &State, tempo: Tempo, mut want: Vec<(Vec<Island>, Rect)>, edge: (f32, f32), jump: bool) -> Result<()> {
         let resting = |i: Island| self.bar.iter().find(|b| b.0 == i && self.loose != Some(i) && matches!(b.1.what, What::Island(_))).map(|b| &b.1);
-        // Who is left alone gets its own glass back once the shared one has shrunk to it.
         for c in self.capsules.iter().filter(|c| !want.iter().any(|w| shares(&w.0, &c.who))).collect::<Vec<_>>() {
             if let Some((i, s)) = c.who.iter().find_map(|i| Some((*i, resting(*i)?))) {
                 want.push((vec![i], s.rect));
@@ -34,7 +31,6 @@ impl Overlay {
                     let glass = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
                     glass.style(&self.style, &st.pal)?;
                     glass.set_anchor(edge.0, edge.1)?;
-                    // It spreads from those that lie there already.
                     let flat = |s: &&Surface| s.glass.shape(now).rect.h <= shape.rect.h + 1.0;
                     let from = who.iter().filter_map(|i| resting(*i)).filter(flat).map(|s| s.glass.shape(now).rect).reduce(|a, b| {
                         let x = a.x.min(b.x);
@@ -63,11 +59,9 @@ impl Overlay {
         }
         Ok(())
     }
-    /// Whether this island lies on the glass of a capsule.
     pub(super) fn joins(&self, i: Island) -> bool {
         self.loose != Some(i) && self.capsules.iter().any(|c| c.who.contains(&i)) && self.bar.iter().any(|b| b.0 == i && matches!(b.1.what, What::Island(_)))
     }
-    /// Those that have reached their place give up their own glass. Returns when to look again.
     pub(super) fn rest(&mut self, now: Instant) -> Option<Instant> {
         let (bar, loose, bars) = (&self.bar, self.loose, &self.bars);
         let band = self.band.as_ref().is_some_and(Glass::visible);

@@ -1,4 +1,3 @@
-//! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, percent, utc};
 use super::welcome::mark;
 use crate::reset::reset;
@@ -88,7 +87,6 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     ui.text(if seeking { tr("Search") } else { page(p).1 }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
-    // Measure the page by laying it out without painting.
     let h = {
         let mut l = List::new(ui, rect(0.0, 0.0, a.w, 1e5), true);
         show(&mut l, p);
@@ -173,9 +171,7 @@ struct List<'u, 'a, 'p> {
     page: Page,
     section: String,
     entries: Option<Vec<Entry>>,
-    /// What the next row says below its title is a warning.
     warn: bool,
-    /// The islands without room on the screen the settings are on, once somebody has asked.
     lost: Option<Vec<Island>>,
 }
 
@@ -188,7 +184,6 @@ impl<'u, 'a, 'p> List<'u, 'a, 'p> {
     fn enter(&mut self, title: &str, sub: &str) {
         let at = Setting { section: self.section.clone(), title: title.into() };
         if let Some(e) = &mut self.entries {
-            // Those who read about a setting in English find it in every language.
             let known = [title, sub, &at.section].into_iter().filter_map(english).map(String::from);
             let words = known.chain([sub.to_string()]).collect();
             e.push(Entry { page: self.page, at, words });
@@ -226,7 +221,6 @@ impl<'u, 'a, 'p> List<'u, 'a, 'p> {
             self.ui.button(rect(r.right() - w, r.cy() - 14.0, w, 26.0), None, label, Kind::Normal, act).detail = s.into();
         }
     }
-    /// Inline controls use the padded content area. A switch uses the entire card.
     fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
@@ -252,7 +246,6 @@ impl<'u, 'a, 'p> List<'u, 'a, 'p> {
         }
         Some(r)
     }
-    /// What to say about an island on the screen the settings are on: nothing, or that it has no room there.
     fn room(&mut self, i: Island) -> &'static str {
         let ui = &self.ui;
         self.warn = self.entries.is_none() && self.lost.get_or_insert_with(|| crate::layout::no_room(ui.st, ui.p.shared(), ui.ctx)).contains(&i);
@@ -282,7 +275,6 @@ impl<'u, 'a, 'p> List<'u, 'a, 'p> {
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
         let from = self.ui.out.spots.len();
         self.ui.segments(r, items);
-        // Whoever cannot see the row hears which one it is.
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
     fn drop(&mut self, title: &str, label: &str, menu: Menu) {
@@ -296,7 +288,6 @@ impl<'u, 'a, 'p> List<'u, 'a, 'p> {
         self.ui.text(label, a, 12.5, 600, c.text);
         self.ui.spot(r, label, 14.0, Act::Open(What::Menu(menu))).detail = title.into();
     }
-    /// A slider with the number it stands for.
     fn amount(&mut self, title: &str, label: &str, at: f32, slide: Slide) {
         let Some(q) = self.row(title, "", 250.0) else { return };
         self.ui.slider(rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0), at, None, "", title, slide);
@@ -404,7 +395,6 @@ fn backgrounds(glass: Glass, transparency: bool) -> Vec<Pick<'static>> {
         .collect()
 }
 
-/// A way to show the date is called what it looks like today.
 pub fn date_name(st: &State, d: DateShows) -> String {
     if d == DateShows::Off {
         tr("Off").into()
@@ -814,8 +804,6 @@ fn rows(l: &mut List, p: Page) {
     }
 }
 
-/// The choice of the screen that the rest of the page is about, if it is one alone. What is looked for is found among the
-/// settings for all of them.
 fn only(l: &mut List) -> Option<String> {
     let st = l.ui.st;
     if st.choice().is_empty() {
@@ -824,7 +812,6 @@ fn only(l: &mut List) -> Option<String> {
     l.drop(tr("Settings for"), st.only().map_or(tr("All screens"), |d| &d.name), Menu::Screens);
     st.only().filter(|_| l.entries.is_none()).map(|d| d.key.clone())
 }
-/// Whether that screen has a bar. Returns what it is now.
 fn has_bar(l: &mut List, key: &str) -> bool {
     let st = l.ui.st;
     let all: Vec<String> = st.displays.iter().map(|d| d.key.clone()).collect();
@@ -853,7 +840,6 @@ fn bar(l: &mut List) {
     if let Some(key) = only(l) {
         if has_bar(l, &key) {
             let (now, all) = (cfg.bar.hide_on(&key), cfg.bar.hide);
-            // What is like on the other screens goes on following them.
             hiding(l, now, |h| {
                 let key = key.clone();
                 Rc::new(move |c: &mut Config| c.bar.on_screen(&key, |s| s.hide = (h != all).then_some(h)))
@@ -923,7 +909,6 @@ fn islands(l: &mut List) {
         l.note(tr("Drag islands along the bar to arrange them."));
     }
     let places = [(tr("Off"), None), (tr("Left"), Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (tr("Right"), Some(Zone::Right))];
-    // The tray is there as soon as something is pinned to it.
     for i in Island::ALL.iter().copied().filter(|i| *i != Island::Tray || !cfg.bar.tray_pins.is_empty()) {
         let now = cfg.bar.zone(i);
         let places = places.iter().filter(|p| p.1.is_some() || !i.fixed() && i != Island::Tray);
@@ -1003,7 +988,6 @@ fn apps(l: &mut List) {
         let k = id.clone();
         l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
     }
-    // Those that were chosen stay in the list while they are closed, or they could not be switched off.
     let closed = cfg.bar.always_show.iter().filter(|id| !st.left_out.iter().any(|a| a.0 == **id)).map(|id| (id, None));
     let apps: Vec<_> = st.left_out.iter().map(|(id, why)| (id, Some(*why))).chain(closed).collect();
     if !apps.is_empty() {
@@ -1040,7 +1024,6 @@ fn quick(l: &mut List) {
     l.toggle(tr("Sound after changing the volume"), "", st.cfg.quick.chime, |c| c.quick.chime ^= true);
 }
 
-/// `places`: whether there is another one before and after it, if it is shown.
 fn tile(l: &mut List, t: Tile, places: Option<(bool, bool)>) {
     let name = super::quick::tile(t).1;
     let detail = if t == Tile::DarkMode { tr("Of Windows and the apps") } else { "" };
@@ -1056,7 +1039,6 @@ fn tile(l: &mut List, t: Tile, places: Option<(bool, bool)>) {
     }
 }
 
-/// Limits from anywhere, in the format of `usage::own`.
 const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
 
 fn accent(l: &mut List) {

@@ -1,4 +1,3 @@
-//! Parsers for the few things that come from the network, and for Steam's own files.
 use crate::date::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,7 +39,6 @@ fn region(parts: &[&str], name: &str) -> String {
     v.join(", ")
 }
 
-/// Open-Meteo's geocoding answer: every town of that name, so the user can pick.
 pub fn towns(json: &str, query: &str) -> Vec<Find> {
     let v: Value = serde_json::from_str(json).unwrap_or_default();
     let query = folded(query.trim());
@@ -119,9 +117,7 @@ pub struct Weather {
     pub humidity: f32,
     pub sky: Sky,
     pub day: bool,
-    /// Local hour, temperature, sky, chance of rain.
     pub hours: Vec<(u8, f32, Sky, f32)>,
-    /// Date, low, high, sky.
     pub days: Vec<(Date, f32, f32, Sky)>,
 }
 
@@ -158,20 +154,17 @@ pub fn weather(json: &str) -> Option<Weather> {
     })
 }
 
-/// The address to fetch a calendar from. `webcal` is what links call it that are meant for a calendar program.
 pub fn calendar(typed: &str) -> Option<String> {
     let (scheme, rest) = typed.trim().split_once("://")?;
     let secure = ["https", "webcal", "webcals"].iter().any(|s| scheme.eq_ignore_ascii_case(s));
     (secure && !rest.is_empty()).then(|| format!("https://{rest}"))
 }
 
-/// A username, @mention or pasted GitHub profile address.
 pub fn github_user(text: &str) -> &str {
     let path = text.split_once(['?', '#']).map_or(text, |(path, _)| path);
     path.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("")
 }
 
-/// The public contributions calendar of a GitHub profile: `(date, level 0-4, count)`, oldest first.
 pub fn contributions(html: &str) -> Vec<(Date, u8, u32)> {
     let attr = |tag: &str, k: &str| -> Option<String> {
         let s = tag.find(&format!("{k}=\""))? + k.len() + 2;
@@ -197,12 +190,10 @@ pub fn contributions(html: &str) -> Vec<(Date, u8, u32)> {
     out
 }
 
-/// `"key" "value"` pairs anywhere in a Valve KeyValues file. Quotes and backslashes in them come with a backslash.
 pub fn vdf(text: &str, key: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
             let mut rest = l.chars();
-            // The next thing in quotes, as it was meant.
             let mut quoted = || {
                 rest.find(|c| *c == '"')?;
                 let mut s = String::new();

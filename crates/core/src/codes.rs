@@ -1,5 +1,3 @@
-//! Finds one-time codes in notification text. Runs on this PC only.
-
 const HINTS: &[&str] = &[
     "code",
     "otp",
@@ -62,7 +60,6 @@ const HINTS: &[&str] = &[
     "확인 코드",
 ];
 
-/// The small letter, but a plain `i` for the Turkish `İ`, which would get a second dot that no hint has.
 fn small(c: char) -> impl Iterator<Item = char> {
     (if c == 'İ' { 'i' } else { c }).to_lowercase()
 }
@@ -75,11 +72,9 @@ fn plausible(tok: &str) -> bool {
     if digits == n {
         return (4..=8).contains(&n);
     }
-    // Mixed codes: 6-8 characters, upper case only, at least one digit.
     (6..=8).contains(&n) && digits >= 1 && tok.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
-/// What a code is called right before or after it.
 const NAMES: &[&str] = &[
     "code",
     "otp",
@@ -104,16 +99,13 @@ const NAMES: &[&str] = &[
     "번호",
 ];
 
-/// Something like `2024` is most likely a year. It is a code right after words that say so: "code is 2024", "Kod: 2024".
 fn said_to_be(before: &str, after: &str) -> bool {
-    // The start of a date, a time or a number.
     if after.starts_with(['-', '/', ':']) || after.strip_prefix('.').is_some_and(|a| a.starts_with(|c: char| c.is_ascii_digit())) {
         return false;
     }
     let before: String = before.trim_end().chars().flat_map(small).collect();
     [":", "：", " is", " to", "是", "为", "為", "は"].iter().any(|s| before.strip_suffix(s).is_some_and(|b| NAMES.iter().any(|n| b.trim_end().ends_with(n))))
 }
-/// The other way around: "2024 is your login code". Close to it, as "2026 is your year to learn to code" is about the year.
 fn said_after(after: &str) -> bool {
     const YOURS: [&str; 14] = ["is your", "to twój", "to twoj", "ist dein", "ist ihr", "est votre", "est ton", "es tu", "es su", "è il tuo", "è il suo", "é o seu", "é o teu", "je váš"];
     let after = after.to_lowercase();
@@ -127,7 +119,6 @@ pub fn find(text: &str) -> Option<String> {
     if !HINTS.iter().any(|h| low.contains(h)) {
         return None;
     }
-    // Places are counted in characters of the text, but `find` counts bytes of the small letters.
     let first = HINTS.iter().filter_map(|h| low.find(h)).min().unwrap_or(0);
     let mut end = 0;
     let before = |c: &char| {
@@ -153,7 +144,6 @@ pub fn find(text: &str) -> Option<String> {
             i += 1;
         }
     }
-    // "800 555 0199" and "800-555-0199" are telephone numbers, and no part of them is a code.
     let sign = |a: &(usize, String, bool), b: &(usize, String, bool)| {
         let end = a.0 + a.1.len();
         (b.0 == end + 1 && [a, b].iter().all(|t| t.1.bytes().all(|c| c.is_ascii_digit()))).then(|| bytes[end])
@@ -161,14 +151,12 @@ pub fn find(text: &str) -> Option<String> {
     for i in 2..toks.len() {
         let (a, b, c) = (&toks[i - 2], &toks[i - 1], &toks[i]);
         let (first, second) = (sign(a, b), sign(b, c));
-        // "(800) 555-0199" and "800 555-0199" are also ten-digit phone numbers.
         let area = a.0 > 0 && bytes[a.0 - 1] == '(' && matches!(&bytes[a.0 + a.1.len()..b.0], [')'] | [')', ' ']);
         let phone = [a.1.len(), b.1.len(), c.1.len()] == [3, 3, 4] && a.1.bytes().all(|c| c.is_ascii_digit()) && (area || matches!(first, Some(' ' | '-'))) && matches!(second, Some(' ' | '-'));
         if first.is_some() && first == second || phone {
             toks[i - 2..=i].iter_mut().for_each(|t| t.2 = true);
         }
     }
-    // "482 913" and "482-913" are one code.
     let mut cands: Vec<(usize, String)> = Vec::new();
     for w in toks.windows(2) {
         let d3 = |t: &str| t.len() == 3 && t.bytes().all(|c| c.is_ascii_digit());
@@ -182,7 +170,6 @@ pub fn find(text: &str) -> Option<String> {
         like_a_year(t) && !said_to_be(&part(&bytes[..at]), &after) && !said_after(&after)
     };
     cands.extend(toks.iter().filter(|t| !t.2 && plausible(&t.1) && !year(t.0, &t.1)).map(|t| (t.0, t.1.clone())));
-    // "No 771204, code 482913": the one right behind the word, although the other may be as near.
     let named = |at: usize| {
         let before: String = bytes[..at].iter().copied().flat_map(small).collect();
         let word = before.trim_end_matches([' ', ':', '：']).rsplit(char::is_whitespace).next().unwrap_or("");
@@ -234,7 +221,6 @@ mod tests {
             assert_eq!(find(t), None, "{t}");
         }
     }
-    /// Letters that take more than one byte must not move the place of the hint.
     #[test]
     fn the_nearest_number_counts() {
         for t in [
@@ -276,7 +262,6 @@ mod tests {
         assert_eq!(find("Your verification code is 48291. Questions? Call 800 555 0199").as_deref(), Some("48291"));
         assert_eq!(find("Twój kod: 7391. Infolinia 801 302 302").as_deref(), Some("7391"));
         assert_eq!(find("Call +1 800-555-0199 if this login was not you"), None);
-        // A date after the code does not make it one.
         assert_eq!(find("Login code 482913 24-12-2026 14:30").as_deref(), Some("482913"));
         assert_eq!(find("Login code 482 913, valid until 24.12.2026").as_deref(), Some("482913"));
     }

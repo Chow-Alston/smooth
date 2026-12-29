@@ -1,4 +1,3 @@
-//! The languages of the keyboard: which there are, which one the window in front is typed into with, and changing it.
 use crate::util::{hwnd, text};
 use crate::Post;
 use smooth_core::keyboard::{label, next, sign, writes_two_ways, Layout};
@@ -18,11 +17,8 @@ const LAYOUTS: &str = r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts";
 pub struct Now {
     pub window: isize,
     pub layouts: Vec<Layout>,
-    /// The one in use, always one of these.
     pub id: isize,
-    /// What an input method is writing.
     pub sign: Option<&'static str>,
-    /// The window cannot be told what to type with. That is so with programs that run as administrator.
     pub refused: bool,
 }
 impl Now {
@@ -31,7 +27,6 @@ impl Now {
     }
 }
 
-/// The numbers of the layouts the user can choose from. Quick enough to ask at any time.
 pub fn ids() -> Vec<isize> {
     let mut all = [HKL::default(); 64];
     let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) };
@@ -47,8 +42,6 @@ fn locale(id: isize, what: u32) -> String {
     }
     text(&b)
 }
-/// The key in the registry that belongs to a layout. Its number holds the end of the name, or a number given to
-/// further keyboards of a language, or it is the whole name of an older input method.
 fn key(id: isize) -> Option<String> {
     let (id, which) = (id as u32, id as u32 >> 16);
     match which >> 12 {
@@ -59,7 +52,6 @@ fn key(id: isize) -> Option<String> {
         _ => Some(format!("{which:08x}")),
     }
 }
-/// What tells two keyboards of one language apart, like “Polish (214)”.
 fn keyboard(id: isize) -> Option<String> {
     let path = format!(r"{LAYOUTS}\{}", key(id)?);
     let mut b = [0u16; 256];
@@ -91,7 +83,6 @@ fn list(ids: &[isize]) -> Vec<Layout> {
         let keys = if twice || name.is_empty() { keyboard(l.id) } else { None };
         l.name = [Some(name).filter(|n| !n.is_empty()), keys].into_iter().flatten().collect::<Vec<_>>().join(", ");
         if l.language.is_empty() {
-            // A language Windows has no code for.
             l.language = l.name.chars().take(2).collect();
         }
     }
@@ -99,22 +90,17 @@ fn list(ids: &[isize]) -> Vec<Layout> {
     all
 }
 
-/// The part of a window that is typed into, and the thread whose keyboard counts there.
 fn typed_into(h: HWND) -> (HWND, u32) {
     unsafe {
         let thread = |w| GetWindowThreadProcessId(w, None);
         let own = thread(h);
         if own == 0 {
-            // It is gone. Asked about no thread, Windows would tell about whatever is in front.
             return (h, 0);
         }
         if crate::wins::class(h) == "ConsoleWindowClass" {
-            // Windows says that a console belongs to the program in it, which has no keyboard. Whoever draws it has one,
-            // and the window of the input method is theirs.
             let ime = ImmGetDefaultIMEWnd(h);
             return (h, thread(if ime.is_invalid() { h } else { ime }));
         }
-        // Apps from the Store have a frame that belongs to somebody else.
         let mut i = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
         let focus = GetGUIThreadInfo(own, &mut i).ok().map(|_| i.hwndFocus).filter(|f| !f.is_invalid() && *f != h);
         let to = focus.or_else(|| FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), None).ok()).unwrap_or(h);
@@ -125,7 +111,6 @@ fn layout(thread: u32) -> Option<isize> {
     let k = unsafe { GetKeyboardLayout(thread) };
     (thread != 0 && !k.is_invalid()).then_some(k.0 as isize)
 }
-/// Ask the input method of a window whether it is on, and how it writes. A program that hangs is not waited for.
 fn mode(h: HWND) -> Option<(bool, u32)> {
     const OPEN: usize = 5;
     const MODE: usize = 1;
@@ -141,12 +126,10 @@ fn mode(h: HWND) -> Option<(bool, u32)> {
     }
 }
 
-/// Let a window type with another layout. False if it cannot be told.
 fn choose(h: isize, to: isize) -> bool {
     let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
     let h = hwnd(h);
     unsafe {
-        // A menu of ours may only just be giving the keyboard back.
         for _ in 0..20 {
             if GetForegroundWindow() == h {
                 break;
@@ -159,21 +142,16 @@ fn choose(h: isize, to: isize) -> bool {
             return false;
         }
         wait(80);
-        // Some fields keep the question to themselves.
         part == h || layout(thread) == Some(to) || ask(h)
     }
 }
 
 pub enum Ask {
-    /// See what this window is typed into with, once it had time to change.
     Look(isize),
     Choose(isize, isize),
-    /// The layout so many places further.
     Next(isize, i32),
 }
-/// Tells what the keyboard types, whenever it is asked and something is new. Sleeps in between, and ends with the sender.
 pub fn start(post: Post<Now>) -> Sender<Ask> {
-    // A change comes a moment after the keys for it, and with an input method a longer one.
     const LOOKS: [u64; 2] = [60, 240];
     let (tx, rx) = channel();
     crate::util::thread("keyboard", move || {
@@ -202,7 +180,6 @@ pub fn start(post: Post<Now>) -> Sender<Ask> {
                     looks += 1;
                     new.refused = false;
                     let (part, thread) = typed_into(hwnd(window));
-                    // Nothing for a window that is gone, so nobody is asked about it either.
                     if let Some(k) = layout(thread) {
                         let mut all = ids();
                         if !all.contains(&k) {
@@ -231,7 +208,6 @@ mod tests {
     use crate::util::id;
     #[test]
     fn languages_and_keyboards_have_names() {
-        // Numbers are sign-extended; this is the international keyboard of the United States.
         let all = list(&[0x0409_0409, 0xF001_0409u32 as i32 as isize, 0x0415_0415]);
         assert_eq!(all.iter().map(|l| l.short.as_str()).collect::<Vec<_>>(), ["EN", "EN²", "PL"]);
         assert_eq!((all[2].language.as_str(), all[2].region.as_str()), ("pl", "PL"));

@@ -1,4 +1,3 @@
-//! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
 use crate::mail::Account;
@@ -20,70 +19,23 @@ macro_rules! choice {
 }
 
 choice!(Edge { Bottom, Top });
-choice!(
-    /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
-    /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
-    AppsOn { Everywhere, MainAndOwn, Own }
-);
-choice!(
-    /// Where on the bar an island is: in the row in the middle of the screen, or in one of those at its ends.
-    Zone { Middle, Left, Right }
-);
-choice!(
-    /// Ready-made places for the islands: all in the middle, or Start and the apps on the left and the clock on the right.
-    Arrangement { Middle, Windows }
-);
-choice!(
-    /// Whether the bar lies on one strip of glass from side to side: never, while a window fills the screen, or always.
-    Backing { Off, Filled, Always }
-);
-choice!(
-    /// When the bar leaves by itself.
-    Hide { Never, Covered, Always }
-);
-choice!(
-    /// Which limit of an account stands for all of them.
-    Number { Fullest, Session, Week }
-);
-choice!(
-    /// What the numbers and rings of the AI limits stand for.
-    Count { Left, Used }
-);
-choice!(
-    /// How much of the AI limits the bar shows: only rings, one inside the other, or also words.
-    Detail { Rings, Numbers, Names }
-);
-choice!(
-    /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
-    Agents { Off, Needed, All }
-);
-choice!(
-    /// Where an AI account is shown.
-    Seat { Bar, Panel, Hidden }
-);
+choice!(AppsOn { Everywhere, MainAndOwn, Own });
+choice!(Zone { Middle, Left, Right });
+choice!(Arrangement { Middle, Windows });
+choice!(Backing { Off, Filled, Always });
+choice!(Hide { Never, Covered, Always });
+choice!(Number { Fullest, Session, Week });
+choice!(Count { Left, Used });
+choice!(Detail { Rings, Numbers, Names });
+choice!(Agents { Off, Needed, All });
+choice!(Seat { Bar, Panel, Hidden });
 choice!(Position { Bar, TopLeft, Top, TopRight, BottomLeft, Bottom, BottomRight });
-choice!(
-    /// What the disk island tells: the space that is left, or how busy the drive is.
-    DiskShows { Free, Activity }
-);
+choice!(DiskShows { Free, Activity });
 choice!(Player { Classic, Waves, Picture, Compact });
-choice!(
-    /// When the status island names the language of the keyboard. `Auto`: when there is something to choose from.
-    Shows { Auto, Always, Never }
-);
-choice!(
-    /// What the status island shows, unless it is hidden. The microphone and the camera only while they are in use.
-    Symbol { Clock, Weather, Network, Sound, Battery, Microphone, Camera }
-);
-choice!(
-    /// When the battery has its percentage next to it.
-    Percentage { Always, Low, Never }
-);
-choice!(
-    /// The date on the bar: written as chosen for the whole program, the short one of Windows, or that one with the day of
-    /// the week in front.
-    DateShows { Day, Windows, Full, Off }
-);
+choice!(Shows { Auto, Always, Never });
+choice!(Symbol { Clock, Weather, Network, Sound, Battery, Microphone, Camera });
+choice!(Percentage { Always, Low, Never });
+choice!(DateShows { Day, Windows, Full, Off });
 choice!(Glass { Live, Wallpaper, Solid, Liquid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -194,13 +146,11 @@ impl Island {
         Island::Mutes,
     ];
     pub const TOOLS: [Island; 6] = [Island::Stopwatch, Island::Calculator, Island::Notes, Island::Habits, Island::Subscriptions, Island::Mail];
-    /// The pill, the apps and the clock are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
 }
 
-/// A tile of quick settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Tile {
@@ -248,13 +198,11 @@ impl Tile {
         Tile::Accessibility,
         Tile::Recording,
     ];
-    /// The wide ones come first, and also say how things stand.
     pub fn wide(self) -> bool {
         matches!(self, Tile::Network | Tile::Bluetooth | Tile::Sound | Tile::Power | Tile::Vpn)
     }
 }
 
-/// A list without the names that this version does not know. They come from a newer one, or are typos.
 fn known<'a, D: Deserializer<'a>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
     Ok(Vec::<toml::Value>::deserialize(d)?.into_iter().filter_map(|v| v.try_into().ok()).collect())
 }
@@ -384,7 +332,6 @@ impl Default for LiveCfg {
     }
 }
 
-/// Up to 0.6 there were four sizes, and they had names.
 fn percent<'a, D: serde::Deserializer<'a>>(d: D) -> Result<f32, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -404,23 +351,19 @@ fn percent<'a, D: serde::Deserializer<'a>>(d: D) -> Result<f32, D::Error> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
-    /// `auto`, or the code of one of the languages in `i18n`.
     pub language: String,
     pub name: String,
-    /// Of everything Smooth shows, in per cent.
     #[serde(deserialize_with = "percent")]
     pub size: f32,
     pub replace_taskbar: bool,
     pub win_key: bool,
     pub alt_tab: bool,
     pub media_keys: bool,
-    /// Win+V opens our list of copied things.
     pub clips_key: bool,
     pub clock: Clock,
     pub date: DateStyle,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub for new versions and install them.
     pub updates: bool,
 }
 
@@ -429,13 +372,11 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
-    /// 0 (nothing) – 0.95 (nearly solid).
     pub tint: f32,
     pub blur: f32,
     pub bend: f32,
     pub fringe: f32,
     pub flex: f32,
-    /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
     pub switcher: Switching,
@@ -457,67 +398,46 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
-    /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
     pub order: Vec<Island>,
-    /// Islands dropped onto each other share one capsule.
     pub merge: bool,
-    /// Those that share it with the one before them.
     pub joined: Vec<Island>,
     pub left: Vec<Island>,
     pub right: Vec<Island>,
-    /// Neither islands nor apps can be dragged to another place.
     pub locked: bool,
     pub all_screens: bool,
-    /// What is different on single screens, by a name that stays the same when the computer starts again.
     pub screens: BTreeMap<String, OnScreen>,
-    /// Only with a bar on every screen.
     pub apps_on: AppsOn,
-    /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
-    /// A thin line stays at the edge while the bar is hidden.
     pub line: bool,
-    /// Only while the bar never hides.
     pub reserve_space: bool,
-    /// How far the bar is from the edge of the screen, in units of the interface.
     pub distance: f32,
     pub backing: Backing,
-    /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
-    /// Show a window whole while pointing at its preview.
     pub peek: bool,
     pub disk: DiskShows,
-    /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
-    /// Devices left out of the charge, with their names.
     pub hidden_devices: BTreeMap<String, String>,
-    /// Apps whose windows are shown even if they ask to be left out.
     pub always_show: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
-    /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
 }
 
-/// Where a screen differs from the others. What is not said here follows the settings for all of them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OnScreen {
-    /// There is no bar on it.
     pub off: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hide: Option<Hide>,
-    /// Islands that are left out there.
     pub without: Vec<Island>,
 }
 
 impl Bar {
-    /// Which of the screens have a bar, by their place in the list; the main one comes first in it. There is always a
-    /// bar, for without any nobody could get to the settings, and which screens are connected changes.
     pub fn bars(&self, all: &[&str]) -> Vec<usize> {
         let on = |k: &str| self.all_screens && self.screens.get(k).is_none_or(|s| !s.off);
         let v: Vec<usize> = (0..all.len()).filter(|n| on(all[*n])).collect();
@@ -527,17 +447,14 @@ impl Bar {
             v
         }
     }
-    /// Give a screen a bar or take it away. The last one stays.
     pub fn toggle_screen(&mut self, screen: &str, all: &[&str]) {
         let on = self.bars(all);
-        // One that only stood in for the others has a bar of its own from here on.
         for n in &on {
             self.on_screen(all[*n], |s| s.off = false);
         }
         let has = on.iter().any(|n| all[*n] == screen);
         self.on_screen(screen, |s| s.off = has && on.len() > 1);
     }
-    /// Change what is different on one screen. Nothing is kept of a screen that is like all the others.
     pub fn on_screen(&mut self, screen: &str, f: impl FnOnce(&mut OnScreen)) {
         let mut s = self.screens.remove(screen).unwrap_or_default();
         f(&mut s);
@@ -548,11 +465,9 @@ impl Bar {
     pub fn hide_on(&self, screen: &str) -> Hide {
         self.screens.get(screen).and_then(|s| s.hide).unwrap_or(self.hide)
     }
-    /// Whether an island that is on the bar is on that of this screen too.
     pub fn is_on(&self, i: Island, screen: &str) -> bool {
         self.screens.get(screen).is_none_or(|s| !s.without.contains(&i))
     }
-    /// The rows of the bar, in the order in which they are on the screen.
     pub const ZONES: [Zone; 3] = [Zone::Left, Zone::Middle, Zone::Right];
     pub fn row(&self, z: Zone) -> &Vec<Island> {
         match z {
@@ -568,16 +483,12 @@ impl Bar {
             Zone::Right => &mut self.right,
         }
     }
-    /// Every island that is switched on, from left to right.
     pub fn islands(&self) -> impl Iterator<Item = Island> + '_ {
         Self::ZONES.into_iter().flat_map(|z| self.row(z).iter().copied())
     }
-    /// Which row an island is in, if it is on the bar at all.
     pub fn zone(&self, i: Island) -> Option<Zone> {
         Self::ZONES.into_iter().find(|z| self.row(*z).contains(&i))
     }
-    /// Show an island in that row, or take it off the bar. A new one joins on the side of the middle, so that
-    /// whatever is in the corner stays there. Only the button for the desktop belongs into the corner itself.
     pub fn put(&mut self, i: Island, to: Option<Zone>) {
         if self.zone(i) == to {
             return;
@@ -592,7 +503,6 @@ impl Bar {
         };
         self.place(i, z, next.copied(), None);
     }
-    /// Which of the ready-made layouts this is, in whatever order the islands are.
     pub fn arrangement(&self) -> Option<Arrangement> {
         if self.left.is_empty() && self.right.iter().all(|i| *i == Island::ShowDesktop) {
             return Some(Arrangement::Middle);
@@ -600,7 +510,6 @@ impl Bar {
         let at = [Island::Apps, Island::Pill, Island::Status].map(|i| self.zone(i));
         (at == [Some(Zone::Left), Some(Zone::Middle), Some(Zone::Right)]).then_some(Arrangement::Windows)
     }
-    /// Put the islands that are there into the places of a ready-made layout. Nothing changes if it is this one already.
     pub fn arrange(&mut self, to: Arrangement) {
         if self.arrangement() == Some(to) {
             return;
@@ -620,7 +529,6 @@ impl Bar {
     fn neighbours(&self) -> Vec<(Island, Island)> {
         Self::ZONES.into_iter().flat_map(|z| self.row(z).windows(2).map(|p| (p[0], p[1]))).collect()
     }
-    /// The islands of the beginning in their places. What was pinned to the bar stays pinned.
     pub fn reset_layout(&mut self) {
         let new = Bar::default();
         (self.left, self.order, self.right, self.joined) = (new.left, new.order, new.right, new.joined);
@@ -629,7 +537,6 @@ impl Bar {
             s.without.clear();
         }
     }
-    /// What is pinned needs an island. It starts next to the clock, wherever that is.
     fn place_tray(&mut self) {
         if self.zone(Island::Tray).is_none() && !self.tray_pins.is_empty() {
             let row = self.row_mut(self.zone(Island::Status).unwrap_or_default());
@@ -647,7 +554,6 @@ impl Bar {
     }
     fn repair(&mut self) {
         let mut seen = std::collections::HashSet::new();
-        // Who puts an island at one end by hand need not take it out of the middle.
         for z in [Zone::Left, Zone::Right, Zone::Middle] {
             self.row_mut(z).retain(|i| seen.insert(*i));
         }
@@ -658,7 +564,6 @@ impl Bar {
             }
         }
         for s in self.screens.values_mut() {
-            // The pill is what comes out when the rest of the bar is hidden.
             s.without.retain(|i| *i != Island::Pill);
         }
         self.screens.retain(|_, s| *s != OnScreen::default());
@@ -673,22 +578,18 @@ impl Bar {
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
 
-/// What the island with the clock shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Status {
     pub seconds: bool,
     pub date: DateShows,
-    /// The date goes below the time.
     pub two_lines: bool,
     pub hidden: Vec<Symbol>,
     pub battery_percent: Percentage,
     pub keyboard: Shows,
-    /// The pill names the new language when it changes.
     pub keyboard_pill: bool,
 }
 impl Status {
-    /// With so much left a battery is low.
     pub const LOW: u8 = 20;
     pub fn shows(&self, s: Symbol) -> bool {
         !self.hidden.contains(&s)
@@ -699,8 +600,6 @@ impl Status {
             self.hidden.push(s);
         }
     }
-    /// Is the language of the keyboard worth a place, with these layouts to choose from? One that writes in two ways is
-    /// enough.
     pub fn names_keyboard(&self, layouts: &[isize]) -> bool {
         match self.keyboard {
             Shows::Auto => layouts.len() > 1 || layouts.iter().any(|l| crate::keyboard::writes_two_ways(*l)),
@@ -713,14 +612,10 @@ impl Status {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct QuickCfg {
-    /// Those that are shown, in their order.
     #[serde(deserialize_with = "known")]
     pub tiles: Vec<Tile>,
-    /// Write on the sliders how far they are.
     pub percent: bool,
-    /// The brightness slider sets every screen, and not only the one it is on.
     pub all_screens: bool,
-    /// Play the sound of Windows when the volume slider is let go.
     pub chime: bool,
 }
 
@@ -732,7 +627,6 @@ impl QuickCfg {
             self.tiles.push(t);
         }
     }
-    /// Change places with the one before or after it. Wide ones and small ones stand apart.
     pub fn step(&mut self, t: Tile, back: bool) {
         let alike: Vec<usize> = (0..self.tiles.len()).filter(|i| self.tiles[*i].wide() == t.wide()).collect();
         let Some(n) = alike.iter().position(|i| self.tiles[*i] == t) else { return };
@@ -746,7 +640,6 @@ impl QuickCfg {
 #[serde(default)]
 pub struct Home {
     pub media: bool,
-    /// The pill shows a new song for a moment, whatever else it has to say.
     pub new_songs: bool,
     pub timer: bool,
     pub stash: bool,
@@ -784,7 +677,6 @@ impl WeatherCfg {
     }
 }
 
-/// The keys of the launcher.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LaunchKey {
@@ -801,12 +693,9 @@ pub struct SearchCfg {
     pub engine: Engine,
     pub files: bool,
     pub recent: bool,
-    /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
-    /// Buttons that sort and narrow down files.
     pub sieve: bool,
     pub launcher: LaunchKey,
-    /// Programs that need Ctrl+Space themselves.
     pub launcher_except: Vec<String>,
 }
 
@@ -819,7 +708,6 @@ pub struct Alerts {
     pub codes: bool,
     pub seconds: u32,
     pub agents: Agents,
-    /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub remind: i64,
     pub low_charge: bool,
@@ -861,19 +749,15 @@ pub struct Feeds {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ai {
-    /// Read what T3 Code knows.
     pub t3: bool,
-    /// Read what the Claude app and Claude Code tell.
     pub claude: bool,
     pub codex: bool,
-    /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
     pub number: Number,
     pub count: Count,
     pub detail: Detail,
     pub colours: bool,
     pub warn: bool,
-    /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
 }
 
@@ -923,7 +807,6 @@ pub struct Scroll {
 impl General {
     pub const SIZE_MIN: f32 = 70.0;
     pub const SIZE_MAX: f32 = 150.0;
-    /// The size for a place on the slider. It moves in steps, so that a whole number is easy to hit.
     pub fn size_at(v: f32) -> f32 {
         ((Self::SIZE_MIN + (Self::SIZE_MAX - Self::SIZE_MIN) * v) / 5.0).round() * 5.0
     }
@@ -990,7 +873,6 @@ impl Bar {
         }
         self.joined.retain(|x| *x != i);
     }
-    /// Move an island into a row, before `next`, or dropped `onto` another one to share its capsule.
     pub fn place(&mut self, i: Island, to: Zone, next: Option<Island>, onto: Option<Island>) {
         self.take(i);
         let onto = onto.filter(|o| *o != Island::Pill && i != Island::Pill);
@@ -1015,7 +897,6 @@ impl Bar {
             self.joined.push(k);
         }
     }
-    /// Do these two share a capsule? The pill never does: it changes its size all the time.
     pub fn together(&self, a: Island, b: Island) -> bool {
         let Some(row) = self.zone(a).filter(|z| self.zone(b) == Some(*z)).map(|z| self.row(z)) else { return false };
         let place = |i| row.iter().position(|o| *o == i);
@@ -1157,7 +1038,6 @@ impl Default for Scroll {
     }
 }
 impl Ai {
-    /// What to show for a limit of which this share, 0–1, is used.
     pub fn shown(&self, used: f32) -> f32 {
         match self.count {
             Count::Left => 1.0 - used,
@@ -1166,7 +1046,6 @@ impl Ai {
     }
 }
 impl Config {
-    /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
         fn section<T: for<'a> Deserialize<'a> + Default + Serialize>(t: &toml::Table, k: &str) -> T {
@@ -1174,7 +1053,6 @@ impl Config {
             if let Ok(x) = v.clone().try_into() {
                 return x;
             }
-            // Drop the keys that do not parse, keep the rest. A list only loses the entries that do not.
             let one = |k: &str, v: &toml::Value| toml::Value::Table(toml::Table::from_iter([(k.to_string(), v.clone())]));
             let mut good = toml::Table::new();
             for (key, val) in v.as_table().into_iter().flatten() {
@@ -1186,7 +1064,6 @@ impl Config {
                         toml::Value::Table(t) => t.retain(|k, x| fits(&one(k, x))),
                         _ => continue,
                     }
-                    // With nothing left it says nothing.
                     if val.as_array().is_some_and(|a| a.is_empty()) || !fits(&val) {
                         continue;
                     }
@@ -1216,11 +1093,9 @@ impl Config {
             phone: section(&t, "phone"),
             mail: section(&t, "mail"),
         };
-        // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
             c.bar.put(Island::ShowDesktop, Some(Zone::Right));
         }
-        // Up to 0.10 the wide tiles were always there, and the new language was one of the messages.
         if let Some(q) = t.get("quick").filter(|q| q.get("percent").is_none() && q.get("tiles").is_some()) {
             if !c.quick.tiles.iter().any(|t| t.wide()) && q["tiles"].as_array().is_some_and(|a| !a.is_empty()) {
                 c.quick.tiles.splice(0..0, QuickCfg::default().tiles.into_iter().filter(|t| t.wide()));
@@ -1232,12 +1107,10 @@ impl Config {
         c.repair();
         c
     }
-    /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
     }
     pub fn repair(&mut self) {
-        // A language this version does not have, from a newer one or a typo, follows the system.
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
         }
@@ -1264,19 +1137,15 @@ impl Config {
             self.tiling.layout = Tiling::default().layout;
         }
     }
-    /// The settings after somebody else changed the file. `None` while it is not whole: an editor may be halfway through, and a slip
-    /// must not throw away what is in use.
     pub fn changed(text: &str) -> Option<Config> {
         let t = text.trim_start_matches('\u{feff}');
         (!t.trim().is_empty() && t.parse::<toml::Table>().is_ok()).then(|| Config::parse(t))
     }
-    /// Settings from a file that the user picked. `None` if there are none in it, so that a wrong file does not reset everything.
     pub fn given(text: &str) -> Option<Config> {
         let t: toml::Table = text.trim_start_matches('\u{feff}').parse().ok()?;
         let ours = toml::Table::try_from(Config::default()).ok()?;
         t.iter().any(|(k, v)| v.is_table() && ours.contains_key(k)).then(|| Config::parse(text.trim_start_matches('\u{feff}')))
     }
-    /// The same with one thing changed, written like `status.date="full"`.
     pub fn with(&self, change: &str) -> Option<Config> {
         let mut t = toml::Table::try_from(self).ok()?;
         let new = change.parse::<toml::Table>().ok()?;
@@ -1288,12 +1157,10 @@ impl Config {
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
         if t.parse::<toml::Table>().is_err() {
-            // A slip made by hand would otherwise be lost for good with the next change.
             let _ = std::fs::copy(path, path.with_extension("broken.toml"));
         }
         Config::parse(&t)
     }
-    /// What the settings file says.
     pub fn text(&self) -> std::io::Result<String> {
         toml::to_string_pretty(self).map_err(std::io::Error::other)
     }
@@ -1343,7 +1210,6 @@ mod tests {
         assert_eq!(q.tiles, [Sound, Quiet, Network, Focus]);
         q.step(Quiet, false);
         assert_eq!(q.tiles, [Sound, Focus, Network, Quiet]);
-        // The first and the last have nobody there, and one that is not shown has no place.
         for (t, back) in [(Sound, true), (Network, false), (Quiet, false), (Cast, true)] {
             q.step(t, back);
             assert_eq!(q.tiles, [Sound, Focus, Network, Quiet]);
@@ -1477,7 +1343,6 @@ mod tests {
         c.place(Pill, Zone::Left, Some(Tray), None);
         c.place(Apps, Zone::Left, None, None);
         assert_eq!((&c.left[..], &c.order[..]), (&[Pill, Tray, Apps][..], &[Disk][..]));
-        // What the bar cannot do without comes back into the middle.
         c.left.clear();
         c.repair();
         assert_eq!(c.order, [Apps, Pill, Disk]);
@@ -1489,7 +1354,6 @@ mod tests {
         use Island::*;
         let old = Config::parse("[bar]\norder = ['status', 'pill', 'apps', 'show-desktop']").bar;
         assert_eq!((&old.order[..], &old.right[..]), (&[Status, Pill, Apps][..], &[ShowDesktop][..]));
-        // Elsewhere it was one of the row, and so it is wherever somebody has put it since.
         let old = Config::parse("[bar]\norder = ['show-desktop', 'status', 'pill', 'apps']").bar;
         assert_eq!((old.order[0], old.right.len()), (ShowDesktop, 0));
         assert_eq!(Config::parse("[bar]\nright = []\norder = ['status', 'pill', 'apps', 'show-desktop']").bar.order[3], ShowDesktop);
@@ -1505,7 +1369,6 @@ mod tests {
         b.toggle_tray_pin("app:chat:1");
         b.arrange(Arrangement::Windows);
         assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Apps][..], &[Pill][..], &[Github, Memory, Tray, Status, ShowDesktop][..]));
-        // Choosing it again leaves alone what was moved since.
         b.right.swap(0, 1);
         b.arrange(Arrangement::Windows);
         assert_eq!((b.arrangement(), b.right[0]), (Some(Arrangement::Windows), Memory));
@@ -1526,7 +1389,6 @@ mod tests {
         b.toggle_screen("main", &all);
         b.toggle_screen("left", &all);
         assert_eq!(b.bars(&all), [1], "the last one stays");
-        // The only one with a bar is unplugged, so the main one stands in, until another is chosen beside it.
         assert_eq!(b.bars(&["main", "strip"]), [0]);
         b.toggle_screen("strip", &["main", "strip"]);
         assert_eq!((b.bars(&["main", "strip"]), b.screens.len()), (vec![0, 1], 0));
@@ -1549,7 +1411,6 @@ mod tests {
         c.bar.reset_layout();
         c.repair();
         assert!(c.bar.screens.is_empty());
-        // One value of a newer version does not lose the others.
         assert!(Config::parse("[bar]\nedge = 'top'\n[bar.screens.tv]\nhide = 'later'").bar.edge == Edge::Top);
     }
     #[test]
@@ -1637,13 +1498,11 @@ mod tests {
     }
     #[test]
     fn one_unknown_entry_does_not_cost_the_list() {
-        // An island of a newer version, after going back to this one.
         let c = Config::parse("[bar]\norder = [\"tray\", \"status\", \"from-tomorrow\", \"apps\", \"pill\"]\npins = [\"a\", 7, \"b\"]\n");
         assert_eq!(c.bar.order, [Island::Tray, Island::Status, Island::Apps, Island::Pill]);
         assert_eq!(c.bar.pins, Some(vec!["a".into(), "b".into()]));
         let c = Config::parse("[ai.accounts]\nclaude = \"hidden\"\ncodex = \"somewhere\"\n");
         assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Seat::Hidden)]));
-        // Nothing in it makes sense, or it is only whole with all its parts.
         assert_eq!(Config::parse("[bar]\norder = [\"x\", 1]\n").bar.order, Bar::default().order);
         assert_eq!(Config::parse("[weather.town]\nname = \"Rome\"\nregion = \"\"\nlat = \"x\"\nlon = 1.0\n").weather.town, None);
     }

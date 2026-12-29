@@ -1,34 +1,18 @@
-//! English is the source language; the key is the English text itself.
-//!
-//! A language is one file in `lang/` plus one line in `LOCALES`. The file holds `@meta = value` lines (how the language
-//! names its days and months, which plural rule it follows) and `English = translation` lines. Forms of a number
-//! are a line with `one|many` as the key and one form per `|` as the value. The number goes in front, or where a form has `{}`.
-//!
-//! The `@add_` lines are what somebody writes in that language when they add an appointment or a timer: words or phrases with
-//! commas between them. They are understood next to the English ones.
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-/// What the user's setting says to follow the system.
 pub const AUTO: &str = "auto";
 
-/// The one that is always there, and the one every text falls back to.
 const SOURCE: usize = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Rule {
-    /// Always the same.
     One,
-    /// `1` against the rest.
     OneOther,
-    /// 0 and 1 against the rest.
     French,
-    /// 1, 2-4, the rest.
     Czech,
-    /// 1, 2-4, the rest, with the teens as the rest.
     Polish,
-    /// 1 and 21, 2-4 and 22-24, the rest, with the teens as the rest.
     EastSlavic,
 }
 impl Rule {
@@ -58,7 +42,6 @@ impl Rule {
     }
 }
 
-/// The way somebody may write it who leaves out the accents.
 pub fn without_accents(text: &str) -> String {
     let one = |c| match c {
         'ı' => 'i',
@@ -69,13 +52,11 @@ pub fn without_accents(text: &str) -> String {
 }
 
 type Phrases = Vec<&'static str>;
-/// One of the names of a month, in small letters.
 #[derive(Clone)]
 pub struct Month {
     pub name: String,
     pub without_accents: String,
     pub short: bool,
-    /// Only written like this in a date, such as `stycznia`.
     pub inflected: bool,
 }
 impl Month {
@@ -84,54 +65,35 @@ impl Month {
         Month { without_accents: without_accents(&name), name, short, inflected: false }
     }
 }
-/// What somebody writes to add something, see `quickadd`.
 #[derive(Default)]
 pub struct Words {
     pub today: Phrases,
     pub tomorrow: Phrases,
     pub after_tomorrow: Phrases,
-    /// From Monday on.
     pub days: Vec<Phrases>,
-    /// Those of the days that are also ordinary words.
     pub short: Phrases,
-    /// From January on.
     pub months: Vec<Vec<Month>>,
-    /// The month stands before the day.
     pub month_first: bool,
-    /// Written behind the number of a day, such as `th` in `5th`.
     pub ordinals: Phrases,
-    /// Between the day and the month, or the month and the year: `5 de enero`.
     pub of: Phrases,
-    /// Go with a date like the joiners, but mean something else in front of other days and times: `no dia 5 de março`.
     pub date_joiners: Phrases,
-    /// Behind a year: `2028 года`.
     pub year: Phrases,
-    /// Stand before a day or a time and go with it, such as "on".
     pub joiners: Phrases,
-    /// Those of them that only stand before a time.
     pub at: Phrases,
     pub am: Phrases,
     pub pm: Phrases,
-    /// Between the hour and the minutes, or after the hour, such as `h` in `15h30`.
     pub clock: Phrases,
-    /// Put behind the number of a time, with or without a space: `15 te`, `15te`.
     pub endings: Phrases,
-    /// Written together with a day or a time in front of them, such as the `に` of `明日に`.
     pub particles: Phrases,
-    /// Words are not kept apart.
     pub no_spaces: bool,
     pub hours: Phrases,
     pub minutes: Phrases,
     pub seconds: Phrases,
     pub timer: Phrases,
-    /// Make an hour of a number beside a day or at the end: "tomorrow at 5".
     pub plain: Phrases,
     pub midday: Phrases,
-    /// Half an hour more, behind the hour: "a las 9 y media".
     pub half: Phrases,
-    /// Say behind a mere hour that there is more to it, which is not understood: "a las 9 y diez".
     pub more: Phrases,
-    /// Those of the words for today that mean its evening.
     pub tonight: Phrases,
 }
 impl Words {
@@ -171,26 +133,19 @@ impl Words {
     }
 }
 
-/// What the `@` lines at the top of a file say.
 struct Head {
     name: &'static str,
-    /// What Windows calls it, such as `pl`, or `zh-TW` and `zh-HK`. The code, when the file does not say.
     tags: Vec<&'static str>,
     rule: Rule,
     decimal_comma: bool,
-    /// `{}%`, unless the sign stands elsewhere.
     percent: &'static str,
-    /// A time before noon and one after it, on a clock with 12 hours.
     half_days: Vec<&'static str>,
-    /// How a date is written, with `{weekday}`, `{day}` and `{month}`.
     long_date: &'static str,
-    /// The same with `{month}` and `{year}`.
     month_year: &'static str,
     months: Vec<&'static str>,
     months_nominative: Vec<&'static str>,
     days: Vec<&'static str>,
     days_short: Vec<&'static str>,
-    /// What stands for days, hours, minutes and seconds.
     units: Vec<&'static str>,
     words: Words,
 }
@@ -203,7 +158,6 @@ fn list(v: &'static str) -> Vec<&'static str> {
     v.split('|').map(str::trim).collect()
 }
 
-/// The `key = value` lines that begin with `@`, or the others.
 fn lines(source: &'static str, head: bool) -> impl Iterator<Item = (&'static str, &'static str)> {
     let lines = source.lines().skip_while(move |l| !head && l.starts_with('@')).take_while(move |l| !head || l.starts_with('@'));
     lines.filter_map(|l| l.trim_start_matches('@').split_once(" = ")).map(|(k, v)| (k, v.trim()))
@@ -281,10 +235,8 @@ impl Texts {
 }
 
 pub struct Locale {
-    /// What the settings file and `--render` call it, such as `pl`.
     pub code: &'static str,
     source: &'static str,
-    /// Read when they are needed: of most languages that is only the head, to find the one Windows is in.
     head: OnceLock<Head>,
     texts: OnceLock<Texts>,
 }
@@ -305,7 +257,6 @@ impl Locale {
     pub fn text(&self, en: &'static str) -> &'static str {
         self.texts().one.get(en).copied().unwrap_or(en)
     }
-    /// In its own language, as the list of languages shows it.
     pub fn name(&self) -> &'static str {
         self.head().name
     }
@@ -316,7 +267,6 @@ macro_rules! languages {
         static LOCALES: [Locale; [$($code),*].len()] = [$(Locale::new($code, include_str!(concat!("lang/", $code, ".txt")))),*];
     };
 }
-// English first, then by name. A new language is added here and gets its file in `lang/`.
 languages!("en" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr" "ru" "ja" "zh-cn" "zh-tw" "ko");
 
 pub fn locales() -> &'static [Locale] {
@@ -332,37 +282,29 @@ fn current() -> &'static Locale {
     &LOCALES[LANGUAGE.load(Ordering::Relaxed)]
 }
 
-/// An unknown code leaves the language English.
 pub fn set_language(code: &str) {
     LANGUAGE.store(LOCALES.iter().position(|l| l.code == code).unwrap_or(SOURCE), Ordering::Relaxed);
 }
 pub fn language_code() -> &'static str {
     current().code
 }
-/// The tag of the language in use, for what draws the letters: the same sign looks different in Chinese and Japanese.
 pub fn tag() -> &'static str {
     current().head().tags.first().copied().unwrap_or(language_code())
 }
-/// Which of the languages Windows means by a name such as `pl-PL`.
 fn place(name: &str) -> Option<usize> {
     let name = name.to_ascii_lowercase().replace('_', "-");
     let fits = |tag: &str| name.strip_prefix(tag.to_ascii_lowercase().as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')).then_some(tag.len());
-    // The most precise one: `zh-TW` rather than `zh`.
     let best = |l: &Locale| if l.head().tags.is_empty() { fits(l.code) } else { l.head().tags.iter().filter_map(|t| fits(t)).max() };
     LOCALES.iter().enumerate().filter_map(|(i, l)| Some((best(l)?, i))).max_by_key(|x| x.0).map(|x| x.1)
 }
-/// The language Windows shows itself in, by its name there. English if it is none of ours.
 pub fn detect(name: &str) -> &'static str {
     LOCALES[place(name).unwrap_or(SOURCE)].code
 }
-/// The languages somebody has a keyboard for, one bit for each.
 static TYPED: AtomicU64 = AtomicU64::new(0);
 
-/// Sets the languages the user writes in, by their names in Windows. They need not be the one on the screen.
 pub fn set_typed(names: &[String]) {
     TYPED.store(names.iter().filter_map(|n| place(n)).fold(0, |all, i| all | 1 << i), Ordering::Relaxed);
 }
-/// What the user chose, or the language of the system for `auto` and for what is no longer known.
 pub fn resolve(setting: &str, system: &str) -> &'static str {
     find(setting).or_else(|| find(system)).unwrap_or(&LOCALES[SOURCE]).code
 }
@@ -373,21 +315,17 @@ pub fn decimal_comma() -> bool {
 pub fn tr(en: &'static str) -> &'static str {
     current().texts().one.get(en).copied().unwrap_or(en)
 }
-/// The English text behind one that `tr` gave out, or nothing if it is English already.
 pub fn english(shown: &str) -> Option<&'static str> {
     current().texts().one.iter().find(|(_, t)| **t == shown).map(|(en, _)| *en)
 }
-/// Whether the most complete of the other languages has this text. The rest show it in English until somebody translates it.
 pub fn known(en: &str) -> bool {
     find("pl").is_some_and(|l| l.texts().one.contains_key(en))
 }
 
-/// What to understand: English, the language in use, and those the user has a keyboard for.
 pub fn words() -> Vec<&'static Words> {
     let (now, typed) = (LANGUAGE.load(Ordering::Relaxed), TYPED.load(Ordering::Relaxed));
     LOCALES.iter().enumerate().filter(|(i, _)| *i == SOURCE || *i == now || typed >> i & 1 == 1).map(|(_, l)| l.words()).collect()
 }
-/// `1 file`, `2 files`: the forms of the language are under `one|many` in its file, English is used without them.
 pub fn plural(n: u64, one: &str, many: &str) -> String {
     let c = current();
     let form = c.texts().forms.get(format!("{one}|{many}").as_str()).and_then(|f| f.get(c.head().rule.form(n)).copied());
@@ -397,17 +335,14 @@ pub fn plural(n: u64, one: &str, many: &str) -> String {
     }
 }
 
-/// `50%`, or `%50` in Turkish.
 pub fn percent(n: impl std::fmt::Display) -> String {
     current().head().percent.replace("{}", &n.to_string())
 }
 
-/// `{} PM`, or `下午{}` in Chinese.
 pub(crate) fn half_day(after_noon: bool) -> &'static str {
     current().head().half_days[after_noon as usize]
 }
 
-/// A name from the list of the language, or from English where it has none.
 fn name(of: fn(&Head) -> &Vec<&'static str>, i: usize) -> &'static str {
     of(current().head()).get(i).or_else(|| of(LOCALES[SOURCE].head()).get(i)).copied().unwrap_or_default()
 }
@@ -420,16 +355,13 @@ pub fn weekday_short(w: usize) -> &'static str {
 pub fn month(m: u8) -> &'static str {
     name(|c| &c.months_nominative, (m.max(1) as usize - 1) % 12)
 }
-/// `December 2026`.
 pub fn month_year(d: crate::date::Date) -> String {
     current().head().month_year.replace("{month}", month(d.m)).replace("{year}", &d.y.to_string())
 }
-/// Polish names of days are written small, but not at the beginning of a line.
 pub fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
-/// `Thursday, December 24` / `czwartek, 24 grudnia`.
 pub fn long_date(d: crate::date::Date) -> String {
     let month = name(|c| &c.months, (d.m.max(1) as usize - 1) % 12);
     current().head().long_date.replace("{weekday}", weekday(d.weekday())).replace("{day}", &d.d.to_string()).replace("{month}", month)
@@ -451,7 +383,6 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    // The language is one for the whole program, so the tests that change it take turns.
     fn alone() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         LOCK.lock().unwrap_or_else(|e| e.into_inner())

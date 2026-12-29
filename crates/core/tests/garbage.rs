@@ -1,9 +1,6 @@
-//! Every parser gets damaged versions of what it expects. None may panic or run for long: what
-//! they read comes from the network, from other programs and from people.
 use smooth_core::date::Date;
 use smooth_core::*;
 
-/// Small and repeatable (xorshift).
 struct Dice(u64);
 impl Dice {
     fn roll(&mut self, n: usize) -> usize {

@@ -16,7 +16,6 @@ const JUST_AFTER: u64 = 5;
 #[derive(Default)]
 pub struct Lyrics {
     pub song: Option<Song>,
-    /// Nothing while nobody has answered, and empty if there are none.
     pub lines: Option<Vec<Line>>,
     pub tries: u8,
     pub failed: bool,

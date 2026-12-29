@@ -1,5 +1,3 @@
-//! Small things that move on top of painted content. The compositor runs all of them; once
-//! started they cost the program nothing. Sizes are physical pixels.
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{fade, go, put, span, ui_color};
 use crate::painter::TextStyle;
@@ -20,7 +18,6 @@ fn v3(x: f32, y: f32) -> Vector3 {
     Vector3 { X: x, Y: y, Z: 0.0 }
 }
 
-/// Move a visual to a place, on a spring or at once.
 pub fn glide(v: &impl Interface, x: f32, y: f32, on: Option<Spring>) -> Result<()> {
     let v: Visual = v.cast()?;
     match on {
@@ -36,7 +33,6 @@ pub fn glide(v: &impl Interface, x: f32, y: f32, on: Option<Spring>) -> Result<(
     }
 }
 
-/// A rounded outline or highlight that glides from place to place.
 pub struct Frame {
     pub visual: ShapeVisual,
     geo: CompositionRoundedRectangleGeometry,
@@ -46,7 +42,6 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// `line`: thickness of the outline; 0 for a filled highlight.
     pub fn new(gfx: &Gfx, area: (f32, f32), line: f32, col: Color) -> Result<Frame> {
         let c = &gfx.compositor;
         let visual = c.CreateShapeVisual()?;
@@ -73,7 +68,6 @@ impl Frame {
     pub fn at(&self) -> Option<Rect> {
         self.at.get()
     }
-    /// Glides when it is already showing, otherwise appears in place.
     pub fn go(&self, r: Rect, radius: f32, on: Option<Spring>, time: Duration) -> Result<()> {
         let was = self.at.replace(Some(r));
         if was == Some(r) {
@@ -102,7 +96,6 @@ impl Frame {
     fn parts(a: Rect) -> [(&'static HSTRING, f32); 4] {
         [(h!("Offset.X"), a.x), (h!("Offset.Y"), a.y), (h!("Size.X"), a.w), (h!("Size.Y"), a.h)]
     }
-    /// Draw in by `by` under a finger, and out again with 0.
     pub fn squeeze(&self, by: f32, on: Option<Spring>) -> Result<()> {
         let i = self.line / 2.0 + by;
         match (self.at.get(), on) {
@@ -171,7 +164,6 @@ impl Blob {
     }
 }
 
-/// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,
     props: CompositionPropertySet,
@@ -235,7 +227,6 @@ impl Wave {
         let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?;
         self.shapes.iter().try_for_each(|s| s.SetFillBrush(&b))
     }
-    /// Loudness of each bar, 0–1; it is reached in `time`.
     pub fn set(&self, levels: &[f32; 5], time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;
         for (n, v) in BAR.iter().zip(levels) {
@@ -248,7 +239,6 @@ impl Wave {
     }
 }
 
-/// A line of text too long for its place, passing by with soft edges.
 pub struct Marquee {
     pub visual: SpriteVisual,
     _text: Layer,
@@ -257,7 +247,6 @@ pub struct Marquee {
 impl Marquee {
     pub fn new(gfx: &Rc<Gfx>, r: Rect, scale: f32, text: &str, style: TextStyle) -> Result<Marquee> {
         let c = &gfx.compositor;
-        // The edge on the left lies before the text, so its first letter is whole at rest.
         const SOFT: f32 = 8.0;
         let r = rect(r.x - SOFT * scale, r.y, r.w + SOFT * scale, r.h);
         let one = gfx.shared.measure(text, style.size, style.weight, None).0.ceil() + 36.0;
@@ -279,7 +268,6 @@ impl Marquee {
         visual.SetSize(v2(r.w, r.h))?;
         visual.SetOffset(v3(r.x, r.y))?;
         visual.SetBrush(&b)?;
-        // Rest, pass by, rest again.
         let a = c.CreateScalarKeyFrameAnimation()?;
         let linear = c.CreateLinearEasingFunction()?;
         let (rest, go) = (3.0, one / 32.0);
@@ -351,8 +339,6 @@ impl Glow {
     }
 }
 
-/// Let a strip of scrolled content fade out at the edges of its view instead of being cut off.
-/// `scroller` moves the strips and is as high as all of them together, `view` is the height that shows.
 pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, view: f32, soft: f32) -> Result<()> {
     let c = &gfx.compositor;
     let g = c.CreateLinearGradientBrush()?;
@@ -365,7 +351,6 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, view: f32, soft: 
         e.SetReferenceParameter(h!("p"), &strip.visual)?;
         Ok(e)
     };
-    // Nothing fades at an end that has been reached.
     let top = format!("Clamp(-s.Offset.Y, 0, {soft}) / {view}");
     let bottom = format!("1 - Clamp(s.Size.Y - {view} + s.Offset.Y, 0, {soft}) / {view}");
     for (a, at) in [(0.0, None), (1.0, Some(top)), (1.0, Some(bottom)), (0.0, None)] {
@@ -383,7 +368,6 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, view: f32, soft: 
     strip.visual.SetBrush(&b)
 }
 
-/// The blinking line in a text field.
 pub struct Caret {
     pub visual: SpriteVisual,
 }
@@ -393,7 +377,6 @@ impl Caret {
         visual.SetBrush(&gfx.compositor.CreateColorBrushWithColor(ui_color(col))?)?;
         Ok(Caret { visual })
     }
-    /// Every move starts the blink over, so it is always visible while typing.
     pub fn place(&self, r: Rect) -> Result<()> {
         self.visual.SetOffset(v3(r.x.round(), r.y.round()))?;
         self.visual.SetSize(v2(r.w.max(1.0).round(), r.h.round()))?;
@@ -409,7 +392,6 @@ impl Caret {
     }
 }
 
-/// How far the pointer reaches: icons near it grow. One per bar.
 pub struct Lens {
     pub props: CompositionPropertySet,
 }
@@ -420,7 +402,6 @@ impl Lens {
         props.InsertScalar(h!("k"), 0.0)?;
         Ok(Lens { props })
     }
-    /// Let a visual centred at `x` (in the lens' coordinates) grow up to `max` times.
     pub fn attach(&self, v: &Visual, reach: f32, max: f32) -> Result<()> {
         let c = v.Compositor()?;
         let near = "Max(0, 1 - Abs(this.Target.Offset.X + this.Target.Size.X / 2 - l.x) / r)";
@@ -433,7 +414,6 @@ impl Lens {
     pub fn follow(&self, x: f32) -> Result<()> {
         self.props.InsertScalar(h!("x"), x)
     }
-    /// 1 while the pointer is over the bar, 0 otherwise.
     pub fn strength(&self, k: f32, time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;
         let a = c.CreateScalarKeyFrameAnimation()?;

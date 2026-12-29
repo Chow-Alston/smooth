@@ -1,4 +1,3 @@
-//! What was copied, newest first: texts, files, pictures, codes from messages.
 use crate::color::Color;
 use crate::i18n::tr;
 use crate::search::plain;
@@ -7,8 +6,6 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-/// The clipboard can report the same capture more than once. Use the stash's
-/// content identity, never a global cooldown that would swallow different shots.
 #[derive(Default)]
 pub struct ShotOffers(Option<(u64, Instant)>);
 
@@ -30,22 +27,16 @@ impl ShotOffers {
 pub enum StashKind {
     Text(String),
     Files(Vec<String>),
-    /// A PNG in the stash folder.
     Image(String),
-    Code {
-        code: String,
-        from: String,
-    },
+    Code { code: String, from: String },
 }
 
-/// What is known about a picture besides its name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Picture {
     pub w: u32,
     pub h: u32,
     pub bytes: u64,
-    /// Taken of the screen, and not copied from somewhere.
     pub shot: bool,
 }
 
@@ -61,7 +52,6 @@ pub struct StashItem {
     pub picture: Option<Picture>,
 }
 
-/// A part of the list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
     #[default]
@@ -75,7 +65,6 @@ impl Sort {
 }
 
 impl StashItem {
-    /// The picture that stands for it: itself, or the first one among copied files.
     pub fn face(&self) -> Option<&str> {
         match &self.kind {
             StashKind::Image(p) => Some(p),
@@ -86,27 +75,23 @@ impl StashItem {
     pub fn shot(&self) -> bool {
         self.picture.is_some_and(|p| p.shot)
     }
-    /// The address, when the text is nothing else.
     pub fn link(&self) -> Option<&str> {
         let StashKind::Text(t) = &self.kind else { return None };
         let t = t.trim();
         let web = ["https://", "http://"].iter().any(|s| t.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)));
         (web && t.len() > 10 && !t.contains(char::is_whitespace)).then_some(t)
     }
-    /// The colour, when the text is `#rrggbb` and nothing else.
     pub fn color(&self) -> Option<Color> {
         let StashKind::Text(t) = &self.kind else { return None };
         let t = t.trim();
         (t.len() == 7 && t.starts_with('#')).then(|| Color::parse(t)).flatten()
     }
-    /// The beginning of a text in one line.
     pub fn line(&self) -> String {
         let t = match &self.kind {
             StashKind::Text(t) => t,
             StashKind::Code { code, .. } => code,
             _ => return String::new(),
         };
-        // Someone may have copied a book.
         let head: String = t.trim_start().chars().take(400).collect();
         head.split_whitespace().collect::<Vec<_>>().join(" ")
     }
@@ -118,7 +103,6 @@ impl StashItem {
             Sort::Files => matches!(self.kind, StashKind::Files(_)),
         }
     }
-    /// What a search looks through.
     fn words(&self) -> String {
         const FAR: usize = 20_000;
         let mut t = match &self.kind {
@@ -145,7 +129,6 @@ impl StashItem {
             _ => 0,
         }
     }
-    /// Something that is worthless in a few minutes, and nobody's business.
     fn passing(&self) -> bool {
         matches!(self.kind, StashKind::Code { .. }) && !self.pinned
     }
@@ -154,10 +137,8 @@ impl StashItem {
     }
 }
 
-/// How long a picture that is on no list stays. The list may have been lost, and somebody may bring it back.
 const STRAY: Duration = Duration::from_secs(30 * 86400);
 
-/// The names in the paths of a list, to compare folders with. Not whole paths: everything may have been moved.
 pub fn names(items: &[StashItem]) -> HashSet<String> {
     let paths = items.iter().flat_map(|i| match &i.kind {
         StashKind::Image(p) => std::slice::from_ref(p),
@@ -166,8 +147,6 @@ pub fn names(items: &[StashItem]) -> HashSet<String> {
     });
     paths.flat_map(|p| p.split(['\\', '/'])).map(str::to_lowercase).collect()
 }
-/// Pictures in the stash folder `dir` that are on no list, each a file or the folder it has for itself.
-/// `lost` is where a list goes that could not be read.
 pub fn strays(dir: &Path, names: &HashSet<String>, lost: &Path, now: SystemTime) -> Vec<PathBuf> {
     let old = |p: &Path| p.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|d| d > STRAY);
     if lost.exists() && !old(lost) {
@@ -177,22 +156,17 @@ pub fn strays(dir: &Path, names: &HashSet<String>, lost: &Path, now: SystemTime)
         let sum = name.strip_suffix(".png").unwrap_or(name);
         sum.len() == 16 && sum.bytes().all(|b| b.is_ascii_hexdigit()) && !names.contains(name)
     };
-    // Not through a link: what is behind it lies elsewhere.
     let all = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()));
     all.filter(|e| ours(&e.file_name().to_string_lossy().to_lowercase())).map(|e| e.path()).filter(|p| old(p)).collect()
 }
 
-/// Is this file a picture, by its name?
 pub fn is_picture(path: &str) -> bool {
     let end = path.rsplit(['\\', '/']).next().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
     matches!(end.as_deref(), Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "avif" | "ico"))
 }
 
-/// Did a picture on the clipboard come from a program that takes screenshots? Windows does some of it
-/// through helpers; for those `keys` counts, the seconds since the keys for a screenshot were pressed.
 pub fn is_shot(program: &str, keys: Option<u64>) -> bool {
     let p = program.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-    // `snow_shot` in one version, `snowshot` in another.
     let p = p.strip_suffix(".exe").unwrap_or(&p).replace(['-', '_', ' '], "");
     const TAKERS: [&str; 18] = [
         "snippingtool",
@@ -226,25 +200,20 @@ pub struct Stash {
     next: u64,
 }
 
-/// Login codes are never written down, unless somebody pinned one.
 fn lasting<S: Serializer>(items: &[StashItem], s: S) -> Result<S::Ok, S::Error> {
     s.collect_seq(items.iter().filter(|i| !i.passing()))
 }
 
 impl Stash {
-    /// How many are kept, not counting pinned ones: pictures, and everything else.
     pub const PICTURES: usize = 60;
     pub const OTHERS: usize = 150;
-    /// How much all of them may take.
     const PICTURE_BYTES: u64 = 400_000_000;
     const TEXT_BYTES: u64 = 1_500_000;
 
-    /// The same thing copied again moves up. Returns image files that fell out.
     pub fn push(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
         let mut new = match self.items.iter().position(|x| x.kind == kind) {
             Some(i) => self.items.remove(i),
             None => {
-                // The number may be missing in the file, and two things must not have the same.
                 self.next = self.items.iter().map(|i| i.id).fold(self.next, u64::max) + 1;
                 StashItem { id: self.next, at, pinned: false, kind, picture: None }
             }
@@ -257,7 +226,6 @@ impl Stash {
         self.items.insert(0, new);
         self.trim(image)
     }
-    /// Let go of the oldest ones of a kind while there are too many. The newest always stays.
     fn trim(&mut self, image: bool) -> Vec<String> {
         let (most, bytes) = if image { (Self::PICTURES, Self::PICTURE_BYTES) } else { (Self::OTHERS, Self::TEXT_BYTES) };
         let mut gone = vec![];
@@ -278,19 +246,16 @@ impl Stash {
         self.items = keep;
         images(&gone)
     }
-    /// Older versions wrote login codes down. True if there were any.
     pub fn forget_codes(&mut self) -> bool {
         let n = self.items.len();
         self.items.retain(|i| !i.passing());
         self.items.len() < n
     }
-    /// Pinned things survive.
     pub fn clear(&mut self) -> Vec<String> {
         let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|i| i.pinned);
         self.items = keep;
         images(&gone)
     }
-    /// What fits a query, pinned ones first, then the newest. Every word has to be in there somewhere.
     pub fn find(&self, query: &str, sort: Sort) -> Vec<u64> {
         let words: Vec<String> = query.split_whitespace().map(plain).collect();
         let mut v: Vec<&StashItem> = self.items.iter().filter(|i| i.is(sort)).collect();
@@ -328,7 +293,6 @@ mod tests {
             std::fs::write(dir.join(f), "x").unwrap();
         }
         let mut s = Stash::default();
-        // The folder has another name by now.
         s.push(StashKind::Image(format!(r"D:\Old\stash\{}\Picture.png", known.to_uppercase())), 1, None);
         let (names, lost) = (names(&s.items), dir.join("stash.bad"));
         let gone = |days: u64| {
@@ -338,7 +302,6 @@ mod tests {
         };
         assert!(gone(29).is_empty());
         assert_eq!(gone(31), ["00000000000000aa.png", stray]);
-        // The list was lost only now, whatever the age of the pictures.
         std::fs::File::create(&lost).unwrap().set_modified(SystemTime::now() + Duration::from_secs(20 * 86400)).unwrap();
         assert!(gone(31).is_empty());
         assert_eq!(gone(51).len(), 2);
@@ -468,7 +431,6 @@ mod tests {
         for (program, keys, is) in [
             (r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch\SnippingTool\SnippingTool.exe", None, true),
             ("ShareX.exe", None, true),
-            // It has changed its name from one version to the next.
             (r"C:\Program Files\Snow Shot\snowshot.exe", None, true),
             (r"C:\Program Files\Snow Shot\bin\snow_shot.exe", None, true),
             ("snow_shot_mini.exe", None, true),
@@ -478,7 +440,6 @@ mod tests {
             ("", Some(60), true),
             ("", Some(61), false),
             ("", None, false),
-            // Someone pressed the keys, gave up, and copied a picture from a page.
             ("msedge.exe", Some(5), false),
         ] {
             assert_eq!(is_shot(program, keys), is, "{program}");

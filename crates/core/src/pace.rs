@@ -25,8 +25,6 @@ impl Area {
     }
 }
 
-/// When the glass has to be made again after a change of the look. That takes longer than a frame,
-/// and a slider asks many times a second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Redress {
     Never,

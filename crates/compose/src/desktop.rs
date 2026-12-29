@@ -29,7 +29,6 @@ const MARGIN: f32 = 24.0;
 const SWING: f32 = 0.15;
 const EVEN: f32 = 9.0;
 const PATIENCE: Duration = Duration::from_millis(400);
-/// How far glass may grow before there is a picture of more.
 const SLACK: f32 = 192.0;
 
 static PICTURES: AtomicU64 = AtomicU64::new(0);
@@ -144,11 +143,7 @@ pub struct Scene {
     sheets: Rc<RefCell<Known>>,
 }
 
-/// The whole screen as the glass sees it, sharp and below that blurred, made once for all
-/// pieces of glass. The compositor would blur it again for each of them, so they get a finished
-/// picture as soon as there is one.
 pub(crate) struct Sheet {
-    /// Where the corners of the sharp and the blurred one are on the screen, in pixels.
     pub place: CompositionPropertySet,
     stage: ContainerVisual,
     halves: [Half; 2],
@@ -165,7 +160,6 @@ impl Sheet {
     pub fn surface(&self) -> ICompositionSurface {
         self.shown.borrow().clone()
     }
-    /// Give these brushes every later picture, for as long as the result lives.
     pub fn serve(&self, brushes: Vec<CompositionSurfaceBrush>) -> Rc<Vec<CompositionSurfaceBrush>> {
         let brushes = Rc::new(brushes);
         self.users.borrow_mut().push(Rc::downgrade(&brushes));
@@ -213,7 +207,6 @@ impl Sheet {
     }
 }
 
-/// A part of the screen in pixels of a sheet, never more than all of it.
 fn small(part: Rect, whole: Rect) -> Rect {
     let r = part.inset(-SLACK, -SLACK);
     let (x, y) = ((r.x / SHRINK).floor().max(whole.x), (r.y / SHRINK).floor().max(whole.y));

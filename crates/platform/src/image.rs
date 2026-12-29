@@ -1,4 +1,3 @@
-//! Pictures in and out of memory: icons, files, bitmaps.
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -6,7 +5,6 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Premultiplied BGRA.
 #[derive(Clone, PartialEq)]
 pub struct Pixels {
     pub w: u32,
@@ -23,7 +21,6 @@ impl Pixels {
     pub fn rgba(&self) -> Vec<u8> {
         self.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()
     }
-    /// Shrink by averaging; used for colour extraction and blurring.
     pub fn shrink(&self, w: u32, h: u32) -> Pixels {
         let (w, h) = (w.clamp(1, self.w.max(1)), h.clamp(1, self.h.max(1)));
         let mut out = Vec::with_capacity((w * h * 4) as usize);
@@ -45,7 +42,6 @@ impl Pixels {
         }
         Pixels { w, h, bgra: out }
     }
-    /// Three box passes: close to a Gaussian and fast.
     pub fn blur(&mut self, radius: usize) {
         let (w, h) = (self.w as usize, self.h as usize);
         if w == 0 || h == 0 || radius == 0 {
@@ -75,9 +71,7 @@ impl Pixels {
 pub(crate) fn wic() -> Result<IWICImagingFactory> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
 }
-/// The most pixels one picture may have, which is half a gigabyte. A file of a few bytes can claim to be any size.
 pub(crate) const MOST_PIXELS: usize = 128 << 20;
-/// Room for so many pixels, or an error where the program would otherwise end.
 fn room(w: u32, h: u32) -> Result<Vec<u8>> {
     let n = w as usize * h as usize;
     let mut b = vec![];
@@ -119,12 +113,10 @@ fn copy_out(f: &IWICImagingFactory, src: &IWICBitmapSource, size: impl Fn(u32, u
         Ok(Pixels { w, h, bgra })
     }
 }
-/// Decode a picture file, scaled down so that its longer side is at most `max` (0: as it is).
 pub fn load(path: &str, max: u32) -> Result<Pixels> {
     unsafe {
         let f = wic()?;
         let d = f.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
-        // Icon files hold several sizes; take the biggest.
         let mut best: Option<(u32, IWICBitmapFrameDecode)> = None;
         for i in 0..d.GetFrameCount()?.min(16) {
             let fr = d.GetFrame(i)?;
@@ -141,7 +133,6 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     decode_to(bytes, within(max))
 }
-/// Decode a picture scaled so that it just covers `w`×`h`.
 pub fn decode_over(bytes: &[u8], w: u32, h: u32) -> Result<Pixels> {
     decode_to(bytes, |iw, ih| {
         let k = (w as f64 / iw as f64).max(h as f64 / ih as f64);
@@ -180,7 +171,6 @@ pub fn save_png(path: &std::path::Path, p: &Pixels) -> Result<()> {
     }
 }
 
-/// Pixels of a GDI bitmap. Frees nothing.
 pub fn from_hbitmap(b: HBITMAP) -> Option<Pixels> {
     unsafe {
         let mut m = BITMAP::default();
@@ -217,7 +207,6 @@ pub fn from_hicon(icon: HICON) -> Option<Pixels> {
         let _ = DeleteObject(i.hbmMask.into());
         let mut p = color?;
         if p.bgra.as_chunks::<4>().0.iter().all(|q| q[3] == 0) {
-            // An old icon without alpha: the mask says what is transparent.
             let m = mask?;
             for (q, m) in p.bgra.as_chunks_mut::<4>().0.iter_mut().zip(m.bgra.as_chunks::<4>().0) {
                 q[3] = if m[0] == 0 { 255 } else { 0 };
@@ -227,7 +216,6 @@ pub fn from_hicon(icon: HICON) -> Option<Pixels> {
         Some(p)
     }
 }
-/// An icon drawn in black for a light taskbar, with light and dark exchanged; `None` for any other. Colours stay.
 pub fn for_dark(p: &Pixels) -> Option<Pixels> {
     let (mut all, mut dark, mut light, mut seen) = (0u32, 0, 0, 0);
     for q in p.bgra.as_chunks::<4>().0 {
@@ -237,7 +225,6 @@ pub fn for_dark(p: &Pixels) -> Option<Pixels> {
         light += if least * 5 > a * 3 { a } else { 0 };
         seen += if most * 5 > a * 2 { a } else { 0 };
     }
-    // White on black can be seen already, and so can colours on a black tile. A tile fills most of the square.
     let tile = all / 255 * 10 > p.w * p.h * 7 && seen * 20 > all;
     if dark * 2 < all || light * 10 > all || tile || all == 0 {
         return None;
@@ -252,7 +239,6 @@ pub fn for_dark(p: &Pixels) -> Option<Pixels> {
     }
     Some(out)
 }
-/// Trim transparent margins, so icons from different sources end up the same size.
 pub fn trim(p: Pixels) -> Pixels {
     let (w, h) = (p.w as usize, p.h as usize);
     let on = |x: usize, y: usize| p.bgra[(y * w + x) * 4 + 3] > 12;
@@ -267,7 +253,6 @@ pub fn trim(p: Pixels) -> Pixels {
     if x1 <= x0 {
         return p;
     }
-    // Keep it square and centred.
     let s = (x1 - x0).max(y1 - y0);
     if s * 100 >= w.max(h) * 92 {
         return p;
@@ -302,7 +287,6 @@ mod tests {
         assert_eq!((t.w, t.h), (16, 16));
         assert_eq!(t.bgra.as_chunks::<4>().0.iter().filter(|q| q[3] == 255).count(), 8 * 16);
     }
-    /// A picture of a few bytes that says it is this big, and has nothing in it.
     fn claims(w: u32, h: u32) -> Vec<u8> {
         let crc = |b: &[u8]| !b.iter().fold(!0u32, |c, x| (0..8).fold(c ^ *x as u32, |c, _| if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 }));
         let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
@@ -320,7 +304,6 @@ mod tests {
         std::thread::spawn(|| {
             unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
             assert_eq!(decode(&claims(300, 200), 0).map(|p| (p.w, p.h, p.bgra.len())).unwrap(), (300, 200, 240_000));
-            // The first was 1.6 GB, the second more than CopyPixels can be told.
             for (w, h) in [(20_000, 20_000), (34_000, 32_000)] {
                 assert!(decode(&claims(w, h), 0).is_err(), "{w}x{h}");
             }

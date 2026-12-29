@@ -1,4 +1,3 @@
-//! The panels that open above the smaller islands.
 use super::bar::*;
 use super::charge::{devices, DEVICE};
 use crate::state::*;
@@ -15,7 +14,6 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
-/// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
@@ -162,7 +160,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
-/// The apps there was no room for on the bar.
 fn more_apps(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let tasks = st.tasks_on(ui.ctx.monitor);
@@ -197,7 +194,6 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     ui.text(what, rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
 }
 
-/// Small loads with a digit after the point, or everything would be 0%.
 fn share(v: f32) -> String {
     let p = v * 100.0;
     smooth_core::i18n::percent(if p < 9.95 { tenths(p as f64) } else { format!("{p:.0}") })
@@ -237,7 +233,6 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     a.cut_top(10.0);
     let hours = a.cut_top(92.0);
     ui.card(hours);
-    // `10:00 p. m.` is wider than a column.
     let size = 10.8 * ((hours.w - 16.0) / 7.0 / (ui.p.measure(&st.clock(22 * 60), 10.8, 400) + 5.0)).min(1.0);
     for (r, (h, t, s, rain)) in hours.inset(8.0, 8.0).columns(7, 0.0).into_iter().zip(w.hours.iter().step_by(2)) {
         ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y, r.w, 16.0), size, 400, c.faint);
@@ -273,7 +268,6 @@ fn sky_name(s: smooth_core::feeds::Sky) -> &'static str {
     }
 }
 
-/// What a limit is on, in words.
 pub fn window_name(w: &Window) -> String {
     match w.length / DAY {
         _ if !w.label.is_empty() => &w.label,
@@ -284,7 +278,6 @@ pub fn window_name(w: &Window) -> String {
     }
     .to_string()
 }
-/// The accounts of the panel.
 fn plans(st: &State) -> impl Iterator<Item = &Plan> {
     st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
 }
@@ -292,7 +285,6 @@ const GAP: f32 = 10.0;
 const HEAD: f32 = 30.0;
 const LIMIT: f32 = 44.0;
 const LINE: f32 = 20.0;
-/// The worst that is about to happen to an account.
 fn trouble(p: &Plan, now: i64) -> Option<String> {
     let soon = p.windows.iter().filter(|w| w.used < 99.5).filter_map(|w| Some((w.runs_out(now)?, w)));
     soon.min_by_key(|s| s.0).map(|(s, w)| format!("{}: {}", window_name(w), tr("at this pace runs out in {}").replace("{}", &span(s))))
@@ -302,8 +294,6 @@ fn plan_height(p: &Plan, now: i64) -> f32 {
     26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE
 }
 fn plans_height(st: &State) -> f32 {
-    // The scroll extent and the space reserved by size() must agree. A gap
-    // belongs between cards, never after the last one.
     let now = utc(st);
     plans(st).enumerate().map(|(i, p)| plan_height(p, now) + if i == 0 { 0.0 } else { GAP }).sum()
 }
@@ -334,7 +324,6 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
     h.h = 22.0;
     let own = own_color(st, &c, p);
-    // The program of that service lends its icon, if it is here.
     let app = program(&st.apps, &p.maker);
     let icon = h.cut_left(22.0);
     match app {
@@ -374,7 +363,6 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         if shown > 0.0 {
             ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(7.0), 7.0), 3.5, u.fill);
         }
-        // Where an even pace would be by now.
         if let Some(g) = w.gone(now) {
             let x = bar.x + bar.w * st.cfg.ai.shown(g);
             ui.p.fill(rect(x.clamp(bar.x + 1.0, bar.right() - 3.0), bar.y - 2.0, 2.0, 11.0), 1.0, c.text.alpha(0.55));
@@ -393,7 +381,6 @@ fn github(ui: &mut Ui, mut a: Rect) {
     let user = &st.cfg.feeds.github;
     let profile = Act::Url(format!("https://github.com/{user}"));
     if !user.is_empty() {
-        // Also the way to see whether the name is right, as long as there is nothing else.
         let w = ui.p.measure(user, 12.5, 400) + 16.0;
         ui.spot(rect(a.right() + 8.0 - w, a.y, w, 24.0), tr("Open profile"), 8.0, profile.clone());
     }
@@ -426,7 +413,6 @@ fn github(ui: &mut Ui, mut a: Rect) {
 }
 fn streak(st: &State, today: Date) -> u64 {
     let n = |d: Date| st.github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
-    // Today does not break the streak until it is over.
     let start = if n(today) > 0 { 0 } else { 1 };
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
 }
@@ -489,7 +475,6 @@ fn screen(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// A preview represents the whole app. Never guess between two sessions or use the current player as a fallback.
 fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
     if !st.cfg.home.media || st.players.is_empty() {
         return None;
@@ -500,7 +485,6 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
     (matches.next().is_none() && (p.can_prev || p.can_play_pause || p.can_next)).then_some(p)
 }
 
-/// All windows of one app, as live pictures.
 fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
     let mut area = ui.p.area();
@@ -524,7 +508,6 @@ fn app_windows(ui: &mut Ui, id: &str) {
         preview(ui, w, r, true, player);
     }
 }
-/// The name of a window and what it looks like now. `closes`: with a button for that.
 fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
     let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
     let x = h.cut_right(26.0);
@@ -547,7 +530,6 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
                 return;
             }
         }
-        // The window manager keeps the last picture of it, which covers this. One that was never open has none.
         if let Some(id) = ui.st.owner.get(&w.hwnd) {
             ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
         }
@@ -714,7 +696,6 @@ mod tests {
         st.wins.iter_mut().for_each(|w| w.minimized = true);
         assert!(!open.is_empty());
         assert_eq!(shown(&st), open);
-        // The cover of what plays says more than the window did.
         let app = st.wins[0].aumid.clone();
         st.players[1].app = app.clone();
         st.cover = Some((std::sync::Arc::new(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }), smooth_compose::Bitmap::new(1, 1, vec![255; 4]), vec![]));

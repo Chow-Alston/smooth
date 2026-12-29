@@ -1,5 +1,3 @@
-//! Bluetooth devices: what each one is, and which of the batteries Windows knows belongs to it.
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DeviceKind {
     #[default]
@@ -18,23 +16,18 @@ pub struct Bluetooth {
     pub connected: bool,
     pub battery: Option<u8>,
     pub kind: DeviceKind,
-    /// Its number in Windows; 0 if it has none.
     pub container: u128,
-    /// Whether it can be asked to connect. Whatever makes no sound decides that for itself.
     pub audio: bool,
 }
 
-/// One way a device is paired. Many are there twice, once for each sort of Bluetooth.
 #[derive(Clone, Debug, Default)]
 pub struct Paired {
     pub name: String,
     pub connected: bool,
     pub low_energy: bool,
-    /// The same number on everything that belongs to one device; 0 if Windows does not know.
     pub container: u128,
     pub kind: DeviceKind,
 }
-/// A battery, with the name and the number of what it was found on.
 #[derive(Clone, Debug, Default)]
 pub struct Level {
     pub name: String,
@@ -42,13 +35,11 @@ pub struct Level {
     pub percent: u8,
 }
 
-/// The kind of a device from the numbers it introduces itself with: its class, or its appearance with low energy.
 pub fn kind(class: Option<(u16, u16)>, appearance: Option<u16>) -> DeviceKind {
     match class {
         Some((2, _)) => return DeviceKind::Phone,
         Some((4, 5 | 7 | 8 | 10)) => return DeviceKind::Speaker,
         Some((4, _)) => return DeviceKind::Headphones,
-        // The upper two bits say keyboard or mouse. One that is both counts as a keyboard.
         Some((5, m)) if m & 0x10 != 0 => return DeviceKind::Keyboard,
         Some((5, m)) if m & 0x20 != 0 => return DeviceKind::Mouse,
         Some((5, m)) if matches!(m & 0xF, 1 | 2) => return DeviceKind::Gamepad,
@@ -65,12 +56,9 @@ pub fn kind(class: Option<(u16, u16)>, appearance: Option<u16>) -> DeviceKind {
     }
 }
 
-/// Every device once, those that are connected first. `sound` are the outputs and microphones that belong to one of them, and
-/// whether each is there right now.
 pub fn devices(paired: Vec<Paired>, levels: &[Level], sound: &[(u128, bool)]) -> Vec<Bluetooth> {
     let mut all: Vec<(Bluetooth, Vec<Paired>)> = vec![];
     for p in paired.into_iter().filter(|p| !p.name.is_empty()) {
-        // Two of the same name are one device only if each is of the other sort. Otherwise somebody has two of a model.
         let same = |o: &Paired| p.container != 0 && o.container == p.container || o.name == p.name && o.low_energy != p.low_energy;
         match all.iter_mut().find(|(_, ways)| ways.iter().any(same) && !ways.iter().any(|o| o.low_energy == p.low_energy)) {
             Some((d, ways)) => {
@@ -89,13 +77,11 @@ pub fn devices(paired: Vec<Paired>, levels: &[Level], sound: &[(u128, bool)]) ->
         d.container = ends.first().map(|e| e.0).or(numbers().next()).unwrap_or(0);
         d.audio = !ends.is_empty();
         if d.audio {
-            // Only the sound tells whether headphones are connected: the other half of them may stay with us without it.
             d.connected = ends.iter().any(|e| e.1);
         }
     }
     for l in levels.iter().filter(|l| l.percent <= 100) {
         let here = |(d, ways): &(Bluetooth, Vec<Paired>)| d.connected && ways.iter().any(|p| l.container != 0 && p.container == l.container);
-        // Some are only known by a name that begins like that of the device.
         let at = all.iter().position(here).or_else(|| {
             let like = all.iter().enumerate().filter(|(_, (d, _))| d.connected && d.battery.is_none() && l.name.starts_with(&d.name));
             like.max_by_key(|(_, (d, _))| d.name.len()).map(|(i, _)| i)
@@ -109,7 +95,6 @@ pub fn devices(paired: Vec<Paired>, levels: &[Level], sound: &[(u128, bool)]) ->
     all
 }
 
-/// Those with a ring on the bar. There is room for three, and what is nearly empty matters most.
 pub fn rings(devices: &[Bluetooth]) -> Vec<(&Bluetooth, u8)> {
     let mut all: Vec<_> = devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?))).collect();
     while all.len() > 3 {
@@ -158,7 +143,6 @@ mod tests {
     }
     #[test]
     fn headphones_are_connected_when_their_sound_is() {
-        // Paired both ways, and one of them stays connected without any sound. The others have a number for each way.
         let all = vec![paired("Buds", 1, false, false), paired("Buds", 1, true, true), paired("Mouse", 2, true, true), paired("Big", 3, true, false), paired("Big", 4, false, true)];
         let v = devices(all, &[], &[(1, false), (1, false), (4, false), (4, true), (0, true)]);
         assert_eq!(v.iter().map(|d| (d.container, d.audio, d.connected)).collect::<Vec<_>>(), [(4, true, true), (2, false, true), (1, true, false)]);

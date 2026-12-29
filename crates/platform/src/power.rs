@@ -1,4 +1,3 @@
-//! Battery, power modes and plans, screen brightness.
 use crate::Post;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -24,7 +23,6 @@ pub struct Battery {
 pub fn battery() -> Option<Battery> {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s).ok()? };
-    // 128: no battery; 255: unknown.
     (s.BatteryFlag & 128 == 0 && s.BatteryFlag != 255 && s.BatteryLifePercent <= 100).then_some(Battery {
         percent: s.BatteryLifePercent,
         charging: s.BatteryFlag & 8 != 0,
@@ -62,8 +60,6 @@ fn active_plan() -> Option<GUID> {
         Some(g)
     }
 }
-/// Every plan is of one of three kinds, also those of its maker: saving, fast or balanced. Only the last has modes, but
-/// asked for the mode of another one Windows says "balanced".
 fn takes_modes(plan: &GUID) -> bool {
     let mut kind = BALANCED;
     unsafe {
@@ -78,8 +74,6 @@ fn takes_modes(plan: &GUID) -> bool {
 
 type Read = unsafe extern "system" fn(*mut GUID) -> u32;
 type Write = unsafe extern "system" fn(*const GUID) -> u32;
-/// What reads and writes the mode, belonging together. Newer versions of Windows remember one for the mains and one for
-/// the battery, and what is in effect may be another: reading that would undo every choice in the interface.
 fn modes() -> Option<(Read, Write)> {
     let own = match ac_plugged().unwrap_or(true) {
         true => (s!("PowerGetUserConfiguredACPowerMode"), s!("PowerSetUserConfiguredACPowerMode")),
@@ -90,7 +84,6 @@ fn modes() -> Option<(Read, Write)> {
         Some((std::mem::transmute::<unsafe extern "system" fn() -> isize, Read>(powrprof(get)?), std::mem::transmute::<unsafe extern "system" fn() -> isize, Write>(powrprof(set)?)))
     })
 }
-/// The slider in Windows' power settings. `None` when the current plan has no modes.
 pub fn mode() -> Option<Mode> {
     let mut g = GUID::zeroed();
     (active_plan().is_some_and(|p| takes_modes(&p)) && unsafe { modes()?.0(&mut g) } == 0).then_some(match g {
@@ -143,7 +136,6 @@ pub enum Pick {
     Mode(Mode),
     Plan(u128),
 }
-/// Sets and tells the mode and the plans away from the interface: Windows takes a third of a second to say which mode is on.
 pub fn schemes(post: Post<(Option<Mode>, Vec<Plan>)>) -> Sender<Pick> {
     let (tx, rx) = channel::<Pick>();
     crate::util::thread("schemes", move || {
@@ -157,7 +149,6 @@ pub fn schemes(post: Post<(Option<Mode>, Vec<Plan>)>) -> Sender<Pick> {
                 }
             }
             let now = (mode(), plans());
-            // What was picked meanwhile makes this answer an old one.
             next = rx.try_recv().ok();
             if next.is_none() {
                 post(now);
@@ -168,7 +159,6 @@ pub fn schemes(post: Post<(Option<Mode>, Vec<Plan>)>) -> Sender<Pick> {
     tx
 }
 
-/// One screen whose brightness can be changed, 0–1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Screen {
     pub monitor: isize,
@@ -205,7 +195,6 @@ fn panel_level(b: [u8; 3], plugged: Option<bool>) -> f32 {
     };
     raw.min(100) as f32 / 100.0
 }
-/// The laptop's own panel.
 fn panel(set: Option<f32>) -> Option<f32> {
     unsafe {
         let h = CreateFileW(w!(r"\\.\LCD"), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, Default::default(), None).ok()?;
@@ -223,7 +212,6 @@ fn panel(set: Option<f32>) -> Option<f32> {
         r
     }
 }
-/// A monitor on a cable, through DDC/CI. Each call takes tens of milliseconds.
 fn external(m: isize, set: Option<f32>) -> Option<f32> {
     unsafe {
         let m = HMONITOR(m as _);
@@ -248,11 +236,9 @@ fn external(m: isize, set: Option<f32>) -> Option<f32> {
     }
 }
 
-/// Is a screen wired into the computer itself, going by how Windows says it is connected?
 fn built_in(t: DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY) -> bool {
     [DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED].contains(&t)
 }
-/// The names (`\\.\DISPLAY1`) of the screens in use that are built in. `None` when Windows does not say.
 fn built_in_names() -> Option<Vec<String>> {
     unsafe {
         let (mut np, mut nm) = (0, 0);
@@ -274,7 +260,6 @@ fn built_in_names() -> Option<Vec<String>> {
         Some(out)
     }
 }
-/// The monitor that is the laptop's own panel. It need not be the main one: with a big screen on the desk it seldom is.
 fn own_panel(all: &[crate::util::Monitor], names: Option<&[String]>) -> Option<isize> {
     match names {
         Some(n) => all.iter().find(|m| n.contains(&m.name)).map(|m| m.id),
@@ -282,8 +267,6 @@ fn own_panel(all: &[crate::util::Monitor], names: Option<&[String]>) -> Option<i
     }
 }
 
-/// Windows counts the brightness of ordinary content on an HDR screen in thousandths of 80 nits.
-/// Its own slider has a hundred steps, from 80 to 480 nits.
 const DIMMEST: u32 = 1000;
 const STEP: u32 = 50;
 fn level_of(white: u32) -> f32 {
@@ -293,7 +276,6 @@ fn white_of(level: f32) -> u32 {
     DIMMEST + STEP * (level.clamp(0.0, 1.0) * 100.0).round() as u32
 }
 
-/// `DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`, which tells HDR from a wide range of colours.
 #[repr(C)]
 struct ColorInfo {
     header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
@@ -310,14 +292,12 @@ struct SetWhite {
 }
 const COLOR_INFO: i32 = 15;
 const HDR: u32 = 2;
-/// Not documented, though Twinkle Tray uses it too. So the answer is always checked.
 const SET_WHITE: i32 = 0xFFFF_FFEE_u32 as i32;
 static REFUSED: AtomicBool = AtomicBool::new(false);
 
 fn header<T>(kind: i32, t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> DISPLAYCONFIG_DEVICE_INFO_HEADER {
     DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_TYPE(kind), size: size_of::<T>() as u32, adapterId: t.adapterId, id: t.id }
 }
-/// Whether a target shows HDR right now. Versions of Windows without the newer question only know "advanced colour".
 fn shows_hdr(t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> bool {
     unsafe {
         let mut c = ColorInfo { header: header::<ColorInfo>(COLOR_INFO, t), flags: 0, encoding: 0, bits: 0, mode: 0 };
@@ -329,7 +309,6 @@ fn shows_hdr(t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> bool {
         DisplayConfigGetDeviceInfo(&mut c.header) == 0 && c.Anonymous.value & 2 != 0
     }
 }
-/// The targets behind a screen on a cable that shows HDR; more than one when it is duplicated.
 fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
     let Some(screen) = crate::util::monitors().into_iter().find(|s| s.id == m) else { return vec![] };
     unsafe {
@@ -352,12 +331,9 @@ fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
             let mut s = DISPLAYCONFIG_SOURCE_DEVICE_NAME { header, ..Default::default() };
             DisplayConfigGetDeviceInfo(&mut s.header) == 0 && crate::util::text(&s.viewGdiDeviceName) == screen.name
         };
-        // The panel of a laptop keeps its own brightness, with HDR too.
         paths.iter().filter(|p| here(p)).map(|p| p.targetInfo).filter(|t| !built_in(t.outputTechnology) && shows_hdr(t)).collect()
     }
 }
-/// A screen that shows HDR. Some of them take a brightness over the cable and then do nothing with it, so
-/// this is the one Windows has for ordinary content, as in Settings → Display → HDR.
 fn hdr(m: isize, set: Option<f32>) -> Option<f32> {
     if REFUSED.load(Ordering::Relaxed) {
         return None;
@@ -384,7 +360,6 @@ fn hdr(m: isize, set: Option<f32>) -> Option<f32> {
     out
 }
 
-/// The laptop panel is asked as such first; everything else only by way of its own cable, never by way of the panel.
 fn level(m: isize, own: Option<isize>, set: Option<f32>) -> Option<f32> {
     (own == Some(m)).then(|| panel(set)).flatten().or_else(|| hdr(m, set)).or_else(|| external(m, set))
 }
@@ -395,7 +370,6 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
         let mut screens: Vec<Screen> = vec![];
         let own = |all: &[crate::util::Monitor]| own_panel(all, built_in_names().as_deref());
         while let Ok(first) = rx.recv() {
-            // A dragged slider sends many values; only the last one for each screen matters.
             let (mut look, mut set) = (false, vec![]);
             for c in std::iter::once(first).chain(rx.try_iter()) {
                 match c {

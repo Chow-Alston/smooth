@@ -1,19 +1,12 @@
-//! What a notification says and shows, taken from its original text (XML).
-
-/// The words in it, one entry for each piece of text that is not empty. `values` are the names and words
-/// that Windows keeps beside the text, for the places where it only says `{name}`.
 pub fn lines(xml: &str, values: &[(String, String)]) -> Vec<String> {
     texts(xml, values).into_iter().filter(|(_, source)| !source).map(|(t, _)| t).collect()
 }
-/// Where it comes from, if it says so apart from the message. Browsers put the address of the website there.
 pub fn source(xml: &str, values: &[(String, String)]) -> Option<String> {
     let (t, _) = texts(xml, values).into_iter().find(|(_, source)| *source)?;
     Some(t.strip_prefix("www.").unwrap_or(&t).to_string())
 }
-/// Each piece of text, and whether it is the source.
 fn texts(xml: &str, values: &[(String, String)]) -> Vec<(String, bool)> {
     let mut out = vec![];
-    // Buttons and fields come after the visible part.
     let mut rest = xml;
     while let Some(i) = rest.find('<') {
         rest = &rest[i + 1..];
@@ -32,14 +25,12 @@ fn texts(xml: &str, values: &[(String, String)]) -> Vec<(String, bool)> {
         rest = tail;
         let words = value(text.trim(), values).unwrap_or(text.trim());
         if !words.is_empty() {
-            // However a file ends its lines, XML has only one way.
             let source = attr(tag, "placement").is_some_and(|p| p.eq_ignore_ascii_case("attribution"));
             out.push((words.replace("\r\n", "\n"), source));
         }
     }
     out
 }
-/// What a piece of text says, and what follows it. In CDATA everything is meant as it stands, also what looks like a tag.
 fn text_content(mut s: &str) -> Option<(String, &str)> {
     let mut out = String::new();
     loop {
@@ -59,12 +50,10 @@ fn text_content(mut s: &str) -> Option<(String, &str)> {
         };
     }
 }
-/// What `{name}` stands for. A name without a value is no name, but something in braces.
 fn value<'a>(words: &str, values: &'a [(String, String)]) -> Option<&'a str> {
     let name = words.strip_prefix('{')?.strip_suffix('}')?;
     values.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim())
 }
-/// A `>` inside of quotes does not end a tag.
 fn end_of_tag(s: &str) -> Option<usize> {
     let mut quote = None;
     s.char_indices().find_map(|(i, c)| {
@@ -78,14 +67,12 @@ fn end_of_tag(s: &str) -> Option<usize> {
     })
 }
 
-/// A picture shown beside the words, usually whoever wrote them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Face {
     pub path: String,
     pub round: bool,
 }
 
-/// The picture that stands in for the app's icon, if it is a file on this PC.
 pub fn face(xml: &str) -> Option<Face> {
     let mut rest = xml;
     while let Some(i) = rest.find("<image") {
@@ -99,8 +86,6 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
-/// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
-/// for the program that sent it.
 pub fn link(xml: &str) -> Option<String> {
     let rest = &xml[xml.find("<toast")? + 6..];
     let tag = &rest[..end_of_tag(rest)?];
@@ -109,7 +94,6 @@ pub fn link(xml: &str) -> Option<String> {
     }
     attr(tag, "launch").filter(|l| is_link(l))
 }
-/// Where a click on a notification of Claude leads: to the session that `group` or `tag` names.
 pub fn session(sender: &str, group: &str, tag: &str) -> Option<String> {
     let named = |s: &str| {
         let id = &s[s.find("local_")?..];
@@ -118,10 +102,8 @@ pub fn session(sender: &str, group: &str, tag: &str) -> Option<String> {
     };
     sender.starts_with("Claude_").then(|| named(group).or_else(|| named(tag))).flatten()
 }
-/// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
 fn is_link(s: &str) -> bool {
     let Some((scheme, _)) = s.split_once(':') else { return false };
-    // One letter is a drive.
     let named = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
     named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
 }
@@ -155,13 +137,11 @@ fn plain(s: &str) -> String {
             "amp" => Some('&'),
             n => n.strip_prefix('#').and_then(|n| n.strip_prefix(['x', 'X']).map_or_else(|| n.parse().ok(), |h| u32::from_str_radix(h, 16).ok())).and_then(char::from_u32),
         };
-        // Whatever it is instead stays as it is.
         out.push(c.unwrap_or('&'));
         rest = &rest[if c.is_some() { end + 1 } else { 1 }..];
     }
     out + rest
 }
-/// `C:\…` or `file:///C:/…`. Whatever would have to be fetched is left alone.
 fn file(src: &str) -> Option<String> {
     let p = match src.get(..5) {
         Some(f) if f.eq_ignore_ascii_case("file:") => decode(src[5..].trim_start_matches('/')),
@@ -204,7 +184,6 @@ mod tests {
             assert!(lines(x, &[]).iter().all(|l| l == "&"), "{x}");
         }
     }
-    /// As Chromium writes them.
     #[test]
     fn keeps_the_website_apart_from_the_message() {
         let of =
@@ -213,11 +192,9 @@ mod tests {
         assert_eq!(source(&of("www.instagram.com"), &[]).as_deref(), Some("instagram.com"));
         assert_eq!(source(&of("example.com:8080"), &[]).as_deref(), Some("example.com:8080"));
         assert_eq!(source(&of(""), &[]), None);
-        // Other programs name a source this way too.
         let sms = "<text placement = 'Attribution'>Via SMS</text><text>a</text>";
         assert_eq!((lines(sms, &[]), source(sms, &[]).as_deref()), (vec!["a".to_string()], Some("Via SMS")));
         assert_eq!(lines(r#"<text hint-placement="attribution">a</text><text placement="">b</text>"#, &[]), ["a", "b"]);
-        // What a website writes itself is no source.
         assert_eq!(source("<toast><visual><text>a</text><text>placement=\"attribution\"</text></visual></toast>", &[]), None);
     }
     #[test]
@@ -232,9 +209,7 @@ mod tests {
     fn puts_the_values_in() {
         let of = |words: &[&str]| words.iter().map(|w| format!("<text>{w}</text>")).collect::<String>();
         let values = [("title", "Ola & {body}"), ("body", " 1 &lt; 2\r\n3 "), ("none", "")].map(|(k, v)| (k.to_string(), v.to_string()));
-        // They are not XML, and nothing in them is a name again.
         assert_eq!(lines(&of(&["{title}", " {body} ", "{none}"]), &values), ["Ola & {body}", "1 &lt; 2\n3"]);
-        // Braces that somebody wrote stay.
         let own = ["{other}", "{Title}", "a {title}", "{}", "{", "}"];
         assert_eq!(lines(&of(&own), &values), own);
         assert_eq!(lines(&of(&["{title}"]), &[]), ["{title}"]);
@@ -265,13 +240,10 @@ mod tests {
             "<toast",
             "<toast>",
             "<toasts activationType=\"protocol\" launch=\"a-b:c\"/>",
-            // Only the program itself knows what this means.
             r#"<toast launch="ms-settings:printers"/>"#,
             r#"<toast activationType="foreground" launch="ms-settings:printers"/>"#,
             r#"<toast activationType="protocol"/>"#,
-            // A button leads somewhere else than the notification.
             r#"<toast><actions><action activationType="protocol" launch="ms-settings:printers"/></actions></toast>"#,
-            // Nothing that would start a program or open a file.
             r#"<toast activationType="protocol" launch=""/>"#,
             r#"<toast activationType="protocol" launch="calc.exe"/>"#,
             r#"<toast activationType="protocol" launch="C:\Windows\notepad.exe"/>"#,

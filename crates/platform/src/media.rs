@@ -1,4 +1,3 @@
-//! What is playing, from whichever app plays it.
 use crate::image::{self, Pixels};
 use crate::Post;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -21,14 +20,12 @@ pub struct Track {
     pub album: String,
     pub cover: Option<Arc<Pixels>>,
     pub playing: bool,
-    /// Seconds at the moment `at`.
     pub position: f64,
     pub duration: f64,
     pub at: Instant,
     pub can_next: bool,
     pub can_prev: bool,
     pub can_seek: bool,
-    /// How many apps offer something to play.
     pub sources: usize,
 }
 impl Track {
@@ -56,17 +53,13 @@ impl PartialEq for Track {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cmd {
-    /// Sessions came or went; look again.
     Sessions,
-    /// Something about the current one changed.
     Changed,
-    /// Title or cover changed.
     Song,
     Toggle,
     Next,
     Prev,
     Seek(f64),
-    /// Follow the next app that has something to play.
     Other,
     Players,
     Preview(u64, Button),
@@ -80,7 +73,6 @@ pub enum Button {
     Next,
 }
 
-/// Window previews need only the transport state, even for players that are not current.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Player {
     pub key: u64,
@@ -154,18 +146,14 @@ impl Drop for Transport {
     }
 }
 
-/// What Windows announced since the last look.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct News {
     sessions: bool,
     players: bool,
     song: bool,
 }
-/// Players announce every change several times over, and Windows does it on threads of its own that are still busy with the session
-/// when the first word arrives. So let it finish before asking the same session about it.
 const SETTLE: Duration = Duration::from_millis(40);
 
-/// All the news of a moment, up to the first thing the user wants, which does not wait.
 fn gather(first: Cmd, rx: &Receiver<Cmd>) -> (News, Option<Cmd>) {
     let (mut news, mut next, until) = (News::default(), first, Instant::now() + SETTLE);
     loop {
@@ -183,7 +171,6 @@ fn gather(first: Cmd, rx: &Receiver<Cmd>) -> (News, Option<Cmd>) {
     }
 }
 
-/// The answer of a player or of Windows. One that hangs must not keep this thread for ever.
 fn answer<T: RuntimeType + 'static>(asked: Result<IAsyncOperation<T>>) -> Result<T> {
     let (asked, until) = (asked?, Instant::now() + Duration::from_secs(3));
     while asked.Status()? == AsyncStatus::Started {
@@ -195,7 +182,6 @@ fn answer<T: RuntimeType + 'static>(asked: Result<IAsyncOperation<T>>) -> Result
     }
     asked.GetResults()
 }
-/// Windows refuses while players come and go. Without another try there would be no music until the next start.
 fn manager() -> Option<Manager> {
     [0, 1, 2, 5, 15, 60, 300].into_iter().find_map(|wait| {
         std::thread::sleep(Duration::from_secs(wait));
@@ -208,7 +194,6 @@ const TICKS: f64 = 1e7;
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     let s = answer(r.OpenReadAsync()).ok()?;
     let rd = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
-    // Some players do not know the size beforehand, or hand it over in pieces.
     let mut b = vec![];
     loop {
         let (at, n) = (b.len(), answer::<u32>(rd.LoadAsync(1 << 16).and_then(|a| a.cast())).ok()? as usize);
@@ -260,7 +245,6 @@ fn read(s: &Session, song: &Song, sources: usize) -> Result<Track> {
     let t = s.GetTimelineProperties()?;
     let playing = i.PlaybackStatus()? == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
     let end = t.EndTime()?.Duration as f64 / TICKS - t.StartTime()?.Duration as f64 / TICKS;
-    // The position is as old as its timestamp says.
     let stamp = t.LastUpdatedTime()?.UniversalTime as f64 / TICKS - 11_644_473_600.0;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let age = if playing && stamp > 1e9 { (now - stamp).clamp(0.0, 6.0 * 3600.0) } else { 0.0 };
@@ -299,7 +283,6 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut watch: Option<Watch> = None;
         let mut picked: Option<String> = None;
         let mut song = Song::default();
-        // Has a missing cover been asked for a second time?
         let mut again = false;
         let mut last: Option<Track> = None;
         let (mut news, mut wish) = (News { sessions: true, ..Default::default() }, None);
@@ -310,8 +293,6 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         loop {
             if news.sessions {
                 all = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
-                // Windows also says so when only the current player changes: a session that is still there keeps its key
-                // and its subscription. A stale preview click must never control a replacement session.
                 let mut old = std::mem::take(&mut transports);
                 transports = all
                     .iter()
@@ -367,7 +348,6 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                         let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
                         let album = p.AlbumTitle().map(|t| t.to_string()).unwrap_or_default();
                         let new = p.Thumbnail().ok().and_then(|t| cover(&t));
-                        // Keep the same picture object when nothing changed, so nothing is redrawn.
                         let keep = song.0 == title && song.1 == artist && song.2 == album && song.3.as_deref() == new.as_ref();
                         if !keep {
                             again &= song.0 == title && song.1 == artist;

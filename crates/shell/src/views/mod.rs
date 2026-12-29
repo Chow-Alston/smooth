@@ -1,4 +1,3 @@
-//! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod alarms;
 pub mod bar;
 pub mod calculator;
@@ -28,7 +27,6 @@ use crate::state::*;
 use crate::ui::{Ctx, Ui};
 use smooth_compose::painter::Shared;
 
-/// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
     pub const CLOCK: u64 = 1;
     pub const MEDIA: u64 = 1 << 1;
@@ -64,12 +62,10 @@ pub mod topic {
     pub const TRAFFIC: u64 = 1 << 31;
     pub const STATS: u64 = CPU | MEMORY | DISKS | TRAFFIC;
     pub const KEYBOARD: u64 = 1 << 32;
-    /// Another second on the clock of the bar.
     pub const SECOND: u64 = 1 << 33;
     pub const ALL: u64 = u64::MAX;
 }
 
-/// What a surface is called, for those who cannot see it.
 pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
@@ -151,21 +147,15 @@ pub fn topics(w: &What) -> u64 {
     }
 }
 
-/// What a surface is, in two parts: the panel around the list, and the list in it. The month
-/// in Home is in neither: opening it only makes the panel taller, painted in place.
 pub struct Key {
     shell: String,
     content: String,
 }
 
-/// How much of a surface a change replaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// The same list: paint in place.
     InPlace,
-    /// The same panel, another list in it: the chrome stays, only the list cross-fades.
     Content,
-    /// Another panel: the whole page cross-fades.
     Page,
 }
 
@@ -207,7 +197,6 @@ pub fn key(st: &State, w: &What) -> Key {
     Key { shell, content }
 }
 
-/// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
@@ -234,16 +223,13 @@ pub fn glides(from: &What, to: &What) -> bool {
     matches!((from, to), (What::Island(_), What::Island(_)) | (What::Notice, What::Notice))
 }
 
-/// Whether one simply takes the place of the other, as colours under a moving pointer do.
 pub fn flows(a: &What, b: &What) -> bool {
     matches!((a, b), (What::Tip(a), What::Tip(b)) if swatch(a).is_some() && swatch(b).is_some())
 }
-/// A tip that names a colour shows it too.
 fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
-/// Corner radius of the glass.
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
         What::Island(_) | What::Notice => (h / 2.0).min(24.0),
@@ -284,7 +270,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
 }
 
 pub use home::{crowded_out, day, day_row};
-/// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),

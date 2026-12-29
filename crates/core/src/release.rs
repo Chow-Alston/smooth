@@ -1,25 +1,19 @@
-//! New versions: what GitHub says about the newest one, and what is remembered from one run to the next.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
-/// Where releases come from.
 pub const REPO: &str = "basarersek/smooth";
-/// The file of a release that is the program, for this processor. Older copies know the first name only.
 const FILE: &str = if cfg!(target_arch = "aarch64") { "smooth-arm64.exe" } else { "smooth.exe" };
-/// Nothing this program has a reason to be bigger than.
 pub const LARGEST: u64 = 64 << 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(pub u32, pub u32, pub u32);
 impl Version {
-    /// `0.2.0`, also with a `v` in front. A beta has more after that and is not for everybody, so it is none.
     pub fn parse(s: &str) -> Option<Version> {
         let mut n = s.trim().trim_start_matches('v').split('.').map(|p| p.parse::<u32>().ok().filter(|_| p.bytes().all(|b| b.is_ascii_digit())));
         let v = Version(n.next()??, n.next()??, n.next()??);
         n.next().is_none().then_some(v)
     }
-    /// The one that is running.
     pub fn own() -> Version {
         Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_default()
     }
@@ -41,16 +35,13 @@ pub enum Note {
 pub struct Release {
     pub version: Version,
     pub notes: Vec<Note>,
-    /// Where the program can be fetched, and the same for somebody who has signed in.
     pub url: String,
     pub api: String,
     pub size: u64,
-    /// SHA-256 in small hexadecimal letters.
     pub sum: String,
     pub page: String,
 }
 
-/// The answer of `/repos/…/releases/latest`. A release that lacks anything needed to check the file is none.
 pub fn read(json: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -75,10 +66,8 @@ pub fn read(json: &str) -> Option<Release> {
     (ours && whole).then_some(r)
 }
 
-/// The Markdown of a release as plain lines.
 fn notes(md: &str) -> Vec<Note> {
     let mut v: Vec<Note> = vec![];
-    // Whether the next line still belongs to the last one.
     let mut on = false;
     for l in md.lines().map(str::trim) {
         if l.is_empty() || l.starts_with("<!--") {
@@ -100,7 +89,6 @@ fn notes(md: &str) -> Vec<Note> {
     v.truncate(60);
     v
 }
-/// Without the signs that make words bold, and with links reduced to their words.
 fn plain(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
@@ -114,15 +102,11 @@ fn plain(s: &str) -> String {
     out.replace("**", "").replace('`', "").trim().chars().take(400).collect()
 }
 
-/// Kept in `update.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Memory {
-    /// The version that ran last.
     pub ran: String,
-    /// The newest one the user was told about.
     pub told: String,
-    /// One that did not start and was taken back.
     pub failed: String,
     pub skip: String,
     pub silent: bool,
@@ -133,7 +117,6 @@ pub enum News {
     Failed(String),
 }
 impl Memory {
-    /// Called once at every start: is there something to say about the version now running?
     pub fn begin(&mut self, own: Version) -> Option<News> {
         let was = Version::parse(&std::mem::replace(&mut self.ran, own.to_string()));
         match std::mem::take(&mut self.failed) {
@@ -147,7 +130,6 @@ impl Memory {
     pub fn skips(&self, v: Version) -> bool {
         Version::parse(&self.skip) == Some(v)
     }
-    /// Whether this version is still news. It is only once.
     pub fn tell(&mut self, v: Version) -> bool {
         let new = Version::parse(&self.told).is_none_or(|t| t < v);
         if new {
@@ -175,7 +157,6 @@ mod tests {
         read(&v.to_string())
     }
 
-    /// The program for the other kind of processor.
     const OTHER: &str = if cfg!(target_arch = "aarch64") { "smooth.exe" } else { "smooth-arm64.exe" };
 
     #[test]
@@ -204,7 +185,6 @@ mod tests {
         });
         assert_eq!(r.unwrap().size, 3_000_000);
     }
-    /// Whatever cannot be checked, or comes from somewhere else, is not offered.
     #[test]
     fn not_a_release() {
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
@@ -224,11 +204,9 @@ mod tests {
     #[test]
     fn after_an_update() {
         let mut m = Memory::default();
-        // The very first start is no update.
         assert_eq!(m.begin(Version(0, 2, 0)), None);
         assert_eq!(m.begin(Version(0, 3, 0)), Some(News::Updated));
         assert_eq!(m.begin(Version(0, 3, 0)), None);
-        // Back to an old one by hand.
         assert_eq!(m.begin(Version(0, 2, 0)), None);
         m.failed = "0.3.1".into();
         assert!(!m.skips(Version(0, 3, 1)));

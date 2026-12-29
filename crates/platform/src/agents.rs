@@ -1,4 +1,3 @@
-//! The threads of T3 Code, from the database it keeps on this computer, and the limits it knows. Nothing is written there.
 use crate::sqlite::Db;
 use crate::util::{read as text, reg_text, system, utf16};
 use smooth_core::agents::Row;
@@ -14,7 +13,6 @@ use std::time::{Duration, Instant, SystemTime};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
-/// The folder of T3 Code.
 pub fn root() -> Option<PathBuf> {
     std::env::var_os("T3CODE_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".t3")))
 }
@@ -22,17 +20,12 @@ fn database(root: &Path) -> PathBuf {
     root.join(r"userdata\statev2.sqlite")
 }
 
-/// Changes whenever something was written, and costs next to nothing to ask for. `None` when T3 Code has
-/// not been used on this computer.
 pub fn stamp(root: &Path) -> Option<(u64, SystemTime)> {
     let db = database(root);
-    // New entries go to a second file first, which is not there while the program is closed. The time
-    // in the folder lags behind, only an open file tells the real one.
     let m = File::open(db.with_extension("sqlite-wal")).or_else(|_| File::open(&db)).ok()?.metadata().ok()?;
     Some((m.len(), m.modified().ok()?))
 }
 
-/// Only what has moved in the last days, and of a conversation nothing but its title.
 const THREADS: &CStr = c"
 SELECT t.thread_id, t.title,
   (SELECT p.title FROM projection_projects p WHERE p.project_id = t.project_id),
@@ -51,7 +44,6 @@ LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
 WHERE t.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || ?1 || ' days')
   AND t.archived_at IS NULL AND t.deleted_at IS NULL";
 
-/// `None` when there is no such database, or one of a version this does not understand.
 pub fn read(root: &Path) -> Option<Vec<Row>> {
     let rows = Db::open(&database(root))?.rows(THREADS, 2)?;
     let row = |v: Vec<String>| {
@@ -61,15 +53,12 @@ pub fn read(root: &Path) -> Option<Vec<Row>> {
     rows.into_iter().map(row).collect()
 }
 
-/// The address that shows a thread in T3 Code.
 pub fn link(root: &Path, thread: &str) -> Option<String> {
     let env = text(root.join(r"userdata\environment-id"))?;
     let e = smooth_core::search::encode;
     Some(format!("t3code://threads/{}/{}", e(env.trim()), e(thread)))
 }
 
-/// The files in which T3 Code keeps the state of its providers, one for each. `None` when it has not been used on this
-/// computer. Takes a moment when it works in WSL, and WSL is only asked when somebody wants to see it.
 pub fn limits(wanted: bool) -> Option<Vec<String>> {
     let root = root()?;
     let wsl = text(root.join(r"userdata\desktop-settings.json")).and_then(|t| smooth_core::agents::wsl(&t));
@@ -83,15 +72,12 @@ fn files(dir: &Path) -> Option<Vec<String>> {
     Some(v.iter().filter_map(text).collect())
 }
 
-/// Each file with a zero after it.
 const CACHES: &str = r#"for f in "${T3CODE_HOME:-$HOME/.t3}"/caches/*.json; do cat "$f"; printf '\0'; done"#;
-/// What was read there, and when it was last tried.
 struct Kept {
     distro: String,
     files: Vec<String>,
     at: Instant,
 }
-/// Asked at most every five minutes, as it starts two programs.
 fn in_wsl(distro: Option<String>) -> Vec<String> {
     static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
     let Some(distro) = distro.or_else(usual) else { return vec![] };
@@ -101,23 +87,19 @@ fn in_wsl(distro: Option<String>) -> Vec<String> {
         Some(k) => k.files,
         None => vec![],
     };
-    // To look into a distribution starts it. While it is off nothing changes there either.
     let runs = ask(&["--list", "--running", "--quiet"]).is_some_and(|b| utf16(&b).lines().any(|l| l.trim().eq_ignore_ascii_case(&distro)));
     if let Some(b) = runs.then(|| ask(&["-d", &distro, "--exec", "sh", "-c", CACHES])).flatten() {
         files = String::from_utf8_lossy(&b).split('\0').filter(|t| !t.is_empty()).map(String::from).collect();
     }
     kept.insert(Kept { distro, files, at: Instant::now() }).files.clone()
 }
-/// The distribution Windows takes when nobody says which.
 fn usual() -> Option<String> {
     const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
     let id = reg_text(HKEY_CURRENT_USER, LXSS, "DefaultDistribution")?;
     reg_text(HKEY_CURRENT_USER, &format!(r"{LXSS}\{id}"), "DistributionName")
 }
-/// What `wsl.exe` answers, if it does so in time, not at too great length, and all went well.
 fn ask(args: &[&str]) -> Option<Vec<u8>> {
     const MOST: u64 = 8 << 20;
-    // With that variable its own words would not be UTF-16.
     let mut c = Command::new(system("wsl.exe"));
     c.args(args).env_remove("WSL_UTF8").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut p = c.creation_flags(CREATE_NO_WINDOW.0).spawn().ok()?;

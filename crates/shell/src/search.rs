@@ -1,4 +1,3 @@
-//! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
 use smooth_core::config::Island;
@@ -8,8 +7,6 @@ use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search, sieve};
 use smooth_platform::apps::App;
 
-/// Pages of Windows settings and tools people look for: the name, what they might type instead, separated by commas, and
-/// what to open. Without a colon in it that is a file in the folder of the system.
 const PAGES: &[(&str, &str, &str, char)] = &[
     ("Display", "screen resolution, scaling, refresh rate", "ms-settings:display", g::SCREEN),
     ("Sound", "speakers, microphone, headphones", "ms-settings:sound", g::SPEAKER),
@@ -70,13 +67,11 @@ fn app_hit(st: &State, app: &App, score: i32) -> Hit {
     h.more = app_actions(st, id, Some(app)).concat();
     h
 }
-/// Where the program of an app is.
 pub fn place(st: &State, id: &str) -> Option<(char, &'static str, Act)> {
     app_place(id, st.app(id))
 }
 fn app_place(id: &str, a: Option<&App>) -> Option<(char, &'static str, Act)> {
     let act = match a {
-        // A pinned program goes by its path.
         None if id.contains(":\\") => Act::Reveal(id.into()),
         Some(a) if a.target.contains(":\\") => Act::Reveal(a.target.clone()),
         Some(a) if !a.place.is_empty() => Act::Url(a.place.clone()),
@@ -84,7 +79,6 @@ fn app_place(id: &str, a: Option<&App>) -> Option<(char, &'static str, Act)> {
     };
     Some((g::FOLDER, tr("Open file location"), act))
 }
-/// What else can be done with an app: to run it, to have it at hand, to be rid of it.
 pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     app_actions(st, id, st.app(id))
 }
@@ -104,14 +98,12 @@ fn app_actions(st: &State, id: &str, app: Option<&App>) -> [Vec<(char, &'static 
     v.push(if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) });
     let gone = match app.map_or(&Remove::No, |a| &a.remove) {
         Remove::No => vec![],
-        // Steam asks by itself, and the list of Windows has a button of its own.
         Remove::Steam(_) => vec![(g::DELETE, tr("Uninstall…"), Act::Uninstall(id.into()))],
         Remove::List => vec![(g::DELETE, tr("Uninstall…"), Act::Url("ms-settings:appsfeatures".into()))],
         Remove::Package(_) | Remove::Entry(_) => vec![(g::DELETE, tr("Uninstall…"), Act::Open(What::Menu(Menu::Uninstall(id.into()))))],
     };
     [run, v, gone]
 }
-/// After something was pinned or unpinned, with the results still on the screen.
 pub fn pins_changed(st: &mut State) {
     let more: Vec<_> = st.results.iter().map(|h| if let Act::Launch(id) = &h.act { Some(with_app(st, id).concat()) } else { None }).collect();
     for (h, more) in st.results.iter_mut().zip(more) {
@@ -161,7 +153,6 @@ pub fn typed(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     v
 }
 
-/// What a button under the search field can be set to: how it would be typed, and its name. The first one is for all.
 pub fn choices(st: &State, k: usize) -> Vec<(String, String)> {
     let v: &[(&str, &str)] = match k {
         0 => &[("", tr("Best match")), ("sort:new", tr("Newest first")), ("sort:old", tr("Oldest first")), ("sort:large", tr("Largest first"))],
@@ -183,7 +174,6 @@ pub fn choices(st: &State, k: usize) -> Vec<(String, String)> {
     v.iter().map(|(a, b)| (a.to_string(), b.to_string())).chain(drives).collect()
 }
 
-/// The command that is typed, and those from before that it is a part of.
 fn commands(st: &State, typed: &str) -> Vec<Hit> {
     let mut v = vec![];
     if !typed.is_empty() {
@@ -199,14 +189,12 @@ fn commands(st: &State, typed: &str) -> Vec<Hit> {
     }));
     v
 }
-/// The command before the one that is typed.
 pub fn earlier(st: &State) -> Option<String> {
     let at = st.commands.iter().position(|c| Some(c.as_str()) == st.command()).map_or(0, |i| i + 1);
     st.commands.get(at).cloned()
 }
 pub const MOST_COMMANDS: usize = 50;
 const BY_NAME: i32 = 600;
-/// What Windows could start under that name, as in its own box *Run*.
 fn runnable(st: &State, q: &str) -> Option<Hit> {
     let full = smooth_platform::util::expand(q);
     let full = full.trim_matches('"');
@@ -226,7 +214,6 @@ fn runnable(st: &State, q: &str) -> Option<Hit> {
     Some(h)
 }
 
-/// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(c) = st.command() {
         return commands(st, c);
@@ -266,14 +253,12 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
     let other = search::other_layout(q);
-    // Typed in the other layout by mistake. What was typed right comes first.
     let mistaken = |name: &str| other.as_deref().filter(|o| o.is_ascii() || !name.is_ascii()).and_then(|o| search::score_exact(o, name)).map(|s| s - 90);
     let score = |name: &str| search::score(q, name).max(mistaken(name));
     let habits = st.choices.lifts(q);
     let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
     for a in &st.apps {
         if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
-            // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
@@ -302,7 +287,6 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate {
             continue;
         }
-        // Nobody wants the computer to restart because of a slip in "reset".
         let found = |name: &str| if matches!(act, Act::Session(_)) { search::score_exact(q, name) } else { score(name) };
         if let Some(s) = found(tr(name)).max(found(name)) {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
@@ -320,12 +304,10 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         }
     }
     for (name, also, url, glyph) in PAGES {
-        // Exactly, and more than letters here and there: there are many of them.
         let called = [*also, tr(also)].into_iter().flat_map(|w| w.split(", ")).filter_map(|w| search::score_exact(q, w)).max().filter(|s| *s > 230 * words.len() as i32);
         let tool = !url.contains(':');
         let file = tool.then(|| search::program_score(q, url)).flatten();
         let Some(s) = score(tr(name)).max(score(name)).max(called.map(|s| s - 25)).max(file) else { continue };
-        // Windows has some of its tools among its apps.
         if tool && st.apps.iter().any(|a| a.target.rsplit('\\').next().is_some_and(|f| f.eq_ignore_ascii_case(url))) {
             continue;
         }
@@ -350,8 +332,6 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     sort(&mut v);
     v
 }
-/// The name a result is remembered by when it is chosen: apps, tools and pages of the settings. What is typed to find
-/// anything else, the web above all, is nobody's business and is not written down.
 pub fn habit(h: &Hit) -> Option<&str> {
     match &h.act {
         Act::Launch(id) => Some(id),
@@ -362,7 +342,6 @@ pub fn habit(h: &Hit) -> Option<&str> {
 fn sort(v: &mut [Hit]) {
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
 }
-/// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
     if !query.trim().is_empty() {
@@ -534,7 +513,6 @@ mod tests {
         let found = hits(&st);
         assert!(matches!(&found[..], [Hit { act: Act::Url(u), .. }] if u.to_lowercase().ends_with(r"\system32\devmgmt.msc")), "by its full path");
         assert_eq!(habit(&found[0]), Some("devmgmt.msc"));
-        // Some have it in their Start menu.
         (st.apps[0].name, st.apps[0].target) = ("Device Manager".into(), r"C:\Windows\system32\devmgmt.msc".into());
         assert!(matches!(&hits(&st)[..], [Hit { act: Act::Launch(_), .. }]));
     }
@@ -565,13 +543,11 @@ mod tests {
         assert!(![at, off].iter().any(|t| what(&st, "notepad").contains(t)));
         (st.apps[0].target, st.apps[0].remove) = (r"C:\Notes\n.exe".into(), Remove::Entry(Default::default()));
         assert!([at, off].iter().all(|t| what(&st, "notepad").contains(t)));
-        // Nothing goes without a question.
         assert!(with_app(&st, "notepad")[2].iter().all(|m| matches!(&m.2, Act::Open(What::Menu(Menu::Uninstall(id))) if id == "notepad")));
         (st.apps[1].id, st.apps[1].place) = ("Notion_x!App".into(), r"C:\Apps\Notion".into());
         assert!([at, "App settings"].iter().all(|t| what(&st, "Notion_x!App").contains(t)));
         assert!(what(&st, r"D:\tool.exe").contains(&at));
     }
-    /// Reads the sources, so that no text of the interface is forgotten.
     #[test]
     fn everything_has_a_translation() {
         fn walk(dir: &std::path::Path, out: &mut Vec<String>) {

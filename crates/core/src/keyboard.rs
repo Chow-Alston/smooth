@@ -1,21 +1,12 @@
-//! The languages of the keyboard: what each is called in two letters, and which one comes next.
-
-/// One the user can choose, as Windows lists them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
-    /// The lower half says the language, the upper half which keyboard.
     pub id: isize,
-    /// `en`, and `GB`.
     pub language: String,
     pub region: String,
-    /// The language in words, also with what tells this one from others of the same language.
     pub name: String,
-    /// What the bar shows; see `label`.
     pub short: String,
 }
 
-/// Give each a short label. The language says it all until there are two of one language. Then their regions do, `US` and
-/// `UK`, or a small number where these are the same.
 pub fn label(all: &mut [Layout]) {
     let base = |l: &Layout| l.language.to_uppercase();
     let region = |l: &Layout| if l.region == "GB" { "UK".to_string() } else { l.region.clone() };
@@ -27,7 +18,6 @@ pub fn label(all: &mut [Layout]) {
             if same.len() == 1 {
                 return base(l);
             }
-            // `CA` is Canada, but next to Catalan it would be anybody's guess.
             let clear = |k: &usize| {
                 let r = region(&all[*k]);
                 !r.is_empty() && same.iter().filter(|s| region(&all[**s]) == r).count() == 1 && !all.iter().any(|o| base(o) == r && base(o) != base(l))
@@ -44,11 +34,9 @@ pub fn label(all: &mut [Layout]) {
     }
 }
 
-/// Japanese, Chinese and Korean are written with an input method, which also has a way of writing Latin letters.
 pub fn writes_two_ways(id: isize) -> bool {
     matches!(id & 0x3FF, 0x04 | 0x11 | 0x12)
 }
-/// The sign for what an input method writes now, from what it tells: whether it is on, and the bits of its mode.
 pub fn sign(id: isize, on: bool, mode: u32) -> Option<&'static str> {
     let (own, katakana) = (on && mode & 1 != 0, mode & 2 != 0);
     Some(match id & 0x3FF {
@@ -62,7 +50,6 @@ pub fn sign(id: isize, on: bool, mode: u32) -> Option<&'static str> {
     })
 }
 
-/// The one `by` places further, round and round. One that is not in the list counts as the first.
 pub fn next(ids: &[isize], now: isize, by: i32) -> Option<isize> {
     let at = ids.iter().position(|i| *i == now).unwrap_or(0) as i32;
     let to = (at + by).rem_euclid(ids.len().max(1) as i32) as usize;
@@ -92,7 +79,6 @@ mod tests {
         assert_eq!([sign(zh, true, 1), sign(zh, true, 0), sign(zh, false, 1)], [Some("中"), Some("英"), Some("英")]);
         assert_eq!([sign(ja, true, 9), sign(ja, true, 11), sign(ja, false, 9)], [Some("あ"), Some("ア"), Some("A")]);
         assert_eq!([sign(ko, true, 1), sign(ko, true, 0), sign(pl, true, 1)], [Some("가"), Some("A"), None]);
-        // Taiwan and Hong Kong write Chinese too. The numbers of keyboards are negative now and then.
         assert!(writes_two_ways(0x0404_0404) && writes_two_ways(0xE020_0411u32 as i32 as isize) && !writes_two_ways(pl));
     }
     #[test]

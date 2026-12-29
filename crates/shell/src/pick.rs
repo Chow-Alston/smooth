@@ -1,4 +1,3 @@
-//! Picking a file, and picking a colour from the screen.
 use crate::jobs::{Link, Msg};
 use smooth_core::color::Color;
 use smooth_core::i18n::tr;
@@ -12,7 +11,6 @@ use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Blocks, so call it on its own thread.
 fn ask(kind: &GUID, only: Option<(&str, PCWSTR)>, suggest: PCWSTR) -> Option<String> {
     unsafe {
         CoUninitialize();
@@ -36,13 +34,11 @@ pub fn picture() -> Option<String> {
 pub fn any() -> Option<String> {
     ask(&FileOpenDialog, None, PCWSTR::null())
 }
-/// A file with settings, to write into or to read from.
 pub fn settings(save: bool) -> Option<String> {
     let (kind, suggest) = if save { (&FileSaveDialog, w!("Smooth.toml")) } else { (&FileOpenDialog, PCWSTR::null()) };
     ask(kind, Some((tr("Settings"), w!("*.toml"))), suggest)
 }
 
-/// Where the pointer is while a colour is being picked: x above, y below.
 static AT: AtomicI64 = AtomicI64::new(0);
 static STATE: AtomicU8 = AtomicU8::new(IDLE);
 const IDLE: u8 = 0;
@@ -63,15 +59,12 @@ fn finish(state: u8) -> LRESULT {
     unsafe { PostQuitMessage(0) };
     LRESULT(1)
 }
-// Reading a pixel can take a whole frame, and every movement of the mouse waits for this
-// function. So it only writes down where the pointer is.
 unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if code == HC_ACTION as i32 && STATE.load(SeqCst) == LOOKING {
             let p = (*(l.0 as *const MSLLHOOKSTRUCT)).pt;
             AT.store((p.x as i64) << 32 | p.y as u32 as i64, SeqCst);
             match w.0 as u32 {
-                // Both the press and the release are ours, so nothing under the pointer is clicked.
                 WM_LBUTTONDOWN | WM_RBUTTONDOWN => return LRESULT(1),
                 WM_LBUTTONUP => return finish(TAKEN),
                 WM_RBUTTONUP => return finish(DROPPED),
@@ -90,7 +83,6 @@ unsafe extern "system" fn keys(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
 }
 
-/// Follow the pointer until a click, Esc or the right button.
 pub fn colour(link: &Link) {
     if STATE.compare_exchange(IDLE, LOOKING, SeqCst, SeqCst).is_err() {
         return;
@@ -120,7 +112,6 @@ pub fn colour(link: &Link) {
                 link.send(Msg::Picked(None));
                 break;
             }
-            // What is under a resting pointer may change as well.
             let now = (under(x, y), x, y, state == TAKEN);
             if last != Some(now) {
                 last = Some(now);

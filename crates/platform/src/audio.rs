@@ -1,5 +1,4 @@
-//! Volume, outputs, per-app volume, and the live levels behind the music animation.
-#![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
+#![allow(non_snake_case)]
 use crate::util::{process_path, take};
 use crate::Post;
 use std::path::Path;
@@ -22,7 +21,6 @@ pub struct Device {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
-    /// Program path, or empty for system sounds.
     pub exe: String,
     pub volume: f32,
     pub muted: bool,
@@ -32,9 +30,7 @@ pub struct Session {
 pub struct Sound {
     pub volume: f32,
     pub muted: bool,
-    /// Whether every microphone is muted; nothing without one.
     pub deaf: Option<bool>,
-    /// Id of the output in use; empty when there is none.
     pub device: String,
     pub devices: Vec<Device>,
     pub sessions: Vec<Session>,
@@ -43,7 +39,6 @@ pub struct Sound {
 pub enum Cmd {
     Refresh,
     Volume(f32),
-    /// Change by hundredths.
     Step(i32),
     ToggleMute,
     Microphones(bool),
@@ -51,7 +46,6 @@ pub enum Cmd {
     Session(String, f32),
     SessionMute(String, bool),
     App(Turn),
-    /// Keep the per-app list fresh; only while someone is looking at it.
     Watch(bool),
 }
 
@@ -237,7 +231,6 @@ fn in_use(d: &IMMDevice) -> bool {
 fn endpoint(d: &IMMDevice) -> Result<IAudioEndpointVolume> {
     unsafe { d.Activate(CLSCTX_ALL, None) }
 }
-/// The microphones that are there, with their ids. This does not listen to any of them.
 fn microphones(e: &IMMDeviceEnumerator) -> Vec<(String, IMMDevice)> {
     unsafe {
         let Ok(all) = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return vec![] };
@@ -284,20 +277,15 @@ pub fn give_back(kept: &Path, always: bool) -> Result<()> {
     Ok(std::fs::remove_file(kept)?)
 }
 
-/// Tracks which programs use a microphone.
 pub struct Ears {
     e: IMMDeviceEnumerator,
     listener: ComObject<Listener>,
     changed: Arc<dyn Fn()>,
     volumes: Vec<(IAudioEndpointVolume, IAudioEndpointVolumeCallback)>,
-    /// Our event subscriptions. Must be kept alive, and renewed on each call to `recording`.
     held: Vec<(IAudioSessionManager2, Vec<Control>)>,
-    /// Microphones Windows or a security program keeps from us. Some ask the user every time, so they are left alone
-    /// until they are plugged in anew.
     refused: Vec<String>,
 }
 impl Ears {
-    /// `changed` is called on other threads and must return at once. After it, ask `recording` again.
     pub fn new(changed: impl Fn() + 'static) -> Result<Ears> {
         let changed: Arc<dyn Fn()> = Arc::new(changed);
         let on_change = changed.clone();
@@ -305,7 +293,6 @@ impl Ears {
         unsafe { ears.e.RegisterEndpointNotificationCallback(&ears.listener.to_interface::<IMMNotificationClient>())? };
         Ok(ears)
     }
-    /// The programs, and whether every microphone they use is muted. Register before reading so we don't miss any events.
     pub fn recording(&mut self) -> (Vec<String>, bool) {
         let (on_new, on_state): (IAudioSessionNotification, IAudioSessionEvents) = (self.listener.to_interface(), self.listener.to_interface());
         let (mut out, mut muted) = (vec![], vec![]);
@@ -333,7 +320,6 @@ impl Ears {
                     }
                 };
                 let _ = m.RegisterSessionNotification(&on_new);
-                // Windows only reports new sessions after the existing ones have been counted, which this does.
                 let list = controls_of(&m).unwrap_or_default();
                 let used = out.len();
                 for (c, _, exe) in &list {
@@ -357,12 +343,10 @@ impl Ears {
     }
 }
 
-/// The sound Windows plays for a new volume. Whoever has chosen none there hears none.
 pub fn chime() {
     let _ = unsafe { PlaySoundW(w!("SystemDefault"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT) };
 }
 
-/// Runs until the sender is dropped.
 pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
@@ -383,7 +367,6 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
         let mut last = Sound::default();
         let mut watch = false;
         let mut next = Cmd::Refresh;
-        // Taken from the queue, but not yet its turn.
         let mut kept = None;
         loop {
             let current = e.GetDefaultAudioEndpoint(eRender, eMultimedia).ok();
@@ -481,7 +464,6 @@ pub fn start(post: Post<Sound>, turned: Post<(String, f32)>) -> Sender<Cmd> {
                     Err(_) => break,
                 },
             };
-            // A dragged slider sends many values; only the latest matters.
             while let Ok(c) = rx.try_recv() {
                 match (&next, &c) {
                     (_, Cmd::Refresh) => {}
@@ -509,15 +491,11 @@ pub trait Ear: Default {
     fn hear(&mut self, fresh: &[f32], rate: f32) -> Option<Self::Heard>;
 }
 
-/// Listen to what `app` plays and report what the ear makes of it. `app` is the name the player has in the media
-/// controls.
-/// Only the levels leave this function; the sound itself is thrown away.
 pub fn listen<E: Ear + 'static>(app: String, post: Post<E::Heard>) {
     let me = LISTENING.fetch_add(1, Relaxed) + 1;
     crate::util::thread("levels", move || {
         let mut flat = true;
         while LISTENING.load(Relaxed) == me {
-            // The output may change or vanish; start over with whatever is there.
             let _ = capture::<E>(me, &app, &post, &mut flat);
             if LISTENING.load(Relaxed) != me {
                 break;
@@ -534,8 +512,6 @@ pub fn stop_listening() {
     LISTENING.fetch_add(1, Relaxed);
 }
 
-/// The output that `app` plays on. Many players hide behind a name that says nothing, and then it is the usual output,
-/// or the loudest one if the usual one is silent.
 fn output_of(e: &IMMDeviceEnumerator, app: &str) -> Result<IMMDevice> {
     unsafe {
         let usual = e.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
@@ -556,7 +532,6 @@ fn output_of(e: &IMMDeviceEnumerator, app: &str) -> Result<IMMDevice> {
 fn peak(d: &IMMDevice) -> f32 {
     unsafe { d.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None).and_then(|m| m.GetPeakValue()).unwrap_or(0.0) }
 }
-/// The player itself, then the usual output with any sound at all, then the loudest.
 fn rank(app: &str, playing: &[Session], peak: f32, usual: bool) -> (bool, bool, f32) {
     let app = app.to_lowercase();
     let its = |s: &Session| {
@@ -579,7 +554,6 @@ fn capture<E: Ear>(me: u32, app: &str, post: &Post<E::Heard>, flat: &mut bool) -
         let r = c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2_000_000, 0, f, None);
         CoTaskMemFree(Some(f as _));
         r?;
-        // The shared mix is always 32-bit float.
         if bits != 32 || channels == 0 {
             return Ok(());
         }
@@ -606,7 +580,6 @@ fn capture<E: Ear>(me: u32, app: &str, post: &Post<E::Heard>, flat: &mut bool) -
                 }
                 post(heard);
             }
-            // Nothing to hear for two seconds: is it playing somewhere else by now?
             if quiet.elapsed() > ELSEWHERE {
                 quiet = Instant::now();
                 if take(output_of(&e, app)?.GetId()?) != here {
@@ -619,10 +592,7 @@ fn capture<E: Ear>(me: u32, app: &str, post: &Post<E::Heard>, flat: &mut bool) -
 }
 
 const SILENCE: f32 = -120.0;
-/// How far below its loudest moments a band can drop before its bar lies flat, in dB. Music as it is sold today stays
-/// within a few dB, so measured against full scale the bars would hardly move.
 const SPAN: f32 = 22.0;
-/// Anything whose peaks are lower than this is shown as quiet, not blown up.
 const FAINT: f32 = -38.0;
 
 fn latest(last: &mut Vec<f32>, fresh: &[f32]) {
@@ -631,7 +601,6 @@ fn latest(last: &mut Vec<f32>, fresh: &[f32]) {
     last.drain(..last.len() - N);
 }
 
-/// What the bars show, about 30 times a second.
 #[derive(Default)]
 pub struct Bars {
     last: Vec<f32>,
@@ -764,9 +733,7 @@ impl Pulse {
     }
 }
 
-/// Turns loudness into the height of the bars.
 struct Dance {
-    /// The loudest each band has been lately.
     top: [f32; BANDS],
     out: [f32; BANDS],
     quiet: u32,
@@ -777,18 +744,14 @@ impl Default for Dance {
     }
 }
 impl Dance {
-    /// Called about 30 times a second. `None`: still flat, nothing new to show.
     fn step(&mut self, db: [f32; BANDS]) -> Option<[f32; BANDS]> {
         for (t, db) in self.top.iter_mut().zip(db) {
-            // It takes some ten seconds to get used to a quieter song.
             *t = (*t - 0.1).max(db).max(FAINT);
         }
         let loudest = self.top.iter().copied().fold(FAINT, f32::max);
         for ((o, db), t) in self.out.iter_mut().zip(db).zip(self.top) {
-            // Mostly against its own peaks, and a little against the loudest band, so that a deep voice still looks deep.
             let top = t * 0.8 + loudest * 0.2;
             let now = ((db - top) / SPAN + 1.0).clamp(0.0, 1.0);
-            // Up at once, down gently.
             *o = if now > *o { *o + (now - *o) * 0.65 } else { *o * 0.7 + now * 0.3 };
         }
         if self.out.iter().all(|v| *v < 0.01) {
@@ -807,7 +770,6 @@ fn spectrum(last: &[f32]) -> Vec<f32> {
     fft(&mut re, &mut im);
     re.iter().zip(&im).take(N / 2).map(|(a, b)| a.hypot(*b) / (N as f32 / 4.0)).collect()
 }
-/// Loudness of five bands in dB, from the last `N` samples.
 fn bands(last: &[f32], rate: f32) -> [f32; BANDS] {
     let all = spectrum(last);
     const EDGES: [f32; BANDS + 1] = [50.0, 160.0, 400.0, 1000.0, 3000.0, 10000.0];
@@ -815,7 +777,6 @@ fn bands(last: &[f32], rate: f32) -> [f32; BANDS] {
         let i = |hz: f32| ((hz * N as f32 / rate) as usize).clamp(1, N / 2 - 1);
         let (lo, hi) = (i(EDGES[b]), i(EDGES[b + 1]).max(i(EDGES[b]) + 1));
         let peak = all[lo..hi].iter().copied().fold(0.0, f32::max);
-        // Music gets quieter towards the treble; lift it so that all bars dance.
         20.0 * (peak * (1.0 + b as f32 * 0.9)).max(1e-6).log10()
     })
 }
@@ -934,7 +895,6 @@ mod tests {
     }
     #[test]
     fn the_bars_move_as_much_in_a_quiet_song_as_in_a_loud_one() {
-        // A beat twice a second that falls by 12 dB in between, after the bars got used to a loud one.
         let swing = |level: f32| {
             let mut d = Dance { top: [0.0; BANDS], ..Default::default() };
             let heights: Vec<f32> = (0..900).filter_map(|i| d.step([level - (i % 15) as f32 * 0.8; BANDS])).skip(600).map(|v| v[0]).collect();
@@ -942,7 +902,6 @@ mod tests {
         };
         let (loud, quiet) = (swing(-6.0), swing(-26.0));
         assert!(loud > 0.25 && (loud - quiet).abs() < 0.05, "{loud} {quiet}");
-        // But a whisper stays a whisper.
         let mut d = Dance::default();
         let v = (0..90).filter_map(|_| d.step([-55.0; BANDS])).last().unwrap();
         assert!(v[0] < 0.3, "{v:?}");
@@ -954,7 +913,6 @@ mod tests {
         let game = [s(r"C:\Games\game.exe", true)];
         let app = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
         assert!(rank(app, &spotify, 0.1, false) > rank(app, &game, 0.9, true));
-        // Paused there, or a name that says nothing.
         assert!(rank(app, &[s("Spotify.exe", false)], 0.0, false) < rank(app, &game, 0.9, true));
         assert!(rank("308046B0AF4A39CB", &spotify, 0.9, false) < rank("308046B0AF4A39CB", &game, 0.1, true));
         assert!(rank("308046B0AF4A39CB", &spotify, 0.9, false) > rank("308046B0AF4A39CB", &[], 0.0, true));

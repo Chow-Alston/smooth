@@ -1,4 +1,3 @@
-//! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
@@ -7,22 +6,17 @@ use smooth_core::{rect, Rect};
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
 const TILE: f32 = 92.0;
-/// As many apps as are painted when it opens, seen or not.
 const AHEAD: usize = 12 * COLS;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
-/// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
 const INFO: f32 = 18.0;
-/// The buttons under the search field, with the space below them.
 const SIEVE: f32 = 42.0;
 
-/// What is pinned in Start: the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> &[String] {
     st.cfg.bar.start_pins.as_deref().unwrap_or_else(|| st.pins())
 }
-/// The apps listed below the pins.
 fn listed(st: &State) -> &[smooth_platform::apps::App] {
     if st.cfg.search.all_apps {
         &st.apps
@@ -40,7 +34,6 @@ fn top(st: &State) -> f32 {
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
-        // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE + if h.info.is_empty() { 0.0 } else { INFO }).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), top(st) + list + 12.0 + 20.0 + PAD);
     }
@@ -49,7 +42,6 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
     let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
     (640.0, (top(st) + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
@@ -98,12 +90,9 @@ pub fn draw(ui: &mut Ui) {
     ui.center(&initial, pic, 13.5, 600, c.on_accent);
     ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
     ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
-    for (gl, l, act) in [
-        // Behind a menu, so that no single click turns the computer off.
-        (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
-        (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
-        (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
-    ] {
+    for (gl, l, act) in
+        [(g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))), (g::LOCK, tr("Lock"), Act::Session(Session::Lock)), (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into()))]
+    {
         let b = foot.cut_right(40.0);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
@@ -116,7 +105,6 @@ fn recent(st: &State) -> usize {
     }
 }
 
-/// Ask for the pictures that Start begins with. Each one that arrives while it opens paints the list again.
 pub fn prepare(st: &State) {
     pinned(st).iter().chain(listed(st).iter().take(AHEAD).map(|a| &a.id)).for_each(|id| drop(st.app_icon(id)));
     st.recent.iter().take(recent(st)).for_each(|r| drop(st.icon(&r.1)));
@@ -158,7 +146,6 @@ pub fn body(ui: &mut Ui) {
             }
         }
     }
-    // The list takes a moment after the start.
     if !listed(st).is_empty() {
         ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     }

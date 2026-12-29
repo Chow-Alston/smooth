@@ -1,5 +1,3 @@
-//! A small vocabulary for drawing interface: rounded boxes, text, icons, rings, charts.
-//! All coordinates are device-independent pixels.
 use crate::gfx::Gfx;
 use crate::glass::LIGHT;
 use smooth_shapes::color::Color;
@@ -15,7 +13,6 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows_numerics::{Matrix3x2, Vector2};
 
 const ICONS: &str = "Segoe Fluent Icons";
-/// What Windows 10 has instead. Its glyphs do not sit in the middle of their box, and two are missing.
 const OLD_ICONS: &str = "Segoe MDL2 Assets";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -32,29 +29,23 @@ pub struct TextStyle {
     pub weight: u16,
     pub align: Align,
     pub color: Color,
-    /// Break into lines instead of ending with an ellipsis.
     pub wrap: bool,
 }
 
 type Key = (u32, u16, Align, bool, bool);
 
-/// Fonts; the same for every device.
 pub struct Shared {
     dwrite: IDWriteFactory,
     old_icons: bool,
     formats: RefCell<HashMap<Key, IDWriteTextFormat>>,
     family: RefCell<(HSTRING, HSTRING)>,
-    /// The language of the texts. It decides which typeface stands in for signs that the chosen one does not have.
     locale: RefCell<HSTRING>,
     round: ID2D1StrokeStyle,
-    /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
     widths: RefCell<Widths>,
-    /// Texts that did not fit where they were drawn, once somebody asked for them.
     cut: RefCell<Option<std::collections::BTreeSet<String>>>,
 }
 
-/// The size of a line of text, by its text, size and weight.
 type Widths = HashMap<(String, u32, u16), (f32, f32)>;
 
 impl Shared {
@@ -79,18 +70,15 @@ impl Shared {
             Ok(s)
         }
     }
-    /// Empty name: the system's own typeface.
     pub fn set_family(&self, name: &str) {
         let sys = name.is_empty() || !self.has_family(name);
         *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
     }
-    /// Texts that were drawn since the last call and had to be cut. Nothing is collected before the first one.
     pub fn cut(&self) -> Vec<String> {
         self.cut.replace(Some(Default::default())).into_iter().flatten().collect()
     }
-    /// A tag such as `ja-JP`.
     pub fn set_locale(&self, tag: &str) {
         if *self.locale.borrow() != tag {
             *self.locale.borrow_mut() = tag.into();
@@ -143,7 +131,6 @@ impl Shared {
             Ok(l)
         }
     }
-    /// Width and height of one line, or of a wrapped paragraph.
     pub fn measure(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> (f32, f32) {
         let key = (text.to_string(), (size * 100.0) as u32, weight);
         if let Some(m) = self.widths.borrow().get(&key).filter(|_| wrap.is_none()) {
@@ -161,7 +148,6 @@ impl Shared {
         }
         out
     }
-    /// How far below the middle of the line its letters stand.
     pub fn baseline(&self, text: &str, size: f32, weight: u16) -> f32 {
         let (mut m, mut n) = ([DWRITE_LINE_METRICS::default()], 0);
         let ok = self.layout(text, size, weight, None).and_then(|l| unsafe { l.GetLineMetrics(Some(&mut m), &mut n) });
@@ -171,7 +157,6 @@ impl Shared {
             0.0
         }
     }
-    /// Which place between the characters is nearest, and which character is right there.
     pub fn char_at(&self, text: &str, size: f32, wrap: Option<f32>, (x, y): (f32, f32)) -> (usize, Option<usize>) {
         unsafe {
             let (mut trail, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
@@ -214,11 +199,9 @@ fn chars(text: &str, units: usize) -> usize {
         .count()
 }
 
-/// An image in main memory; uploaded once per device.
 pub struct Bitmap {
     pub w: u32,
     pub h: u32,
-    /// Premultiplied BGRA.
     pub bgra: Vec<u8>,
     shade: OnceCell<Option<Color>>,
     gpu: RefCell<Option<(u64, ID2D1Bitmap1)>>,
@@ -261,7 +244,6 @@ pub struct Painter<'a> {
     base: Matrix3x2,
     pub scale: f32,
     pub size: (f32, f32),
-    /// What can be seen of the area; anything outside is not worth drawing.
     seen: Rect,
     clips: Vec<Rect>,
 }
@@ -290,7 +272,6 @@ impl<'a> Painter<'a> {
     pub fn area(&self) -> Rect {
         rect(0.0, 0.0, self.size.0, self.size.1)
     }
-    /// Whether any of `a` shows.
     pub fn sees(&self, a: Rect) -> bool {
         a.x < self.seen.right() && a.right() > self.seen.x && a.y < self.seen.bottom() && a.bottom() > self.seen.y
     }
@@ -351,7 +332,6 @@ impl<'a> Painter<'a> {
             Some(g)
         }
     }
-    /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&self, x: f32, y: f32, radius: f32, width: f32, from: f32, to: f32, col: Color) {
         let len = (to - from).clamp(0.0, 1.0);
@@ -419,7 +399,6 @@ impl<'a> Painter<'a> {
         self.arc(x, y, radius, width, 0.0, 1.0, track);
         self.arc(x, y, radius, width, 0.0, value.clamp(0.0, 1.0), col);
     }
-    /// A smooth line through `values` (0..=1, left to right), optionally with a soft fill below.
     pub fn chart(&self, a: Rect, values: &[f32], width: f32, col: Color, fill: bool) {
         if values.len() < 2 {
             return;
@@ -454,7 +433,6 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
         }
     }
-    /// One line, vertically centred in `a`, ending with an ellipsis when it does not fit.
     pub fn text(&self, s: &str, a: Rect, t: TextStyle) {
         if let Some(cut) = self.gfx.shared.cut.borrow_mut().as_mut() {
             let (w, h) = self.gfx.shared.measure(s, t.size, t.weight, t.wrap.then_some(a.w));
@@ -478,11 +456,9 @@ impl<'a> Painter<'a> {
     pub fn measure(&self, s: &str, size: f32, weight: u16) -> f32 {
         self.gfx.shared.measure(s, size, weight, None).0
     }
-    /// How high the text gets when it is broken into lines of this width.
     pub fn height(&self, s: &str, size: f32, weight: u16, w: f32) -> f32 {
         self.gfx.shared.measure(s, size, weight, Some(w)).1
     }
-    /// A glyph from the system icon font, centred in `a`.
     pub fn icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
         if !self.sees(a) {
             return;
@@ -531,7 +507,6 @@ impl<'a> Painter<'a> {
         *b.gpu.borrow_mut() = Some((gen, made.clone()));
         Some(made)
     }
-    /// The image covering `a` (cropped, never stretched), with rounded corners.
     pub fn image(&self, b: &Bitmap, a: Rect, radius: f32, opacity: f32) {
         if !self.sees(a) {
             return;
@@ -548,7 +523,6 @@ impl<'a> Painter<'a> {
             }
         }
     }
-    /// The whole image inside `a`, keeping its shape.
     pub fn image_fit(&self, b: &Bitmap, a: Rect, opacity: f32) {
         if !self.sees(a) {
             return;
@@ -558,11 +532,9 @@ impl<'a> Painter<'a> {
         let to = r(a.center(b.w as f32 * k, b.h as f32 * k));
         unsafe { self.dc.DrawBitmap(&img, Some(&to), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) }
     }
-    /// Draw inside `r` as if it were a painter of its own.
     pub fn inner(&mut self, r: Rect, draw: impl FnOnce(&mut Painter)) {
         let base = Matrix3x2 { M31: self.base.M31 + r.x * self.scale, M32: self.base.M32 + r.y * self.scale, ..self.base };
         let mut p = Painter::new(self.dc, self.gfx, base, self.scale, (r.w, r.h));
-        // Things may stick out of `r`, so only the outer limits count.
         p.seen = self.seen.offset(-r.x, -r.y);
         draw(&mut p);
         drop(p);
@@ -581,7 +553,6 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.PopAxisAlignedClip() }
         }
     }
-    /// Black pixels of a rounded, blurred box: the shadow texture.
     pub(crate) fn raw(&self, w: u32, h: u32, bgra: &[u8]) {
         let b = Bitmap { w, h, bgra: bgra.to_vec(), shade: OnceCell::new(), gpu: RefCell::new(None) };
         if let Some(img) = self.upload(&b) {

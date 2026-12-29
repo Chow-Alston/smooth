@@ -1,4 +1,3 @@
-//! What a search asks for besides words: `type:picture changed:week size:>1gb sort:new in:Work not:old`.
 use crate::date::{Date, DAY};
 
 const KEYS: [&str; 6] = ["type:", "changed:", "size:", "sort:", "in:", "not:"];
@@ -30,7 +29,6 @@ pub struct Types {
 pub struct Sieve {
     pub order: Order,
     pub types: Option<Types>,
-    /// Seconds since 1970, the first one and the one after the last.
     pub changed: Option<(i64, i64)>,
     pub size: Option<(u64, u64)>,
     pub drive: Option<char>,
@@ -52,7 +50,6 @@ impl Sieve {
             false => t.files || name.iter().rposition(|c| *c == b'.').is_some_and(|at| t.ends.iter().any(|e| name[at + 1..].eq_ignore_ascii_case(e.as_bytes()))),
         })
     }
-    /// The larger, the further up. `aside`: what programs brought along comes after one's own.
     pub fn rank(&self, score: i32, folder: bool, size: u64, time: u32, aside: bool) -> (bool, i64) {
         match self.order {
             Order::Best => (true, score as i64),
@@ -64,7 +61,6 @@ impl Sieve {
     }
 }
 
-/// The words of a search, and what else it asks for. `now` and `away`, how far the local time is ahead, in seconds.
 pub fn read(s: &str, now: i64, away: i64) -> (Vec<String>, Sieve) {
     let mut parts: Vec<String> = vec![];
     for (i, part) in s.split('"').enumerate() {
@@ -111,7 +107,6 @@ pub fn read(s: &str, now: i64, away: i64) -> (Vec<String>, Sieve) {
     (words, sieve)
 }
 
-/// Only the words.
 pub fn plain(s: &str) -> String {
     read(s, 0, 0).0.join(" ")
 }

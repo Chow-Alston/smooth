@@ -1,10 +1,6 @@
-//! A text field without the drawing. Positions count characters, not bytes.
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preedit {
-    /// Text being composed by an input method, shown inline at the caret.
     pub text: String,
-    /// Caret position inside `text`, in characters.
     pub cursor: usize,
 }
 
@@ -12,9 +8,7 @@ pub struct Preedit {
 pub struct TextBox {
     pub text: String,
     pub caret: usize,
-    /// The other end of the selection.
     pub anchor: usize,
-    /// Active input-method composition, not yet committed to `text`.
     pub preedit: Option<Preedit>,
     pub lines: bool,
     past: Vec<(String, usize)>,
@@ -32,12 +26,9 @@ pub enum Move {
     End,
 }
 
-/// An accent written behind its letter, as some keyboards do it.
 fn is_accent(c: char) -> bool {
     matches!(c, '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}' | '\u{fe20}'..='\u{fe2f}')
 }
-/// Do the characters before and after position `i` make one sign? An emoji can be several: ❤️ is a heart and a wish for
-/// colour, 👍🏽 a thumb and a skin, 👨‍👩‍👧 three people with joiners in between, and a flag two letters.
 fn joined(c: &[char], i: usize) -> bool {
     if i == 0 || i >= c.len() {
         return false;
@@ -45,11 +36,9 @@ fn joined(c: &[char], i: usize) -> bool {
     let picture = |c: char| matches!(c, '\u{2190}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}');
     let flag = |c: &char| matches!(c, '\u{1f1e6}'..='\u{1f1ff}');
     match c[i] {
-        // The joiner, a wish for colour or none, the frame of a key, the skin, and the region of a flag such as Scotland's.
         '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{20d0}'..='\u{20ff}' | '\u{1f3fb}'..='\u{1f3ff}' | '\u{e0020}'..='\u{e007f}' => true,
         n if is_accent(n) => true,
         n if c[i - 1] == '\u{200d}' => picture(n),
-        // Several flags in a row are told apart by counting from the first.
         n => flag(&n) && c[..i].iter().rev().take_while(|c| flag(c)).count() % 2 == 1,
     }
 }
@@ -81,11 +70,9 @@ impl TextBox {
         let (a, b) = self.selection();
         self.text.chars().skip(a).take(b - a).collect()
     }
-    /// The text before a position, for measuring.
     pub fn before(&self, at: usize) -> String {
         self.text.chars().take(at).collect()
     }
-    /// Text as it should be drawn, with any active composition at the caret or in place of the selection.
     pub fn display_text(&self) -> String {
         let Some(p) = self.preedit.as_ref().filter(|p| !p.text.is_empty()) else {
             return self.text.clone();
@@ -94,14 +81,12 @@ impl TextBox {
         let tail: String = self.text.chars().skip(b).collect();
         self.before(a) + &p.text + &tail
     }
-    /// Caret position inside `display_text()`, in characters.
     pub fn display_caret(&self) -> usize {
         match self.preedit.as_ref().filter(|p| !p.text.is_empty()) {
             Some(p) => self.selection().0 + p.cursor.min(p.text.chars().count()),
             None => self.caret,
         }
     }
-    /// Character range of the active composition inside `display_text()`.
     pub fn preedit_range(&self) -> Option<(usize, usize)> {
         let p = self.preedit.as_ref().filter(|p| !p.text.is_empty())?;
         let a = self.selection().0;
@@ -124,8 +109,6 @@ impl TextBox {
             })
             .collect()
     }
-    /// Update the inline input-method composition. An empty string clears it. A selection is only covered by it:
-    /// it goes when the text is committed, and is back when the composition is cancelled.
     pub fn set_preedit(&mut self, s: &str, cursor: usize) {
         let clean = Self::clean_line(s);
         if clean.is_empty() {
@@ -135,7 +118,6 @@ impl TextBox {
         let n = clean.chars().count();
         self.preedit = Some(Preedit { text: clean, cursor: cursor.min(n) });
     }
-    /// Commit composed text from an input method and end the composition.
     pub fn commit_preedit(&mut self, s: &str) {
         self.preedit = None;
         if !s.is_empty() {
@@ -181,10 +163,8 @@ impl TextBox {
         self.place(caret, false);
     }
     pub fn insert(&mut self, s: &str) {
-        // One line only: pasted line breaks become spaces.
         let clean = if self.lines { Self::clean_lines(s) } else { Self::clean_line(s) };
         let (a, b) = self.selection();
-        // Nothing that is typed here is longer; a whole log pasted by mistake is.
         const MOST: usize = 2000;
         const MOST_LINES: usize = 200_000;
         let most = if self.lines { MOST_LINES } else { MOST };
@@ -223,7 +203,6 @@ impl TextBox {
         self.preedit = None;
         let (a, b) = self.selection();
         self.caret = match m {
-            // Arrow keys drop a selection at its edge.
             Move::Left if !select && a != b => a,
             Move::Right if !select && a != b => b,
             _ => self.to(m),
@@ -243,7 +222,6 @@ impl TextBox {
         self.preedit = None;
         (self.anchor, self.caret) = (0, self.len());
     }
-    /// Delete the selection, or what `m` jumps over.
     pub fn delete(&mut self, m: Move) {
         self.preedit = None;
         let (a, b) = self.selection();
@@ -251,7 +229,6 @@ impl TextBox {
             return self.replace(a, b, "");
         }
         let t = match m {
-            // An accent goes before its letter does, so that it can be corrected.
             Move::Left if self.text.chars().nth(self.caret.wrapping_sub(1)).is_some_and(is_accent) => self.caret - 1,
             _ => self.to(m),
         };
@@ -338,7 +315,6 @@ mod tests {
             t.delete(Move::Left);
             assert_eq!(t.text, left, "{text}");
         }
-        // The same joiner is an ordinary part of words in some languages.
         let mut t = TextBox::new("क्\u{200d}ष");
         t.delete(Move::Left);
         assert_eq!(t.text, "क्\u{200d}");
@@ -383,7 +359,6 @@ mod tests {
         assert_eq!(t.display_text(), "hello shi'jie");
         assert_eq!(t.display_caret(), 9);
         assert_eq!(t.preedit_range(), Some((6, 13)));
-        // Nothing is lost until something is there to replace it.
         t.end_preedit();
         assert!(!t.composing());
         assert_eq!((t.display_text().as_str(), t.selected().as_str()), ("hello world", "world"));

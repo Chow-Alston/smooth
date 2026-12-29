@@ -1,40 +1,29 @@
-//! What the agents of T3 Code are doing, worked out from its own records.
 use crate::config::Agents;
 use serde_json::Value;
 
-/// One thread the way T3 Code keeps it. What does not apply is empty.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub id: String,
     pub title: String,
     pub project: String,
-    /// The thread that started this one to do a part of its work.
     pub parent: String,
-    /// The last run that has begun, and how it is going.
     pub run: String,
     pub status: String,
-    /// Another message is waiting for its turn.
     pub queued: bool,
-    /// What kind of answer it asks for.
     pub request: String,
-    /// Work that goes on after the run, as JSON.
     pub background: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// Stopped by the user, or never started.
     Idle,
     Working,
-    /// It has asked something.
     Question,
-    /// It wants to do something it may not do by itself.
     Approval,
     Done,
     Failed,
 }
 impl Phase {
-    /// Nothing happens until the user does something.
     pub fn waits(self) -> bool {
         matches!(self, Phase::Question | Phase::Approval)
     }
@@ -56,7 +45,6 @@ pub struct Agent {
     pub phase: Phase,
 }
 
-/// The same rules T3 Code itself goes by.
 fn phase(r: &Row) -> Phase {
     match r.request.as_str() {
         "user_input" => return Phase::Question,
@@ -69,7 +57,6 @@ fn phase(r: &Row) -> Phase {
     if tasks.iter().any(|t| is(t, "needsUserAction")) {
         return Phase::Question;
     }
-    // A command left running does not keep a thread from being done, a helper does.
     let more = r.queued || tasks.iter().any(|t| is(t, "awaited") || matches!(t["kind"].as_str(), Some("subagent" | "background_task")));
     match r.status.as_str() {
         "preparing" | "starting" | "running" | "waiting" => Phase::Working,
@@ -80,7 +67,6 @@ fn phase(r: &Row) -> Phase {
     }
 }
 
-/// The threads the user has started. When a helper of one of them waits, the thread does.
 pub fn agents(rows: &[Row]) -> Vec<Agent> {
     let mut out: Vec<Agent> =
         rows.iter().filter(|r| r.parent.is_empty()).map(|r| Agent { id: r.id.clone(), title: r.title.trim().into(), project: r.project.clone(), run: r.run.clone(), phase: phase(r) }).collect();
@@ -90,7 +76,6 @@ pub fn agents(rows: &[Row]) -> Vec<Agent> {
             continue;
         }
         let mut top = r;
-        // Helpers can have helpers. Not more often than there are rows, whatever is written there.
         for _ in 0..rows.len() {
             match rows.iter().find(|p| p.id == top.parent) {
                 Some(p) => top = p,
@@ -104,12 +89,9 @@ pub fn agents(rows: &[Row]) -> Vec<Agent> {
     out
 }
 
-/// Where T3 Code works when that is not Windows itself, by its `desktop-settings.json`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wsl {
-    /// `None` is the one Windows takes when nobody says which.
     pub distro: Option<String>,
-    /// Nothing runs on the side of Windows, what is there was left behind.
     pub only: bool,
 }
 pub fn wsl(settings: &str) -> Option<Wsl> {
@@ -119,8 +101,6 @@ pub fn wsl(settings: &str) -> Option<Wsl> {
     on("wslBackendEnabled").then(|| Wsl { distro, only: on("wslOnly") })
 }
 
-/// What the user may want to hear about since the last look. That a thread seen for the first time is over is no news:
-/// it has only been renamed or opened again. That it waits for the user is.
 pub fn news<'a>(was: &[Agent], now: &'a [Agent]) -> Vec<&'a Agent> {
     now.iter()
         .filter(|a| {
@@ -168,7 +148,6 @@ mod tests {
         let asks = Row { parent: "b".into(), request: "command".into(), ..row("c", "running") };
         let v = agents(&[row("a", "running"), Row { parent: "a".into(), ..row("b", "running") }, asks.clone()]);
         assert_eq!((v.len(), v[0].phase, v[0].title.as_str()), (1, Phase::Approval, "a"));
-        // One that goes in circles.
         assert!(agents(&[Row { parent: "c".into(), ..row("b", "running") }, asks]).is_empty());
     }
     #[test]
@@ -176,7 +155,6 @@ mod tests {
         let of = |distro: Option<&str>, only| Some(Wsl { distro: distro.map(String::from), only });
         assert_eq!(wsl(r#"{"wslBackendEnabled":true,"wslDistro":"Ubuntu","wslOnly":true}"#), of(Some("Ubuntu"), true));
         assert_eq!(wsl(r#"{"wslBackendEnabled":true,"wslDistro":null}"#), of(None, false));
-        // T3 Code stays on Windows unless the first of the two is on as well.
         for off in [r#"{"wslBackendEnabled":false,"wslDistro":"Ubuntu","wslOnly":true}"#, r#"{"wslOnly":true}"#, "{}", "[]", "", r#"{"wslBackendEnabled":"true"}"#] {
             assert_eq!(wsl(off), None, "{off}");
         }

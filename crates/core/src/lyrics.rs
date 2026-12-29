@@ -73,7 +73,6 @@ fn near(json: &str, length: i64) -> Option<Vec<Entry>> {
 pub fn closest(json: &str, length: i64) -> Option<String> {
     near(json, length)?.into_iter().find_map(Entry::timed)
 }
-/// Words that nobody has put times to yet.
 pub fn untimed(json: &str, length: i64) -> Option<String> {
     near(json, length)?.into_iter().find_map(Entry::untimed)
 }
@@ -132,7 +131,6 @@ pub fn parse(lrc: &str) -> Vec<Line> {
     out
 }
 
-/// What was kept of a song, with times if it has any.
 pub fn read(text: &str) -> Vec<Line> {
     let timed = parse(text);
     if timed.is_empty() {

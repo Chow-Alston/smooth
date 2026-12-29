@@ -1,4 +1,3 @@
-//! Processor, memory, disks, network traffic. Read only while something shows them.
 use smooth_core::flow::{Count, Flow};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -19,17 +18,14 @@ pub struct Disk {
     pub label: String,
     pub free: u64,
     pub total: u64,
-    /// How much of the time the drive it is on was at work, 0–1.
     pub busy: f32,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Stats {
-    /// 0–1.
     pub cpu: f32,
     pub mem_used: u64,
     pub mem_total: u64,
     pub disks: Vec<Disk>,
-    /// Bytes per second.
     pub down: f64,
     pub up: f64,
 }
@@ -45,9 +41,7 @@ pub struct Sampler {
     cpu: (u64, u64),
     net: Flow,
     net_at: Option<Instant>,
-    /// Idle time and clock of each drive, by its number.
     drives: HashMap<u32, (i64, i64)>,
-    /// `(creation_time, kernel + user)` per PID for `top()`.
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
     top_at: Option<Instant>,
@@ -61,7 +55,6 @@ fn cpu_times() -> (u64, u64) {
     unsafe {
         let _ = GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u));
     }
-    // Kernel time includes idle time.
     (ft(i), ft(k) + ft(u))
 }
 
@@ -88,7 +81,6 @@ impl Sampler {
         Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
     }
 
-    /// Partitions of one drive share its activity, as in Task Manager.
     fn activity(&mut self, disks: &mut [Disk]) {
         let mut seen = std::collections::HashMap::new();
         for d in disks {
@@ -100,17 +92,14 @@ impl Sampler {
         self.drives = seen;
     }
 
-    /// Drop cached per-process timings so reopening the widget starts fresh.
     pub fn clear_top(&mut self) {
         self.per_process.clear();
         self.process_total = 0;
         self.top_at = None;
     }
 
-    /// The hungriest programs, processes of one program added together.
     pub fn top(&mut self, n: usize, by_memory: bool) -> Vec<Process> {
         let now = Instant::now();
-        // When the widget was closed (e.g. with no stats island on the bar), old deltas are stale.
         if self.top_at.is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(5)) {
             self.clear_top();
         }
@@ -126,7 +115,6 @@ impl Sampler {
             while more {
                 let pid = e.th32ProcessID;
                 if let Some(p) = (pid > 4).then(|| OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()).flatten() {
-                    // The number Task Manager shows. Older builds do not know it and refuse the larger structure.
                     let mut c = PROCESS_MEMORY_COUNTERS_EX2::default();
                     if GetProcessMemoryInfo(p, &mut c as *mut _ as _, size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32).is_err() {
                         let _ = GetProcessMemoryInfo(p, &mut c as *mut _ as _, size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32);
@@ -166,7 +154,6 @@ impl Sampler {
 
 fn process_cpu(old: Option<(u64, u64)>, created: u64, used: u64, dt: u64) -> f32 {
     match old {
-        // Ignore a reused PID so a new process does not inherit an old one's CPU delta.
         Some((old_created, old_used)) if old_created == created && dt > 0 => used.saturating_sub(old_used) as f32 / dt as f32,
         _ => 0.0,
     }
@@ -174,7 +161,6 @@ fn process_cpu(old: Option<(u64, u64)>, created: u64, used: u64, dt: u64) -> f32
 
 fn traffic() -> Option<Count> {
     unsafe {
-        // Only the interface that leads to the internet; virtual ones would count twice.
         let mut i = 0u32;
         if GetBestInterface(u32::from_le_bytes([1, 1, 1, 1]), &mut i) != 0 {
             return None;
@@ -184,7 +170,6 @@ fn traffic() -> Option<Count> {
     }
 }
 
-/// The part of the time between two readings of (idle time, clock) that was not idle.
 fn busy(was: (i64, i64), now: (i64, i64)) -> f32 {
     let (idle, time) = (now.0 - was.0, now.1 - was.1);
     if time <= 0 {
@@ -192,7 +177,6 @@ fn busy(was: (i64, i64), now: (i64, i64)) -> f32 {
     }
     (1.0 - idle as f64 / time as f64).clamp(0.0, 1.0) as f32
 }
-/// Ask a drive something that needs no rights and does not wake it up.
 fn ask<T: Default>(path: &str, code: u32) -> Option<T> {
     unsafe {
         let h = CreateFileW(&HSTRING::from(path), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, Default::default(), None).ok()?;
@@ -202,7 +186,6 @@ fn ask<T: Default>(path: &str, code: u32) -> Option<T> {
         done.ok().map(|_| out)
     }
 }
-/// The number of the drive a letter is on. A volume over several drives has none.
 fn drive(letter: char) -> Option<u32> {
     ask::<STORAGE_DEVICE_NUMBER>(&format!(r"\\.\{letter}:"), IOCTL_STORAGE_GET_DEVICE_NUMBER).map(|d| d.DeviceNumber)
 }
@@ -210,7 +193,6 @@ fn drive_times(n: u32) -> Option<(i64, i64)> {
     ask::<DISK_PERFORMANCE>(&format!(r"\\.\PhysicalDrive{n}"), IOCTL_DISK_PERFORMANCE).map(|p| (p.IdleTime, p.QueryTime))
 }
 
-/// The letters of the disks that are built in, or behave like it.
 pub fn fixed() -> Vec<char> {
     const FIXED: u32 = 3;
     let mask = unsafe { GetLogicalDrives() };
@@ -238,10 +220,8 @@ mod tests {
     fn activity_is_the_time_not_idle() {
         assert_eq!(busy((0, 0), (75, 100)), 0.25);
         assert_eq!(busy((50, 100), (50, 200)), 1.0);
-        // The two clocks are not read at the very same moment.
         assert_eq!(busy((0, 0), (101, 100)), 0.0);
         assert_eq!(busy((10, 100), (10, 100)), 0.0);
-        // After a drive was taken out and another has its number.
         assert_eq!(busy((500, 900), (1, 2)), 0.0);
     }
     #[test]

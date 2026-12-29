@@ -1,4 +1,3 @@
-//! Small helpers shared by the other modules.
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -23,11 +22,9 @@ pub fn hwnd(h: isize) -> HWND {
 pub fn id(h: HWND) -> isize {
     h.0 as isize
 }
-/// Text of a fixed-size, zero-terminated buffer.
 pub fn text(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..buf.iter().position(|c| *c == 0).unwrap_or(buf.len())])
 }
-/// A file that another program keeps. Nobody promises how long it is, and one that is far too long is as good as none.
 pub fn read(path: impl AsRef<Path>) -> Option<String> {
     read_up_to(path.as_ref(), 8 << 20)
 }
@@ -36,7 +33,6 @@ fn read_up_to(path: &Path, most: u64) -> Option<String> {
     std::fs::File::open(path).ok()?.take(most + 1).read_to_end(&mut b).ok()?;
     (b.len() as u64 <= most).then(|| String::from_utf8_lossy(&b).into_owned())
 }
-/// Take over a string allocated by COM.
 pub fn take(p: PWSTR) -> String {
     unsafe {
         if p.is_null() {
@@ -48,7 +44,6 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Smooth`, or `SMOOTH_HOME` for tests and portable use.
 pub fn data_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("SMOOTH_HOME") {
         return p.into();
@@ -69,7 +64,6 @@ pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 pub(crate) const EPOCH: i64 = 11_644_473_600;
-/// Seconds of local time for a moment in UTC, daylight saving included.
 pub fn to_local(utc: i64) -> i64 {
     unsafe {
         let t = ((utc + EPOCH) * 10_000_000) as u64;
@@ -101,13 +95,11 @@ pub fn reg_bytes(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>> {
         Some(v)
     }
 }
-/// The names of the keys under a key.
 pub fn reg_keys(root: HKEY, path: &str) -> Vec<String> {
     let mut out = vec![];
     unsafe {
         let mut k = HKEY::default();
         if RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_READ, &mut k).is_ok() {
-            // No key has a longer name.
             let (mut b, mut n) = ([0u16; 256], 256);
             while RegEnumKeyExW(k, out.len() as u32, Some(PWSTR(b.as_mut_ptr())), &mut n, None, None, None, None).is_ok() {
                 out.push(String::from_utf16_lossy(&b[..n as usize]));
@@ -121,11 +113,9 @@ pub fn reg_keys(root: HKEY, path: &str) -> Vec<String> {
 pub fn reg_text(root: HKEY, path: &str, name: &str) -> Option<String> {
     Some(utf16(&reg_bytes(root, path, name)?))
 }
-/// Text the way Windows keeps it, up to the first zero.
 pub fn utf16(b: &[u8]) -> String {
     text(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>())
 }
-/// Live host backdrop blur requires Windows 11 (build 22000+).
 pub fn win11() -> bool {
     reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse::<u32>().ok()).is_some_and(|b| b >= 22000)
 }
@@ -145,13 +135,11 @@ pub fn reg_delete(root: HKEY, path: &str, name: &str) {
     }
 }
 
-/// Removes a key and everything in it.
 pub fn reg_delete_tree(root: HKEY, path: &str) {
     unsafe {
         let _ = RegDeleteTreeW(root, &HSTRING::from(path));
     }
 }
-/// The old eight-letter form of a path, which has no spaces; the path itself where there is none.
 pub fn short_path(p: &std::path::Path) -> String {
     let mut b = [0u16; 1024];
     let n = unsafe { windows::Win32::Storage::FileSystem::GetShortPathNameW(&HSTRING::from(p.as_os_str()), Some(&mut b)) } as usize;
@@ -163,16 +151,13 @@ pub fn short_path(p: &std::path::Path) -> String {
     }
 }
 
-/// Whether decimals are written with a comma, as the region settings of Windows have it.
 pub fn decimal_comma() -> bool {
     reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sDecimal").is_some_and(|d| d == ",")
 }
-/// Whether points part the thousands of a number there.
 pub fn thousand_points() -> bool {
     reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sThousand").is_some_and(|d| d == ".")
 }
 
-/// A date the way Windows writes it on its own taskbar, with the changes the user made to that.
 pub fn short_date(d: smooth_core::date::Date) -> String {
     use windows::Win32::Globalization::{GetDateFormatEx, DATE_SHORTDATE};
     let day = SYSTEMTIME { wYear: d.y as u16, wMonth: d.m as u16, wDay: d.d as u16, ..Default::default() };
@@ -185,19 +170,15 @@ pub fn currency_sign() -> String {
     reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sCurrency").unwrap_or_default()
 }
 
-/// Choices the user made in Windows that the shell follows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemLook {
     pub dark: bool,
     pub transparency: bool,
     pub animations: bool,
     pub h24: bool,
-    /// The language Windows is in, one of `i18n::locales`.
     pub language: &'static str,
-    /// The accent colour of Windows as `0xrrggbb`. Programs with moving wallpapers can keep it in step with the picture.
     pub accent: Option<u32>,
 }
-/// The language Windows shows itself in, such as `pl-PL`. The region is set on its own there and says nothing about it.
 fn ui_language() -> String {
     language_name(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
 }
@@ -206,7 +187,6 @@ fn language_name(id: u16) -> String {
     unsafe { windows::Win32::Globalization::LCIDToLocaleName(id as u32, Some(&mut name), 0) };
     text(&name)
 }
-/// The languages of the keyboards the user can switch between.
 pub fn typed_languages() -> Vec<String> {
     let mut all = [windows::Win32::UI::Input::KeyboardAndMouse::HKL::default(); 32];
     let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
@@ -225,11 +205,9 @@ pub fn set_transparency(on: bool) -> Result<()> {
     Ok(())
 }
 
-/// Whether Windows and the apps are dark, and not only one of them.
 pub fn all_dark() -> bool {
     ["SystemUsesLightTheme", "AppsUseLightTheme"].iter().all(|v| reg_u32(HKEY_CURRENT_USER, PERSONALIZE, v) == Some(0))
 }
-/// Make Windows and the apps dark or light, and tell them. That waits for each of them, so it needs a thread.
 pub fn set_all_dark(dark: bool) {
     for v in ["SystemUsesLightTheme", "AppsUseLightTheme"] {
         let _ = reg_set_u32(HKEY_CURRENT_USER, PERSONALIZE, v, !dark as u32);
@@ -248,7 +226,6 @@ pub fn system_look() -> SystemLook {
             animations: anim.as_bool(),
             h24,
             language: smooth_core::i18n::detect(&ui_language()),
-            // Kept as 0xaabbggrr.
             accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
         }
     }
@@ -303,20 +280,15 @@ pub fn monitors() -> Vec<Monitor> {
     v.sort_by_key(|m| (!m.primary, m.x, m.y));
     v
 }
-/// What a monitor is called.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MonitorName {
-    /// Names the device and where it is plugged in. Unlike `Monitor::name` it survives a restart.
     pub path: String,
-    /// The one it gives itself. Empty when it does not, as with many built-in ones.
     pub label: String,
 }
-/// By `Monitor::name`. Those that Windows says nothing about are missing.
 pub fn monitor_names() -> HashMap<String, MonitorName> {
     let mut out = HashMap::new();
     unsafe {
         let mut paths = vec![];
-        // One may be plugged in between the two calls.
         for _ in 0..3 {
             let (mut np, mut nm) = (0, 0);
             if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm).is_err() {
@@ -342,7 +314,6 @@ pub fn monitor_names() -> HashMap<String, MonitorName> {
             if DisplayConfigGetDeviceInfo(&mut s.header) == 0 && DisplayConfigGetDeviceInfo(&mut t.header) == 0 {
                 let path = text(&t.monitorDevicePath);
                 if !path.is_empty() {
-                    // Of two that show the same picture the first speaks for both.
                     out.entry(text(&s.viewGdiDeviceName)).or_insert(MonitorName { path, label: text(&t.monitorFriendlyDeviceName).trim().to_owned() });
                 }
             }
@@ -357,7 +328,6 @@ pub fn cursor() -> (i32, i32) {
     }
     (p.x, p.y)
 }
-/// Whether a key was pressed since this was last asked, whoever has the keyboard.
 pub fn pressed(k: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(k.0 as i32) != 0 }
 }
@@ -365,7 +335,6 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
     unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }
 }
 
-/// Open anything the shell can open: a path, a link, `ms-settings:` pages.
 pub fn open(target: &str) -> bool {
     run(target, "", false)
 }
@@ -376,7 +345,6 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
         r.0 as isize > 32
     }
 }
-/// `%name%` replaced by what the environment has for it.
 pub fn expand(s: &str) -> String {
     let (mut out, mut rest) = (String::new(), s);
     while let Some((before, after)) = rest.split_once('%') {
@@ -394,7 +362,6 @@ pub fn expand(s: &str) -> String {
     }
     out + rest
 }
-/// One argument, however many spaces, quotes and backslashes are in it.
 fn quoted(s: &str) -> String {
     let (mut out, mut slashes) = (String::from("\""), 0);
     for c in s.chars() {
@@ -409,14 +376,12 @@ fn quoted(s: &str) -> String {
 fn in_path(name: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).symlink_metadata().is_ok()))
 }
-/// Run a command in a terminal that stays open.
 pub fn shell(command: &str, admin: bool) -> bool {
     let program = if in_path("pwsh.exe") { "pwsh.exe".into() } else { system(r"WindowsPowerShell\v1.0\powershell.exe") };
     let home = std::env::var("USERPROFILE").unwrap_or_default();
     let args = format!("-NoExit -Command {}", quoted(command));
     unsafe { ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(program), &HSTRING::from(args), &HSTRING::from(home), SW_SHOWNORMAL).0 as isize > 32 }
 }
-/// What can be started by its name alone, in small letters, with and without its ending.
 pub fn programs() -> std::collections::HashMap<String, String> {
     const ENDS: [&str; 5] = [".exe", ".msc", ".cpl", ".bat", ".cmd"];
     let mut all = std::collections::HashMap::new();
@@ -431,38 +396,29 @@ pub fn programs() -> std::collections::HashMap<String, String> {
     }
     all
 }
-/// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
-/// The full path of a program that comes with Windows. By its name alone Windows would look next to our own file first,
-/// and that may still be in the folder for downloads.
 pub fn system(name: &str) -> String {
     let mut b = [0u16; 260];
     unsafe { GetSystemDirectoryW(Some(&mut b)) };
     format!("{}\\{name}", text(&b))
 }
-/// Explorer is the one that lies elsewhere.
 pub fn explorer() -> String {
     let mut b = [0u16; 260];
     unsafe { GetSystemWindowsDirectoryW(Some(&mut b)) };
     format!("{}\\explorer.exe", text(&b))
 }
-/// The full path of a program the user has installed, if it is in one of the folders for that.
 pub fn on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path).filter(|d| d.is_absolute()).map(|d| d.join(name)).find(|p| p.is_file())
 }
-/// Show a file selected in its folder.
 pub fn reveal(path: &str) {
     run(&explorer(), &format!("/select,\"{path}\""), false);
 }
 
-/// Bring a window to the front and give it the keyboard.
 pub fn foreground(w: HWND) {
     unsafe {
-        // Windows grants the right to do so to whoever sent the last input. While some games run it takes no input from
-        // programs; then only the way Alt+Tab goes is open.
         let nothing = [INPUT { r#type: INPUT_MOUSE, ..Default::default() }];
         if SendInput(&nothing, size_of::<INPUT>() as i32) == 1 {
             let _ = SetForegroundWindow(w);
@@ -492,7 +448,6 @@ pub fn process_path(pid: u32) -> Option<String> {
         Some(String::from_utf16_lossy(&b[..n as usize]))
     }
 }
-/// SHA-256 in small hexadecimal letters; empty if Windows cannot say.
 pub fn sha256(b: &[u8]) -> String {
     use windows::Win32::Security::Cryptography::*;
     let mut sum = [0u8; 32];
@@ -503,7 +458,6 @@ pub fn file_stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Seconds since the last key press or mouse move.
 pub fn idle_seconds() -> u32 {
     unsafe {
         let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
@@ -524,7 +478,6 @@ pub fn user_name() -> String {
 }
 
 pub mod session {
-    //! Lock, sleep, hibernate, sign out, restart, shut down.
     use windows::core::*;
     use windows::Win32::Foundation::*;
     use windows::Win32::Security::*;
@@ -572,8 +525,6 @@ pub mod session {
             r
         }
     }
-    /// Whether the computer sleeps in Modern Standby. Such a one refuses to be suspended: it sleeps as soon as its screens
-    /// are off.
     fn modern_standby() -> bool {
         let mut can = SYSTEM_POWER_CAPABILITIES::default();
         unsafe { GetPwrCapabilities(&mut can) && can.AoAc && !can.SystemS3 }
@@ -585,9 +536,7 @@ pub mod session {
                 SetSuspendState(false, false, false);
                 return;
             }
-            // The hand is still on the mouse, and moving it would switch the screens on again.
             std::thread::sleep(std::time::Duration::from_millis(700));
-            // Any window that leaves the answer to Windows will do.
             if let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) {
                 SendMessageW(h, WM_SYSCOMMAND, Some(WPARAM(SC_MONITORPOWER as usize)), Some(LPARAM(2)));
                 let _ = DestroyWindow(h);
@@ -598,15 +547,12 @@ pub mod session {
         let _ = allow();
         std::thread::spawn(|| unsafe { SetSuspendState(true, false, false) });
     }
-    /// Whether Windows can do it, and nobody has taken it out of the power menu of Windows.
     pub fn can_hibernate() -> bool {
         const MENU: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings";
         let mut c = SYSTEM_POWER_CAPABILITIES::default();
-        // The small file is only good for a fast start.
         let able = unsafe { GetPwrCapabilities(&mut c) } && c.SystemS4 && c.HiberFilePresent && c.HiberFileType != HIBERFILE_REDUCED;
         able && super::reg_u32(super::HKEY_LOCAL_MACHINE, MENU, "ShowHibernateOption") != Some(0)
     }
-    /// With `recovery`, Windows shows its recovery options before it starts again.
     pub fn restart(recovery: bool) {
         let _ = allow();
         let how = EWX_REBOOT | EWX_RESTARTAPPS;
@@ -647,7 +593,6 @@ pub mod sound {
     }
 }
 
-/// Hand memory that was freed, but kept at hand by the heaps, back to the system.
 pub fn give_back() {
     use windows::Win32::System::Memory::*;
     use windows::Win32::System::SystemServices::*;

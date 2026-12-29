@@ -1,4 +1,3 @@
-//! The pill's main panel: music, timer, things kept, the day.
 use super::alarms::{call, call_mark, Call};
 use super::bar::greeting;
 use super::player;
@@ -14,14 +13,11 @@ use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
-/// The list under the tabs, with three notifications in it, and with six.
 const LIST: f32 = 186.0;
 const LIST_MOST: f32 = 406.0;
-/// Shorter than this a list is of no use.
 const SHORT: f32 = 96.0;
 const MORE: f32 = 34.0;
 const WEEKS: usize = 6;
-/// A row in the list of the day, and how many of them show at once.
 const EVENT: f32 = 40.0;
 const EVENTS: usize = 4;
 const PAGE: i32 = 12;
@@ -33,7 +29,6 @@ fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
     [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
-/// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
@@ -46,13 +41,11 @@ fn weeks(st: &State) -> usize {
     }
 }
 
-/// What there is room for.
 struct Parts {
     player: Option<Player>,
     verse: f32,
     timer: bool,
     tools: bool,
-    /// How tall the list under the tabs is.
     list: Option<f32>,
     events: usize,
 }
@@ -77,8 +70,6 @@ impl Parts {
         y
     }
 }
-/// The field for a new event is at the very end. To keep it in reach on a low screen the day shows fewer events and the
-/// list gets shorter. What is above the calendar leaves only for the whole month, and is back when that is closed.
 fn parts(st: &State, ctx: Ctx) -> Parts {
     let (h, room, weeks) = (&st.cfg.home, crate::layout::room(st, ctx), weeks(st));
     let list = st.agenda(st.day);
@@ -106,18 +97,14 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
     let more = ((room - p.height(st, weeks)) / EVENT).max(0.0) as usize;
     p.events = wanted.min(1 + more);
     let most = SHORT + room - p.height(st, weeks);
-    // A longer list leaves the bar free, and a little air above the panel.
     let roomy = needs(st).min(LIST_MOST).min(most - crate::layout::strip(st) - 16.0);
     p.list = p.list.map(|_| most.min(LIST).max(roomy).max(SHORT));
     p
 }
-/// How tall the list has to be for all that waits there. The same for every tab, so that they stay where they are when
-/// another one is chosen. What was copied is always a lot, and has a window of its own.
 fn needs(st: &State) -> f32 {
     let tall = |t: Tab| lines(st, t).iter().map(|l| l.1).sum::<f32>() + if t == Tab::Todo { 42.0 } else { 0.0 };
     tabs(st).into_iter().filter(|t| *t != Tab::Stash).map(tall).fold(0.0, f32::max)
 }
-/// Whether the whole month leaves no room for the lists.
 pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
     tab(st).is_some() && parts(st, ctx).list.is_none()
 }
@@ -269,7 +256,6 @@ fn timer(ui: &mut Ui, r: Rect) {
     let m = st.cfg.home.focus_minutes;
     ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
     a.cut_right(8.0);
-    // A time that was typed can be started without Enter too, and has more room.
     if st.drafts.get(&Field::Timer).is_some_and(|t| !t.composing() && smooth_core::quickadd::duration(&t.text).is_some()) {
         ui.icon_button(a.cut_right(34.0), g::PLAY, tr("Set a timer"), Act::Submit(Field::Timer));
     } else {
@@ -556,7 +542,6 @@ fn choices(st: &State, all_day: bool) -> Vec<(String, Remind)> {
     v
 }
 
-/// Where a row of the list of the day is. The one whose reminder is being chosen takes two.
 pub fn day_row(st: &State, w: f32, i: usize) -> Rect {
     let bell = belled(st, &st.agenda(st.day));
     rect(0.0, (i + bell.is_some_and(|b| b < i) as usize) as f32 * EVENT, w, if bell == Some(i) { EVENT * 2.0 } else { EVENT })
@@ -564,7 +549,6 @@ pub fn day_row(st: &State, w: f32, i: usize) -> Rect {
 fn belled(st: &State, list: &[(i64, i64, String, String, Option<usize>)]) -> Option<usize> {
     list.iter().position(|e| e.4.is_some() && e.4 == st.bell)
 }
-/// The list of the day, which scrolls when it is long.
 pub fn day(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let list = st.agenda(st.day);
@@ -572,13 +556,11 @@ pub fn day(ui: &mut Ui) {
         .iter()
         .map(|(start, end, _, _, own)| match part(*start, *end, st.day) {
             Part::Whole => (true, tr("All day").into()),
-            // One of your own without a time is kept at midnight.
             Part::From(0) if own.is_some() => (true, tr("All day").into()),
             Part::From(m) => (false, st.clock(m)),
             Part::Until(m) => (false, format!("– {}", st.clock(m))),
         })
         .collect();
-    // The titles stay in line, also behind a long time.
     let wide = times.iter().map(|t| ui.p.measure(&t.1, 12.5, 600) + 8.0).fold(62.0, f32::max);
     let bell = belled(st, &list);
     let mut a = ui.p.area();
@@ -674,7 +656,6 @@ mod tests {
     fn a_new_event_can_be_typed_on_a_low_screen() {
         let easel = Easel::new();
         let mut st = state();
-        // More on that day than is ever shown.
         st.day = smooth_core::date::Date::new(2026, 8, 14);
         st.own = (8..14).map(|h| smooth_core::store::OwnEvent { title: "Lunch".into(), start: st.day.at(h * 60), remind: Default::default() }).collect();
         st.track = Some(smooth_platform::media::Track {
@@ -692,7 +673,6 @@ mod tests {
             can_seek: false,
             sources: 1,
         });
-        // 1080 lines at 100, 125, 150, 175 and 200 %, and a small laptop.
         for h in [1080.0, 864.0, 768.0, 720.0, 617.0, 540.0] {
             for (month, floating) in [(false, false), (true, false), (false, true), (true, true)] {
                 (st.month, st.cfg.bar.floating_panels) = (month, floating);
@@ -704,7 +684,6 @@ mod tests {
                 let (w, tall) = size(&st, ctx);
                 let field = easel.draw(&st, ctx, (w, tall), draw).spots.into_iter().find(|s| matches!(s.act, Act::Field(Field::Agenda))).unwrap().r;
                 let room = crate::layout::room(&st, ctx);
-                // Beside a floating bar the lowest screen cuts a little of its edge.
                 assert!(field.h >= 36.0 && field.bottom() <= tall && field.bottom() - 8.0 <= room, "{field:?} in {tall} of {room} on {h}, month: {month}");
             }
         }

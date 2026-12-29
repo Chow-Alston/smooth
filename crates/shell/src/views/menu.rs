@@ -1,4 +1,3 @@
-//! Right-click menus.
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
@@ -19,9 +18,7 @@ struct Item {
 }
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
-/// Marks a line that only says something.
 const QUESTION: char = ' ';
-/// Leaves the place of the icon empty.
 const NONE: char = '\0';
 pub fn position(p: Position) -> &'static str {
     match p {
@@ -39,7 +36,6 @@ pub fn seconds(a: &Alerts) -> String {
     a.time().map_or(tr("Always").into(), |t| tr("{} s").replace("{}", &t.as_secs().to_string()))
 }
 
-/// Names what the uninstaller belongs to, which may be more than the app that was clicked.
 pub fn question(st: &State, id: &str) -> String {
     let name = match st.app(id).map(|a| &a.remove) {
         Some(Remove::Entry(e)) => removal::title(&st.app_name(id), e),
@@ -70,7 +66,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v.extend(search::place(st, id).map(|(glyph, label, act)| i(glyph, label, act)));
             if windows > 1 {
-                // The way to them without a mouse to hover with.
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
             }
             v.push(None);
@@ -79,11 +74,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
                 v.push(None);
-                // Explorer is also the desktop.
                 if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
                     v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
                 }
-                // Last, where Windows has it.
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
             }
             v
@@ -101,7 +94,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
         Menu::Uninstall(id) => {
-            // The question comes first, right under the pointer, so a second click hits nothing.
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }

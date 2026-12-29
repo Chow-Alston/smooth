@@ -1,5 +1,3 @@
-//! The controls. A view is a function that draws itself and says what can be clicked;
-//! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, Sky, Step, TextStyle};
 use smooth_core::color::{Color, Palette};
@@ -8,7 +6,6 @@ use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
 pub mod g {
-    //! Glyphs of Segoe Fluent Icons.
     pub const SETTINGS: char = '\u{E713}';
     pub const MOUSE: char = '\u{E962}';
     pub const SEARCH: char = '\u{E721}';
@@ -118,7 +115,6 @@ pub enum Role {
     Toggle(bool),
     Radio(bool),
     Slider,
-    /// Work that goes on by itself.
     Progress,
     Field,
 }
@@ -127,44 +123,31 @@ pub enum Role {
 pub struct Spot {
     pub r: Rect,
     pub act: Act,
-    /// Right click.
     pub alt: Act,
-    /// For screen readers.
     pub label: String,
-    /// What it shows at the moment, also for them; may change while the button is held.
     pub detail: String,
     pub role: Role,
-    /// Corner radius of the hover highlight; `None`: no highlight.
     pub glow: Option<f32>,
-    /// A slider's value.
     pub value: f32,
-    /// Shown in a bubble while hovering.
     pub tip: Option<String>,
-    /// Can be dragged along the bar.
     pub drag: Option<String>,
-    /// Something of the stash that can be dragged into other programs.
     pub take: Option<u64>,
-    /// The sprite that gives way when this is pressed.
     pub pic: Option<String>,
 }
 
-/// A picture that keeps its identity between redraws, so it can glide to its new place.
 #[derive(Clone)]
 pub struct Sprite {
     pub key: String,
     pub r: Rect,
     pub draw: Drawn,
-    /// Grows when the pointer comes near.
     pub magnify: bool,
 }
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
     Badged(Box<Drawn>, Rc<Bitmap>),
-    /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
-    /// The mark of Start.
     Mark,
 }
 impl PartialEq for Drawn {
@@ -194,26 +177,19 @@ pub struct Fan {
     pub up: Option<isize>,
     pub aimed: Option<isize>,
     pub swing: smooth_core::fan::Swing,
-    /// How far the cards still are from their places.
     pub slide: Option<smooth_motion::Animated>,
 }
 
-/// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
     pub spots: Vec<Spot>,
-    /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
-    /// How far down that part goes by itself, whenever this changes.
     pub follow: Option<f32>,
     pub lit: Option<Lit>,
     pub rows: Option<Rows>,
-    /// The same for the list of the day.
     pub day: Option<(Rect, f32)>,
-    /// Where the wheel turns the leaves of the calendar.
     pub leaves: Option<Rect>,
     pub caret: Option<Rect>,
-    /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color, usize)>,
@@ -222,9 +198,7 @@ pub struct Out {
     pub chosen: Option<(Rect, f32, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
     pub fan: Option<Fan>,
-    /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
-    /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
 }
 impl Out {
@@ -233,7 +207,6 @@ impl Out {
     }
 }
 
-/// Words in the scrolled part that stand out. When others take over, the light fades from one to the other.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lit {
     pub r: Rect,
@@ -253,10 +226,8 @@ pub struct Ui<'a, 'p> {
     pub ctx: Ctx,
 }
 
-/// What depends on the screen the view is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ctx {
-    /// How many app buttons fit in the bar.
     pub apps: usize,
     pub monitor: isize,
     pub w: f32,
@@ -287,7 +258,6 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn right(&self, s: &str, r: Rect, size: f32, weight: u16, color: Color) {
         self.p.text(s, r, Self::style(size, weight, color, Align::Right));
     }
-    /// Wrapped text. Returns its height.
     pub fn para(&self, s: &str, r: Rect, size: f32, color: Color) -> f32 {
         let h = self.p.shared().measure(s, size, 400, Some(r.w)).1;
         self.p.text(s, rect(r.x, r.y, r.w, h.min(r.h) + 1.0), TextStyle { size, weight: 400, align: Align::Left, color, wrap: true });
@@ -296,7 +266,6 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn card(&self, r: Rect) {
         self.p.fill(r, 16.0, self.c.card);
     }
-    /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
         self.out.spots.push(Spot {
             r,
@@ -339,7 +308,6 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         self.spot(r, label, q, act)
     }
-    /// The whole row is interactive. Padding positions only the switch itself.
     pub fn toggle(&mut self, r: Rect, pad: f32, radius: f32, on: bool, label: &str, act: Act) {
         self.draw_toggle(r, pad, on);
         self.spot(r, label, radius, act).role = Role::Toggle(on);
@@ -363,7 +331,6 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.out.glows.push((filled(r, value), color));
         }
     }
-    /// A thick slider with an icon inside.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, shown: &str, label: &str, slide: Slide) -> &mut Spot {
         let v = value.clamp(0.0, 1.0);
         let q = r.h / 2.0;
@@ -415,14 +382,12 @@ impl<'a, 'p> Ui<'a, 'p> {
         let s = self.spot(r, placeholder, 14.0, Act::Field(f));
         s.role = Role::Field;
         s.glow = None;
-        // A plus adds what was typed, like Enter. An input method has to finish its word first.
         if glyph == Some(g::ADD) && self.st.drafts.get(&f).is_some_and(|t| !t.text.trim().is_empty() && !t.composing()) {
             let side = r.h - 8.0;
             self.spot(rect(r.x + 23.0, r.cy(), 0.0, 0.0).center(side, side), placeholder, side / 2.0, Act::Submit(f));
         }
         self.edit(a, f, placeholder, size);
     }
-    /// The text of a field, its selection, inline IME composition and caret.
     pub fn edit(&mut self, a: Rect, f: Field, placeholder: &str, size: f32) {
         let empty = Default::default();
         let t = self.st.drafts.get(&f).unwrap_or(&empty);
@@ -445,7 +410,6 @@ impl<'a, 'p> Ui<'a, 'p> {
             let m = t.selection();
             (m.0 != m.1).then(|| (x(m.0), x(m.1)))
         };
-        // Keep the caret in view.
         let shift = (caret - a.w + 4.0).max(0.0);
         self.out.edits.push((f, rect(a.x - shift, a.y, a.w + shift, a.h), size));
         self.p.clip(a.inset(-1.0, 0.0));
@@ -504,9 +468,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             start = c == '\n';
         }
     }
-    /// Draw an app or file picture, or its first letter until it arrives.
     pub fn picture(&self, i: &IconRef, r: Rect) {
-        // Out of sight there is no need to load anything either.
         if !self.p.sees(r) {
             return;
         }
@@ -520,14 +482,11 @@ impl<'a, 'p> Ui<'a, 'p> {
             None => letter(self.p, &self.c, &self.st.app_name(k), r),
         }
     }
-    /// The title of a notification, and the website it comes from. A website writes the title itself, but not its address, so
-    /// a long title never pushes that out.
     pub fn headline(&self, title: &str, site: Option<&str>, r: Rect, size: f32) {
         let Some(site) = site else { return self.text(title, r, size, 600, self.c.text) };
         let wide = |s: &str| self.p.measure(s, 11.5, 400).ceil() + 2.0;
         let w = wide(site).min(r.w * 0.5);
         let mut site = site.to_string();
-        // The end of an address tells whose it is.
         while wide(&site) > w && !site.contains(' ') && site.chars().count() > 2 {
             site = format!("…{}", site.chars().skip(2).collect::<String>());
         }
@@ -535,7 +494,6 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.text(title, rect(r.x, r.y, t, r.h), size, 600, self.c.text);
         self.text(&site, rect(r.x + t + 8.0, r.y + 1.0, w, r.h), 11.5, 400, self.c.dim);
     }
-    /// Who a notification is from: their picture with the app in the corner, or just the app.
     pub fn sender(&self, n: &smooth_platform::notify::Note, r: Rect) {
         let app = if n.aumid.is_empty() { IconRef::Glyph(g::BELL) } else { IconRef::App(self.st.sender(n)) };
         match n.face.as_ref().filter(|_| self.p.sees(r)).and_then(|f| Some((self.st.icon(&format!("{}{}", crate::icons::FACE, f.path))?, f.round))) {
@@ -634,7 +592,6 @@ pub fn thousands(n: usize) -> String {
     }
     out
 }
-/// `1,5 GB` style, short.
 pub fn bytes(n: u64) -> String {
     let n = n as f64;
     let (v, u) = match n {
@@ -646,7 +603,6 @@ pub fn bytes(n: u64) -> String {
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { tenths(v) };
     format!("{s} {}", smooth_core::i18n::tr(u))
 }
-/// With a digit after the point, unless that is a zero: `1.5`, but `80`.
 pub fn tenths(v: f64) -> String {
     let s = format!("{v:.1}");
     match s.strip_suffix(".0") {
@@ -663,14 +619,12 @@ pub mod tests {
     use windows::System::DispatcherQueueController;
     use windows::Win32::System::WinRT::*;
 
-    /// Draws views out of sight, to see what they record.
     pub struct Easel {
         gfx: Rc<smooth_compose::Gfx>,
         _queue: DispatcherQueueController,
     }
     impl Easel {
         pub fn new() -> Self {
-            // The compositor wants a queue on its thread.
             let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
             let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
             Self { gfx: smooth_compose::Gfx::new().unwrap(), _queue }
@@ -699,7 +653,6 @@ pub mod tests {
     fn the_plus_adds_what_was_typed() {
         let easel = Easel::new();
         let mut st = state();
-        // Whether a click on the sign adds, and one on the text beside it.
         let adds = |st: &State, glyph| {
             let out = easel.draw(st, screen(1080.0), (300.0, 40.0), |ui| ui.field(rect(0.0, 0.0, 300.0, 40.0), Field::Agenda, "Add", Some(glyph), 13.0));
             [23.0, 60.0].map(|x| out.spots.iter().rfind(|s| s.r.contains(x, 20.0)).is_some_and(|s| matches!(s.act, Act::Submit(Field::Agenda))))
@@ -710,7 +663,6 @@ pub mod tests {
         st.drafts.insert(Field::Agenda, TextBox::new("lunch 13:00"));
         assert_eq!(adds(&st, g::ADD), [true, false]);
         assert_eq!(adds(&st, g::SEARCH), [false, false], "only a plus adds");
-        // An input method is not done with the word.
         st.drafts.get_mut(&Field::Agenda).unwrap().preedit = Some(Preedit { text: "に".into(), cursor: 1 });
         assert_eq!(adds(&st, g::ADD), [false, false]);
     }

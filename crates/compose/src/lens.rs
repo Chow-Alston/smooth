@@ -60,11 +60,9 @@ const FEW: f32 = 22.0;
 const MANY: f32 = 44.0;
 
 impl Cut {
-    /// The more it bends, the thinner the rings, so that no line shows a step.
     fn thin(bend: f32) -> Cut {
         Cut { rings: (MANY * bend).clamp(FEW, MANY) as usize }
     }
-    /// Blur hides the steps of wider ones.
     fn wide(bend: f32, blur: f32) -> Cut {
         Cut { rings: (MANY * bend / blur.max(SHARPEST)).clamp(LEAST_WIDE, MANY) as usize }
     }
@@ -76,7 +74,6 @@ impl Cut {
     }
 }
 
-/// How much is blurred so far from the rim.
 fn blurred(depth: f32, blur: f32) -> f32 {
     if blur <= SHARPEST {
         return 0.0;

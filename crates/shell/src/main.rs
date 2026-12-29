@@ -51,7 +51,6 @@ const HELP: &str = "smooth [option]
   --mcp         let an agent use your to-dos over stdin and stdout, if the settings allow it
   --version";
 
-/// How long to wait for Explorer where there is nothing else to do.
 const PATIENCE: Duration = Duration::from_secs(2);
 
 fn main() {
@@ -59,7 +58,6 @@ fn main() {
     let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
     let first = arg(0);
     if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version") {
-        // A program without a console can still write to the one it was started from.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
     let end = |r: windows::core::Result<()>| {
@@ -84,7 +82,6 @@ fn main() {
         "--restore" => guard::restore(),
         "--live" => std::process::exit(live::run(arg(1).parse().unwrap_or(0)).is_err() as i32),
         "--quit" => {
-            // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {
                 guard::ended(pid, Duration::from_secs(10));
             }
@@ -105,7 +102,6 @@ fn main() {
 fn run(trial: bool) {
     let since = Instant::now();
     while !guard::alone() {
-        // One that is about to end no longer answers. Then this one takes its place.
         if win::call(win::Call::Show).is_some() || since.elapsed() > Duration::from_secs(5) {
             return;
         }
@@ -115,7 +111,6 @@ fn run(trial: bool) {
     let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
     let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
     if !trial {
-        // A copy that did not end properly may have left the taskbar hidden.
         guard::give_back(PATIENCE);
         guard::start();
     }
