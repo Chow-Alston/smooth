@@ -1041,7 +1041,12 @@ fn bar(l: &mut List) {
         tr("One strip of glass from side to side"),
         picks!(cfg.bar.backing, bar.backing; tr("Off") => Backing::Off, tr("When maximised") => Backing::Filled, tr("Always") => Backing::Always),
     );
-    l.toggle(tr("Merge islands"), tr("Drop one onto another to join them, drag it out to separate it"), cfg.bar.merge, |c| c.bar.merge ^= true);
+    let how = match cfg.bar.merge {
+        Merge::Off => "",
+        Merge::Hand => tr("Drop one onto another to join them"),
+        Merge::All => tr("One piece, islands still move"),
+    };
+    l.pick(tr("Merge islands"), how, picks!(cfg.bar.merge, bar.merge; tr("Off") => Merge::Off, tr("By hand") => Merge::Hand, tr("All in one") => Merge::All));
     l.toggle(tr("Lock the layout"), tr("Islands and apps stay where they are"), cfg.bar.locked, |c| c.bar.locked ^= true);
     l.button(tr("Reset the layout"), tr("The islands you see at the start come back to their places"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_layout())));
     if !cfg.bar.edge.upright() {

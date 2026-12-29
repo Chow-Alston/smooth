@@ -9,9 +9,31 @@ pub(super) struct Capsule {
     pub carrier: Carrier,
 }
 
+impl Capsule {
+    pub fn lead(&self) -> Option<Island> {
+        self.who.iter().copied().find(|i| *i != Island::Pill)
+    }
+}
+
 impl Overlay {
     pub(super) fn united(&self, i: Island, own: Rect) -> Rect {
-        self.capsules.iter().find(|c| c.who.contains(&i)).map_or(own, |c| c.rect)
+        self.around(i).map_or(own, |c| c.rect)
+    }
+    fn around(&self, i: Island) -> Option<&Capsule> {
+        self.capsules.iter().find(|c| c.who.contains(&i)).filter(|_| self.joins(i))
+    }
+    pub(super) fn capsule_places(&self) -> impl Iterator<Item = Rect> + '_ {
+        let shown = self.capsules.iter().filter(|_| self.side == Side::Here);
+        shown.map(|c| {
+            let s = self.seat(c.rect);
+            self.edge.place((self.ctx.w, self.ctx.h), Seat { off: 0.0, deep: s.off + s.deep, ..s })
+        })
+    }
+    pub(super) fn part_pill(&self) {
+        let pill = self.bar.iter().find(|b| b.0 == Island::Pill).filter(|_| self.side == Side::Pill).map(|b| &b.1.glass);
+        if let (Some(glass), Some(c)) = (pill, self.carriers.iter().find(|c| c.0 == Island::Pill)) {
+            let _ = glass.bare(false, Duration::ZERO).and_then(|_| c.1.around(glass));
+        }
     }
     pub(super) fn merge(&mut self, st: &State, tempo: Tempo, mut want: Vec<(Vec<Island>, Rect)>, grow: (f32, f32), jump: bool) -> Result<()> {
         let resting = |i: Island| self.bar.iter().find(|b| b.0 == i && self.loose != Some(i) && matches!(b.1.what, What::Island(_))).map(|b| &b.1);
@@ -41,7 +63,7 @@ impl Overlay {
                     let carrier = Carrier::new(&self.gfx, &glass)?;
                     self.bars.Children()?.InsertAtBottom(&carrier.visual)?;
                     glass.show()?;
-                    if !self.side.shows(who[0]) {
+                    if self.side != Side::Here {
                         carrier.stow()?;
                     }
                     Capsule { who, rect: r, glass, carrier }
@@ -55,16 +77,18 @@ impl Overlay {
         }
         for (i, s) in &self.bar {
             if let Some(c) = self.carriers.iter().find(|c| c.0 == *i) {
-                c.1.around(self.capsules.iter().find(|c| c.who.contains(i)).map_or(&s.glass, |c| &c.glass))?;
+                c.1.around(self.around(*i).map_or(&s.glass, |c| &c.glass))?;
             }
         }
         Ok(())
     }
     pub(super) fn joins(&self, i: Island) -> bool {
-        self.loose != Some(i) && self.capsules.iter().any(|c| c.who.contains(&i)) && self.bar.iter().any(|b| b.0 == i && matches!(b.1.what, What::Island(_)))
+        let apart = self.loose == Some(i) || self.side == Side::Pill && i == Island::Pill;
+        !apart && self.capsules.iter().any(|c| c.who.contains(&i)) && self.bar.iter().any(|b| b.0 == i && matches!(b.1.what, What::Island(_)) && self.flat(b.1.rect))
     }
     pub(super) fn rest(&mut self, now: Instant) -> Option<Instant> {
-        let (bar, loose, bars) = (&self.bar, self.loose, &self.bars);
+        let joined: Vec<Island> = self.bar.iter().map(|b| b.0).filter(|i| self.joins(*i)).collect();
+        let (bar, bars) = (&self.bar, &self.bars);
         let band = self.band.as_ref().is_some_and(Glass::visible);
         let mut next: Option<Instant> = None;
         self.capsules.retain(|c| {
@@ -76,7 +100,7 @@ impl Overlay {
             if !settled {
                 wait(c.glass.left(now));
             }
-            let mine = || bar.iter().filter(|b| c.who.contains(&b.0) && loose != Some(b.0)).map(|b| &b.1);
+            let mine = || bar.iter().filter(|b| c.who.contains(&b.0) && joined.contains(&b.0)).map(|b| &b.1);
             if settled && c.who.len() == 1 {
                 let _ = mine().try_for_each(|s| s.glass.bare(band, Duration::ZERO));
                 let _ = bars.Children().and_then(|k| k.Remove(&c.carrier.visual));

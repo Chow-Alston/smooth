@@ -2,7 +2,7 @@ use crate::state::{Pill, State, What};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Bar, Edge, Island, Zone};
+use smooth_core::config::{AtRest, Bar, Edge, Island, Merge, Zone};
 use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed, Seat};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -108,8 +108,18 @@ fn lay_pill(st: &State, sh: &Shared, ctx: Ctx, all: &mut Vec<(Island, Rect)>) {
     }
 }
 
-pub fn capsules(st: &State, places: &[(Island, Rect)]) -> Vec<(Vec<Island>, Rect)> {
+pub fn capsules(st: &State, ctx: Ctx, places: &[(Island, Rect)], open: Option<Island>) -> Vec<(Vec<Island>, Rect)> {
     let edge = st.cfg.bar.edge;
+    if st.cfg.bar.merge == Merge::All {
+        let screen = (ctx.w, ctx.h);
+        let on_bar: Vec<_> = places.iter().map(|(i, r)| (*i, edge.seat(screen, *r))).filter(|p| p.1.off < strip(st)).collect();
+        let parts = on_bar.split(|p| Some(p.0) == open).filter(|p| p.len() > 1);
+        let whole = |part: &[(Island, Seat)]| {
+            let (at, end) = part.iter().fold((f32::MAX, 0.0f32), |(at, end), p| (at.min(p.1.at), end.max(p.1.end())));
+            (part.iter().map(|p| p.0).collect(), edge.place(screen, Seat { at, len: end - at, off: st.cfg.bar.distance, deep: bar::PILL_H }))
+        };
+        return parts.map(whole).collect();
+    }
     let ends = |r: Rect| (edge.turn((r.x, r.y)).0, edge.turn((r.right(), r.bottom())).0);
     let mut out: Vec<(Vec<Island>, Rect)> = vec![];
     for (i, r) in places {
@@ -489,13 +499,31 @@ mod tests {
             let (mut ctx, mut st) = screen(1920.0, 1080.0);
             st.cfg.bar.edge = edge;
             st.cfg.bar.order = vec![Island::Apps, Island::Pill, Island::Memory, Island::Cpu, Island::Status];
-            (st.cfg.bar.merge, st.cfg.bar.joined) = (true, vec![Island::Cpu]);
+            (st.cfg.bar.merge, st.cfg.bar.joined) = (Merge::Hand, vec![Island::Cpu]);
             let v = islands(&st, &sh, &mut ctx, None);
-            let all = capsules(&st, &v);
+            let all = capsules(&st, ctx, &v, None);
             assert_eq!(all.iter().map(|c| c.0.clone()).collect::<Vec<_>>(), [vec![Island::Memory, Island::Cpu]], "{edge:?}: {v:?}");
             let seat = |r: Rect| edge.seat((ctx.w, ctx.h), r);
             let of = |i| seat(v.iter().find(|p| p.0 == i).unwrap().1);
             assert_eq!((seat(all[0].1).at, seat(all[0].1).end()), (of(Island::Memory).at, of(Island::Cpu).end()), "{edge:?}");
+        }
+    }
+    #[test]
+    fn the_whole_bar_is_one_and_parts_where_a_panel_opens() {
+        let sh = shared();
+        for edge in Edge::ALL.iter().copied() {
+            let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            (st.cfg.bar.edge, st.cfg.bar.merge) = (edge, Merge::All);
+            spread(&mut st);
+            let v = islands(&st, &sh, &mut ctx, None);
+            let who: Vec<_> = v.iter().map(|p| p.0).collect();
+            let seat = |r: Rect| edge.seat((ctx.w, ctx.h), r);
+            let all = capsules(&st, ctx, &v, None);
+            assert!(all.len() == 1 && all[0].0 == who, "{edge:?}: {all:?}");
+            assert!(v.iter().all(|p| seat(p.1).at >= seat(all[0].1).at && seat(p.1).end() <= seat(all[0].1).end()), "{edge:?}: {v:?}");
+            assert_eq!((seat(all[0].1).off, seat(all[0].1).deep), (st.cfg.bar.distance, bar::PILL_H), "{edge:?}");
+            let parts = capsules(&st, ctx, &v, Some(Island::Pill));
+            assert!(parts.iter().all(|c| !c.0.contains(&Island::Pill)) && parts.iter().map(|c| c.0.len()).sum::<usize>() < who.len(), "{edge:?}: {parts:?}");
         }
     }
     #[test]

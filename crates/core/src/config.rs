@@ -29,6 +29,7 @@ choice!(Wheel { Nothing, Windows, Volume });
 choice!(Zone { Middle, Left, Right });
 choice!(Arrangement { Middle, Windows });
 choice!(Backing { Off, Filled, Always });
+choice!(Merge { Off, Hand, All });
 choice!(SwitcherAt { Middle, Bar });
 choice!(Hide { Never, Covered, Always });
 choice!(TellOn { All, Main, Used });
@@ -507,7 +508,7 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
-    pub merge: bool,
+    pub merge: Merge,
     pub joined: Vec<Island>,
     pub left: Vec<Island>,
     pub right: Vec<Island>,
@@ -1174,11 +1175,14 @@ impl Bar {
         }
     }
     pub fn together(&self, a: Island, b: Island) -> bool {
+        if self.merge != Merge::Hand {
+            return self.merge == Merge::All;
+        }
         let Some(row) = self.zone(a).filter(|z| self.zone(b) == Some(*z)).map(|z| self.row(z)) else { return false };
         let place = |i| row.iter().position(|o| *o == i);
         let (Some(a), Some(b)) = (place(a), place(b)) else { return false };
         let (a, b) = (a.min(b), a.max(b));
-        self.merge && !row[a..=b].contains(&Island::Pill) && row[a + 1..=b].iter().all(|i| self.joined.contains(i))
+        !row[a..=b].contains(&Island::Pill) && row[a + 1..=b].iter().all(|i| self.joined.contains(i))
     }
 }
 impl Default for Bar {
@@ -1189,7 +1193,7 @@ impl Default for Bar {
             order: vec![Apps, Pill, Status],
             left: vec![],
             right: vec![],
-            merge: false,
+            merge: Merge::Off,
             joined: vec![],
             locked: false,
             all_screens: true,
@@ -1469,6 +1473,9 @@ impl Config {
             mail: section(&t, "mail"),
             tools: section(&t, "tools"),
         };
+        if t.get("bar").and_then(|b| b.get("merge")?.as_bool()) == Some(true) {
+            c.bar.merge = Merge::Hand;
+        }
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
             c.bar.put(Island::ShowDesktop, Some(Zone::Right));
         }
@@ -2047,7 +2054,7 @@ mod tests {
     #[test]
     fn islands_share_a_capsule_and_part_again() {
         use Island::*;
-        let mut b = Bar { order: vec![Apps, Cpu, Memory, Pill, Disk, Status], merge: true, ..Bar::default() };
+        let mut b = Bar { order: vec![Apps, Cpu, Memory, Pill, Disk, Status], merge: Merge::Hand, ..Bar::default() };
         b.place(Disk, Zone::Middle, Some(Memory), Some(Memory));
         assert!(b.order == [Apps, Cpu, Disk, Memory, Pill, Status] && b.together(Disk, Memory) && !b.together(Cpu, Disk));
         b.place(Cpu, Zone::Middle, None, Some(Memory));
@@ -2064,8 +2071,13 @@ mod tests {
         assert!(!b.together(Apps, Memory) && !b.together(Apps, Disk) && b.together(Memory, Cpu), "who stays behind keeps to itself");
         b.put(Memory, None);
         assert!(!b.together(Apps, Cpu));
-        b.merge = false;
+        b.merge = Merge::Off;
         b.place(Cpu, Zone::Middle, None, Some(Status));
         assert!(!b.together(Status, Cpu));
+        b.merge = Merge::All;
+        b.put(Status, Some(Zone::Right));
+        assert!(b.together(Pill, Cpu) && b.together(Apps, Status), "the whole bar, wherever they are");
+        let read = |v: &str| Config::parse(&format!("[bar]\nmerge = {v}\nlocked = true")).bar;
+        assert_eq!(["true", "false", "\"all\"", "\"hand\""].map(|v| (read(v).merge, read(v).locked)), [Merge::Hand, Merge::Off, Merge::All, Merge::Hand].map(|m| (m, true)));
     }
 }

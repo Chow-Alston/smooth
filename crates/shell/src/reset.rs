@@ -215,7 +215,7 @@ mod tests {
                 tray_arrow: true,
                 edge_glow: false,
                 on_alert: true,
-                merge: true,
+                merge: Merge::Hand,
                 joined: vec![Island::Apps],
                 ..own.bar
             },

@@ -499,7 +499,7 @@ impl Overlay {
         self.edge.place(all, Seat { at: -over, len: self.edge.turn(all).0 + 2.0 * over, off: -over, deep: deep + over })
     }
     pub fn on_band(&self, st: &State, x: f32, y: f32) -> bool {
-        self.whole(st) && self.band_place(st, 0.0).contains(x * self.scale, y * self.scale)
+        self.whole(st) && self.band_place(st, 0.0).contains(x * self.scale, y * self.scale) || self.capsule_places().any(|r| r.contains(x, y))
     }
     fn feel(&self, st: &State) -> Result<()> {
         let live = matches!(self.style.backdrop, Backdrop::Live) && self.side == Side::Here;
@@ -601,7 +601,7 @@ impl Overlay {
                 *r = r.offset(x, y);
             }
         }
-        let capsules = layout::capsules(st, &places);
+        let capsules = layout::capsules(st, self.ctx, &places, grown.map(|g| g.0));
         let held = shown.held.filter(|h| h.2 == self.m.id);
         self.loose = held.map(|h| h.0);
         if let Some((i, at, _)) = held {
@@ -947,6 +947,10 @@ impl Overlay {
             let r = self.band_place(st, 0.0);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
+        for r in self.capsule_places() {
+            let r = px(r, k);
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+        }
         let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| self.to_the_edge(st, b.0, b.1.rect)).collect();
         for r in resting {
             let r = px(r, k);
@@ -1136,7 +1140,7 @@ impl Overlay {
         let mut longest = Duration::ZERO;
         for (i, s, c, on) in list {
             let whole = self.united(i, s.rect);
-            let shared = self.capsules.iter().find(|c| c.who[0] == i).map(|c| &c.carrier);
+            let shared = self.capsules.iter().find(|c| c.lead() == Some(i)).map(|c| &c.carrier);
             let carriers = || [Some(c), shared].into_iter().flatten();
             let place = self.seat(whole);
             let f = far(place);
@@ -1170,6 +1174,7 @@ impl Overlay {
             self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
             self.alone = alone;
         }
+        self.part_pill();
         let time = self.carry(st, tempo, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
         if side == Side::Gone {
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));

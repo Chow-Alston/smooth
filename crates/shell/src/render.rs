@@ -9,7 +9,8 @@ use smooth_core::bluetooth::DeviceKind;
 use smooth_core::charge::{self, Charge};
 use smooth_core::color::{rgb, Color, Contrast, Palette};
 use smooth_core::config::{
-    Again, Agents, AppsAs, Arrangement, AtRest, Backing, Badge, Config, DateStyle, Edge, Engine, Glass, Island, Layout, Player, Position, Reopen, Several, Showing, Space, StartButton, StartSize, Tile,
+    Again, Agents, AppsAs, Arrangement, AtRest, Backing, Badge, Config, DateStyle, Edge, Engine, Glass, Island, Layout, Merge, Player, Position, Reopen, Several, Showing, Space, StartButton,
+    StartSize, Tile,
 };
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
@@ -75,7 +76,10 @@ pub fn run(args: &[String]) -> Result<()> {
                 (st.cfg.bar.left, st.cfg.bar.order, st.cfg.bar.right) = (vec![], order, vec![]);
             }
             if let Some(joined) = islands("join") {
-                (st.cfg.bar.merge, st.cfg.bar.joined) = (true, joined);
+                (st.cfg.bar.merge, st.cfg.bar.joined) = (Merge::Hand, joined);
+            }
+            if has("one") {
+                st.cfg.bar.merge = Merge::All;
             }
             if let Some(mode) = val("pill") {
                 pick(st, &format!("pill-{mode}"), screen);
@@ -1141,7 +1145,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, screen: (f32, f32
                     Edge::Right => (w - ctx.w, 0.0),
                     Edge::Top | Edge::Left => (0.0, 0.0),
                 };
-                let capsules = layout::capsules(st, &all);
+                let capsules = layout::capsules(st, ctx, &all, None);
                 for (who, r) in capsules.iter().filter(|_| !whole) {
                     glass(p, st, r.offset(cut.0, cut.1), views::radius(st, &What::Island(who[0]), (r.w, r.h)));
                 }
