@@ -919,11 +919,12 @@ impl Overlay {
         let r = self.edge.place((self.ctx.w, self.ctx.h), Seat { off: 0.0, deep: s.far(), ..s });
         Some(px(r, self.scale).offset(self.m.x as f32, self.m.y as f32))
     }
-    pub fn settle(&self) {
+    pub fn settle(&self, st: &State) {
         let surfaces = self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.folder, &self.sheet, &self.menu, &self.tip, &self.notice, &self.cargo].into_iter().flatten());
         for g in surfaces.map(|s| &s.glass).chain(self.capsules.iter().map(|c| &c.glass)) {
             let _ = g.settle();
         }
+        self.carry(st, Tempo::new(&st.cfg.look, false, true), None, |i| self.side.shows(i).then_some(true));
     }
 
     fn strip(&self) -> i32 {

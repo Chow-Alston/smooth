@@ -2003,7 +2003,7 @@ impl App {
             for (s, m) in self.screens.iter_mut().zip(now) {
                 s.m = m;
                 s.check_strip(&self.st);
-                s.settle();
+                s.settle(&self.st);
             }
             return;
         }
