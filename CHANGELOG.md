@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Better
+
+- The quick settings no longer repeat the charge of your mouse, headphones and other devices when *Device charge* is already on the bar. Without that island they still show it.
+
 ## 0.13.0
 
 ### New
