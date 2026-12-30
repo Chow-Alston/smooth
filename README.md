@@ -305,7 +305,7 @@ An Android phone with the free app [KDE Connect](https://kdeconnect.kde.org) in 
 
 ### Send files
 
-Switch on *Send and receive files* on two PCs with Smooth in the same network, and each one shows up in the list of the other.
+Switch on *Send files to other PCs* on two PCs with Smooth in the same network, and each one shows up in the list of the other.
 
 - Drag files or folders onto the island *Send files* and drop them on a device. Or click the device and choose *Files*, *Folder* or
   *Copied text*.
@@ -762,7 +762,7 @@ encrypted, and only a phone you have paired is listened to. Smooth asks it for i
 text go to it only when you send them. The key of the connection is kept by Windows, and goes together with your settings when you
 remove Smooth.
 
-**Send files.** While *Send and receive files* is on, Smooth tells your network that it is there: when it starts, while its list is
+**Send files.** While *Send files to other PCs* is on, Smooth tells your network that it is there: when it starts, while its list is
 open, after sleep and when the network changes. That call holds the name of your computer, which you can change, and a random number
 that stands for it. Everybody in the same network can read it and ask to send you something, also in a café. Files and text go straight
 to the device you chose, encrypted, and only if it is the one it said it is. The key is kept by Windows, and goes together with your

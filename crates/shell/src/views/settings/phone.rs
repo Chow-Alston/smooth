@@ -38,7 +38,7 @@ fn sharing(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     l.section(tr("Send files"));
-    l.toggle(tr("Send and receive files"), tr("With PCs that have Smooth, and all devices with the free app LocalSend in the same network"), cfg.share.on, Config::switch_share);
+    l.toggle(tr("Send files to other PCs"), tr("Also to devices with the free app LocalSend. Your paired phone does not need this."), cfg.share.on, Config::switch_share);
     if !cfg.share.on {
         return;
     }
