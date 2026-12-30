@@ -25,7 +25,7 @@ pub fn pick(st: &mut State, name: &str) -> Option<What> {
         "" => {
             st.share.open = Some("b".into());
             let late = |name: &str, from: &str, path: &str| Arrived { name: name.into(), from: from.into(), opens: path.into(), shows: path.into() };
-            st.share.lately = vec![late("win.ini", "Pixel 9", r"C:\Windows\win.ini"), late("Fonts", "Studio PC", r"C:\Windows\Fonts")];
+            st.share.lately = vec![late("beach.jpg", "Pixel 9", r"C:\Windows\Web\Wallpaper\Windows\img0.jpg"), late("Holiday", "Studio PC", r"C:\Windows\Web")];
         }
         "-empty" => st.share.near.clear(),
         "-off" => st.cfg.share.on = false,

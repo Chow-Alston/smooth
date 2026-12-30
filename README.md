@@ -67,6 +67,14 @@ The whole taskbar can be a single piece. Everything in it can still be dragged i
 
 <sub>where: <i>Settings → Bar → Merge islands → All in one</i>, off by default · <a href="#the-bar-in-one-piece">more</a></sub>
 
+### Send files to your other PCs
+
+Drag files onto the bar and drop them on another PC with Smooth. No account and no server, encrypted, and only in your own network.
+
+<img src="docs/images/fork-send.webp" width="100%" alt="The list of devices nearby, a file on its way with its progress, and the pill that asks before files arrive, all made up">
+
+<sub>where: <i>Settings → Phone → Send files</i>, off by default · <a href="#send-files">more</a></sub>
+
 ### Your bar, your way
 
 Put islands on the left, in the middle or on the right, join some of them, stand the bar upright at the side, and give every screen a bar of its own.
@@ -110,6 +118,7 @@ This version is made from [Smooth by fursonek](https://github.com/fursonek/smoot
 | File search | uses the index of Windows | own index of every built in drive, with filters |
 | Spaces and tiling | no | yes |
 | Android phone | no | yes |
+| Files to other PCs nearby | no | yes |
 | Mail | no | yes |
 | Notes, habits, stopwatch | no | yes |
 | Charge of wireless devices | no | yes |
@@ -188,6 +197,7 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | [Wallpapers](#wallpapers) | *Settings → Wallpaper*. Off by default |
 | [Mail](#mail) | *Settings → Weather and accounts → Mail*. Off by default |
 | [Phone](#phone) | *Settings → Phone*. Off by default |
+| [Send files](#send-files) | *Settings → Phone → Send files*. Off by default |
 | [Tools](#tools) | *Settings → Home panel → Tools*, or *Settings → Islands*. Off by default |
 | [Calls on this computer](#calls-on-this-computer) | *Settings → Notifications → Show calls*. Off by default |
 | [3D cards for Alt+Tab](#3d-cards-for-alttab) | *Settings → Appearance → Look of Alt+Tab*. Off by default |
@@ -292,6 +302,19 @@ An Android phone with the free app [KDE Connect](https://kdeconnect.kde.org) in 
 - You can let the phone ring to find it. It rings until you stop it on the phone.
 
 ![The pill says who is calling on the phone, with the buttons Hide and Silence](docs/images/fork-ringing.webp)
+
+### Send files
+
+Switch on *Send and receive files* on two PCs with Smooth in the same network, and each one shows up in the list of the other.
+
+- Drag files or folders onto the island *Send files* and drop them on a device. Or click the device and choose *Files*, *Folder* or
+  *Copied text*.
+- The pill on the other PC asks first. What it accepts arrives in *Downloads* and never replaces a file that is there. Text is ready
+  to paste and stands in the stash.
+- After a device has sent you something, you can *trust* it. Its files then arrive without a question.
+- You see how far a file is, and both sides can stop it.
+- Smooth speaks the open protocol of [LocalSend](https://localsend.org), so phones, Macs and Linux PCs with that free app can take part.
+  Between PCs with Smooth nobody needs it.
 
 ### Tools
 
@@ -721,6 +744,7 @@ under *Settings → About*. Everything else in this table goes to the network on
 | Lyrics | title, artist, album and length of the song, to [lrclib.net](https://lrclib.net), when the home panel or the card of the music island is open and shows a new song. What was found is kept on your computer, for the last 300 songs |
 | Mail | your address and password, to the mail server of that mailbox and nobody else, over an encrypted connection. It stays open while Smooth runs, to hear of new mail. Marking a mail as read or unread goes there too |
 | Phone | see below. Only in your own network, never over a server |
+| Send files | see below. Only in your own network, never over a server |
 
 **Mail.** Windows keeps the password in its Credential Manager, not in a file of Smooth. The server must prove with its
 certificate that it is the right one before the password is sent. Mails are only held in memory, and pictures in them are never
@@ -738,7 +762,13 @@ encrypted, and only a phone you have paired is listened to. Smooth asks it for i
 text go to it only when you send them. The key of the connection is kept by Windows, and goes together with your settings when you
 remove Smooth.
 
-What you copy, your notes, your notifications and login codes stay on your computer, unless you send something to your phone
+**Send files.** While *Send and receive files* is on, Smooth tells your network that it is there: when it starts, while its list is
+open, after sleep and when the network changes. That call holds the name of your computer, which you can change, and a random number
+that stands for it. Everybody in the same network can read it and ask to send you something, also in a café. Files and text go straight
+to the device you chose, encrypted, and only if it is the one it said it is. The key is kept by Windows, and goes together with your
+settings when you remove Smooth.
+
+What you copy, your notes, your notifications and login codes stay on your computer, unless you send something to another device
 yourself. What password managers mark as private is left out of the list. The last 50 commands you ran in the
 launcher are kept on this computer as plain text in the file `commands.json`, and *Forget it* removes one. For opening apps again after a restart, Smooth writes
 down which apps are open and where their windows are, not their titles. Switch it off and that file is deleted. AI limits are read
@@ -753,6 +783,8 @@ own](docs/limits.md) works too.
 - Mail is for reading. It shows only the inbox, and Outlook.com and Microsoft 365 do not work.
 - The phone must be in the same network, and Smooth can neither answer nor decline its calls. Sound stays on the phone. Windows may ask whether
   Smooth is allowed in private networks, and without that it does not find the phone.
+- Files go only between devices in the same network, and some guest networks keep devices apart. Empty folders are not sent. The app
+  LocalSend finds Smooth only in networks that pass on such calls, which most at home do.
 - The button in a call mutes the microphone in Windows. The app itself does not show it as muted.
 - Tiling leaves out games, windows in full screen and windows that run as administrator.
 - Casting has no public interface, so its tile opens the page Windows has for it. Night light has none either; its tile changes what the
@@ -761,7 +793,7 @@ own](docs/limits.md) works too.
   the other shortcuts behave as usual there. The Windows key opens the Start of Windows first, and Smooth puts its own in its place.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
-- Not tried on a real device: touch screens. Not tried at all: input method editors, games in exclusive full screen, and the ARM64 version in daily use.
+- Not tried on a real device: touch screens, and sending files between two separate PCs or over Wi-Fi. Not tried at all: input method editors, games in exclusive full screen, and the ARM64 version in daily use.
 
 ## Build it yourself
 

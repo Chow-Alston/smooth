@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- **Send files to your other PCs.** Drag files or folders onto the new island *Send files*, drop them on the name of the other PC, and they arrive there in *Downloads*. Copied text goes the same way. Both PCs need Smooth and the same network. There is no account and no server between them, and the way is encrypted. Switch it on under *Settings, Phone, Send files*.
+- The other PC asks first, in the pill. A device you trust sends without a question.
+- Phones, Macs and Linux PCs can take part with the free app LocalSend. Smooth itself does not need it. Your Android phone still works with KDE Connect as before.
+
 ## 0.13.1
 
 ### Better

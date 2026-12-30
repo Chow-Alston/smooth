@@ -4,8 +4,9 @@ use crate::share;
 use smooth_platform::phone::Phone;
 
 pub(super) fn devices(l: &mut List) {
-    phones(l);
     sharing(l);
+    l.section(tr("Phone"));
+    phones(l);
 }
 
 fn phones(l: &mut List) {
