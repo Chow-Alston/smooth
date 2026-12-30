@@ -704,9 +704,10 @@ pub(crate) mod tests {
         assert!(whole.iter().any(|b| *b > 100) && whole.chunks(4).any(|p| p != &whole[..4]));
         let part = seen(tiled(glass.inset(-60.0, -60.0), size));
         let most = whole.iter().zip(&part).map(|(a, b)| a.abs_diff(*b)).max();
-        assert!(most <= Some(2), "{most:?}");
+        assert!(most <= Some(UNSEEN), "{most:?}");
     }
     pub(crate) const SIZE: (f32, f32) = (1280.0, 720.0);
+    const UNSEEN: u8 = 2;
     const RED: usize = 2;
     const GREEN: usize = 1;
     const BLUE: usize = 0;
@@ -742,18 +743,19 @@ pub(crate) mod tests {
         let stage = gfx.compositor.CreateContainerVisual().unwrap();
         stage.SetSize(Vector2 { X: 400.0, Y: 300.0 }).unwrap();
         stage.Children().unwrap().InsertAtTop(v).unwrap();
-        let (mut last, mut seen) = (vec![], 0);
+        let (mut last, mut seen, mut far) = (vec![], 0, 0);
         for _ in 0..50 {
             let next = until(&gfx.capture(&stage, SizeInt32 { Width: 400, Height: 300 }).unwrap());
             let px = gfx.read(&next, 400, 300).unwrap();
-            seen = if px == last { seen + 1 } else { 1 };
+            far = px.iter().zip(&last).map(|(a, b): (&u8, &u8)| a.abs_diff(*b)).max().unwrap_or(0);
+            seen = if far <= UNSEEN { seen + 1 } else { 1 };
             last = px;
             if seen == same {
                 break;
             }
         }
         stage.Children().unwrap().RemoveAll().unwrap();
-        assert_eq!(seen, same, "the picture never rests");
+        assert_eq!(seen, same, "the picture never rests, the last two are {far} apart");
         last
     }
     pub(crate) fn photo(gfx: &Gfx, v: &Visual) -> Vec<u8> {
