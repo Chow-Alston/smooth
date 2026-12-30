@@ -214,6 +214,7 @@ pub enum Field {
     Reply(u32),
     Tool(ToolField),
     Mail(crate::mail::MailField),
+    Share(crate::share::ShareField),
 }
 impl Field {
     pub fn secret(self) -> bool {
@@ -363,6 +364,7 @@ pub enum Act {
     NotesClear,
     Phone(crate::phone::Do),
     Mail(crate::mail::Do),
+    Share(crate::share::Do),
     TodoClear,
     AlarmAdd(String),
     AlarmOpen(usize),
@@ -741,6 +743,7 @@ pub struct State {
     pub notes_denied: bool,
     pub phone: crate::phone::Phones,
     pub mail: crate::mail::Mails,
+    pub share: crate::share::Shares,
     pub unfolded: Option<String>,
     pub toast: Option<Toast>,
     pub agents: Option<Vec<Agent>>,
@@ -959,6 +962,7 @@ impl State {
             notes_denied: false,
             phone: Default::default(),
             mail: Default::default(),
+            share: Default::default(),
             unfolded: None,
             toast: None,
             code: None,
@@ -1285,7 +1289,7 @@ impl State {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
     pub fn urgent(&self) -> bool {
-        self.ring.is_some() || self.phone.call.is_some() || self.later.as_ref().is_some_and(|l| l.warned)
+        self.ring.is_some() || self.phone.call.is_some() || self.share.ask().is_some() || self.later.as_ref().is_some_and(|l| l.warned)
     }
     pub fn apart(&self) -> bool {
         self.cfg.alerts.position.place().is_some()
@@ -1422,7 +1426,7 @@ impl State {
         let endless = toast == Some(None);
         if self.ring.is_some() {
             Some(Pill::Ring)
-        } else if self.phone.call.is_some() {
+        } else if self.phone.call.is_some() || self.share.ask().is_some() {
             Some(Pill::Call)
         } else if self.later.as_ref().is_some_and(|l| l.warned) {
             Some(Pill::Later)

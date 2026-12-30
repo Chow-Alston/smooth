@@ -10,7 +10,7 @@ struct Gone(PathBuf, Vec<String>);
 impl Drop for Gone {
     fn drop(&mut self) {
         let kept: Kept = store::load(&self.0.join("phone.json"));
-        self.1.iter().chain([&kept.id]).for_each(|id| key::remove(id));
+        self.1.iter().chain([&kept.id]).for_each(|id| key::remove(id, &key::OURS));
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }

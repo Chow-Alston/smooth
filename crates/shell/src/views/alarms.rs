@@ -1,4 +1,4 @@
-use super::bar::Flow;
+use super::bar::{ringed, Flow, GAUGE};
 use super::tools;
 use super::widgets::title;
 use crate::alarms::{session_name, MORE};
@@ -167,9 +167,16 @@ pub fn glyph(s: Session) -> char {
 
 pub(super) fn clocks(f: &mut Flow, st: &State, i: Island) {
     let c = f.c;
+    if let Some(v) = st.share.progress().filter(|_| i == Island::Share) {
+        let edge = (f.h - GAUGE) / 2.0;
+        f.gap(edge);
+        ringed(f, v, c.accent, g::SEND);
+        return f.gap(edge);
+    }
     let (glyph, text, busy) = match i {
         Island::Alarms => (g::BELL, when(st), st.ring.is_some()),
         Island::Shutdown => (glyph(st.later_act), st.later.as_ref().map(|l| span(l.secs())), st.later.as_ref().is_some_and(|l| l.warned)),
+        Island::Share => (g::SEND, None, !st.share.asks.is_empty()),
         i => (tools::glyph(i), tools::brief(st, i), false),
     };
     let ink = if busy { c.warn } else { c.dim };
@@ -197,7 +204,7 @@ pub fn call(st: &State) -> Option<Call> {
         let at = st.clock(minutes(r.at));
         return Some(Call { title, sub: at.clone(), widest: at, buttons: [(tr("Snooze").into(), Act::RingSnooze), (tr("Stop").into(), Act::RingStop)] });
     }
-    if let Some(x) = super::phone::call(st) {
+    if let Some(x) = super::phone::call(st).or_else(|| super::share::call(st)) {
         return Some(x);
     }
     let Some(l) = st.later.as_ref().filter(|l| l.warned) else {
@@ -222,6 +229,9 @@ pub fn call_mark(ui: &mut Ui, r: Rect) {
     } else if st.phone.call.is_some() {
         ui.p.fill(q, 17.0, c.good);
         ui.p.icon(g::PHONE, q, 16.0, c.on_accent);
+    } else if let Some(o) = st.share.ask() {
+        ui.p.fill(q, 17.0, c.accent);
+        ui.p.icon(super::share::glyph(&o.from.kind), q, 16.0, c.on_accent);
     } else if let Some(l) = st.later.as_ref().filter(|l| l.warned) {
         let share = l.left().as_secs_f32() / crate::alarms::NOTICE.as_secs_f32();
         ui.p.ring(q.cx(), q.cy(), 15.0, 3.0, share, c.warn, c.track);

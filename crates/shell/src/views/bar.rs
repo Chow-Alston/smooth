@@ -263,7 +263,9 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Spaces => w("Spaces"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Settings => Some((super::settings::island_name(i).into(), Act::Toggle(What::Settings(Page::General)))),
-        Island::Stopwatch | Island::Calculator | Island::Notes | Island::Habits | Island::Subscriptions | Island::Mail => Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))),
+        Island::Stopwatch | Island::Calculator | Island::Notes | Island::Habits | Island::Subscriptions | Island::Mail | Island::Share => {
+            Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i))))
+        }
         Island::Status | Island::Apps | Island::Tray | Island::Mutes | Island::Desktops => None,
     }
 }
@@ -280,7 +282,10 @@ fn tells(st: &State, p: &Pill) -> Option<(String, Act)> {
             _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
         },
         Pill::Ring => (tr("Alarm").into(), Act::Open(What::Widget(Island::Alarms))),
-        Pill::Call => (tr("Calls on the phone").into(), Act::None),
+        Pill::Call => match st.share.ask().filter(|_| st.phone.call.is_none()) {
+            Some(o) => (pair(&o.from.name, super::share::wants(o)), Act::Open(What::Widget(Island::Share))),
+            None => (tr("Calls on the phone").into(), Act::None),
+        },
         Pill::Talk => (format!("{}, {}", st.app_name(&st.talker(&st.talk.as_ref()?.app)), tr("In a call")), Act::Toggle(What::Home)),
         Pill::Later => (session_name(st.later_act).into(), Act::Open(What::Widget(Island::Shutdown))),
         Pill::Back => (tr("Open your apps again?").into(), Act::Open(What::Settings(Page::Spaces))),
@@ -865,7 +870,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             return;
         }
-        Island::Alarms | Island::Shutdown | Island::Stopwatch | Island::Calculator | Island::Notes | Island::Habits | Island::Subscriptions | Island::Mail => return clocks(f, st, i),
+        Island::Alarms | Island::Shutdown | Island::Stopwatch | Island::Calculator | Island::Notes | Island::Habits | Island::Subscriptions | Island::Mail | Island::Share => return clocks(f, st, i),
         _ => {}
     }
     let form = match i.meter() {

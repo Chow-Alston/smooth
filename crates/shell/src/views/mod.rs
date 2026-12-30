@@ -14,6 +14,7 @@ pub mod phone;
 pub mod player;
 pub mod quick;
 pub mod settings;
+pub mod share;
 pub mod spaces;
 pub mod start;
 pub mod stopwatch;
@@ -134,8 +135,9 @@ pub fn topics(w: &What) -> u64 {
         What::Widget(I::Alarms) => LISTS | CLOCK | TIMER | EDIT | VIEW | TURN,
         What::Island(I::Shutdown) => TIMER,
         What::Widget(I::Shutdown) => TIMER | EDIT | VIEW | TURN,
-        What::Island(I::Stopwatch | I::Calculator | I::Notes | I::Habits | I::Subscriptions | I::Mail) => TOOLS | CLOCK,
+        What::Island(I::Stopwatch | I::Calculator | I::Notes | I::Habits | I::Subscriptions | I::Mail | I::Share) => TOOLS | CLOCK,
         What::Widget(I::Stopwatch | I::Calculator | I::Notes | I::Habits | I::Subscriptions | I::Mail) => TOOLS | CLOCK | EDIT | VIEW | TURN,
+        What::Widget(I::Share) => TOOLS | ICONS | EDIT | VIEW | TURN,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE | SOUND | TURN,
         What::Start | What::StartFolder(_) | What::Launcher => SEARCH | ICONS | APPS | EDIT | VIEW,

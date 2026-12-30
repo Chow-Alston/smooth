@@ -23,6 +23,7 @@ mod pick;
 mod render;
 mod reset;
 mod search;
+mod share;
 mod start;
 mod state;
 mod storage;

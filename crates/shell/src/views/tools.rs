@@ -1,4 +1,4 @@
-use super::{calculator, habits, mail, notes, stopwatch, subscriptions};
+use super::{calculator, habits, mail, notes, share, stopwatch, subscriptions};
 use crate::state::*;
 use crate::tools::millis;
 use crate::ui::*;
@@ -18,6 +18,7 @@ pub fn glyph(i: Island) -> char {
         Island::Notes => g::NOTE,
         Island::Habits => g::CHECK,
         Island::Mail => g::MAIL,
+        Island::Share => g::SEND,
         _ => g::CARD,
     }
 }
@@ -37,6 +38,7 @@ pub fn size(st: &State, max: f32, i: Island) -> (f32, f32) {
         Island::Notes => notes::SIZE,
         Island::Habits => habits::size(st),
         Island::Mail => mail::size(st),
+        Island::Share => share::size(st),
         _ => subscriptions::size(st),
     };
     (w, h.min(max))
@@ -48,6 +50,7 @@ pub fn draw(ui: &mut Ui, a: Rect, i: Island) {
         Island::Notes => notes::draw(ui, a),
         Island::Habits => habits::draw(ui, a),
         Island::Mail => mail::draw(ui, a),
+        Island::Share => share::draw(ui, a),
         _ => subscriptions::draw(ui, a),
     }
 }
@@ -59,6 +62,7 @@ pub fn body(ui: &mut Ui, i: Island) {
         Island::Notes => notes::body(ui, a),
         Island::Habits => habits::rows(ui, a),
         Island::Mail => mail::body(ui, a),
+        Island::Share => share::body(ui, a),
         _ => subscriptions::rows(ui, a),
     }
 }

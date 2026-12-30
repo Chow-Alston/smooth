@@ -83,8 +83,30 @@ fn a_phone() {
                 phone::Pair::default().hear(&p, 1_782_290_000);
                 drop(phone::Heard::of(&p));
             }
-            let name = phone::file_name(t);
+            let name = names::file_name(t);
             assert!(!name.is_empty() && !name.contains(['/', '\\', ':']) && !name.ends_with(['.', ' ']), "{name}");
+        },
+    );
+}
+
+#[test]
+fn a_device_nearby() {
+    feed(
+        &[
+            r#"{"alias":"Nice Orange","version":"2.1","deviceModel":"Samsung","deviceType":"mobile","fingerprint":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","port":53317,"protocol":"https","download":false,"announce":true}"#,
+            r#"{"info":{"alias":"a","version":"2.1","fingerprint":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","port":53317,"protocol":"https"},"files":{"a":{"id":"a","fileName":"a/../b\\c:d.txt","size":5,"fileType":"text/plain","preview":"b"}}}"#,
+            r#"{"sessionId":"a","files":{"a":"b"}}"#,
+            "a/b/../c:/CON/x.tar.gz",
+            "/api/localsend/v2/upload?sessionId=a%20b&fileId=%C5%BC&token=%",
+        ],
+        |t| {
+            drop(share::Hello::parse(t.as_bytes()));
+            drop(share::Granted::parse(t.as_bytes()));
+            drop(share::asked(t));
+            drop(share::Wish::parse(t.as_bytes()).map(|w| w.text().map(String::from)));
+            for part in share::way(t).into_iter().flatten() {
+                assert!(!part.is_empty() && !part.contains(['/', '\\', ':']) && !part.ends_with(['.', ' ']), "{part}");
+            }
         },
     );
 }

@@ -2,6 +2,7 @@ use crate::ask::Audience;
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
 use crate::overlay::{floats, in_the_middle, movable, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::share::ShareField;
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::tempo::Tempo;
@@ -107,6 +108,7 @@ pub enum Tick {
     Index,
     Towns,
     Rescan,
+    Share,
     Lyrics,
     Line,
     Weather,
@@ -203,6 +205,7 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     pub notes: Option<Sender<notify::Cmd>>,
     pub phone: Option<smooth_platform::phone::Service>,
+    pub share: Option<smooth_platform::share::Service>,
     pub mail: crate::mail::Posts,
     pub badges: Option<Sender<notify::Cmd>>,
     pub keyboard: Option<Sender<keyboard::Ask>>,
@@ -390,6 +393,7 @@ impl App {
             net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             phone: st.cfg.phone.on.then(|| crate::phone::start(&link)),
+            share: st.cfg.share.on.then(|| crate::share::start(&link, &st.cfg.share)),
             mail: Default::default(),
             badges: st.cfg.bar.badges.then(|| badges::start(link.post(Msg::Numbers))),
             keyboard: None,
@@ -741,6 +745,7 @@ impl App {
         self.ask_charge(bar);
         self.watch(widget == Some(Island::Stopwatch), bar);
         self.phone_look();
+        self.share_look();
         let mixing = match self.panel() {
             Some(What::Quick(Quick::Sound) | What::Widget(Island::Music)) => true,
             Some(What::Quick(Quick::Main)) => self.st.mixer,
@@ -987,6 +992,7 @@ impl App {
                     self.forget_towns();
                 }
             }
+            Tick::Share => self.share_tick(),
             Tick::Rescan => {
                 let cmd = match self.panel() {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
@@ -1174,6 +1180,7 @@ impl App {
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
                 self.phone_announce();
+                self.share_announce();
                 self.mail_wake();
                 self.power();
                 self.refresh_power();
@@ -1540,6 +1547,7 @@ impl App {
                     self.dirty |= topic::NET;
                     if moved {
                         self.phone_announce();
+                        self.share_announce();
                         self.mail_wake();
                     }
                 }
@@ -1579,6 +1587,8 @@ impl App {
             Msg::Phone(e) => self.phone(e),
             Msg::Mail(n, address, e) => self.mail(n, address, e),
             Msg::ForPhone(id, path) => self.phone_file(id, path),
+            Msg::Share(e) => self.share(e),
+            Msg::ToShare(to, monitor, load) => self.share_give(to, monitor, load),
             Msg::Tray(e) => self.tray(e),
             Msg::Numbers(n) => {
                 st.numbers = n;
@@ -2744,7 +2754,14 @@ impl App {
                 self.forget_password();
                 let c = &self.st.cfg;
                 let seconds = c.alerts.brief().as_secs().to_string();
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github), (Field::Seconds, &seconds)] {
+                for (f, t) in [
+                    (Field::Name, &c.general.name),
+                    (Field::Share(ShareField::Name), &c.share.name),
+                    (Field::Words, &c.pill.words),
+                    (Field::Engine, &c.search.own),
+                    (Field::Github, &c.feeds.github),
+                    (Field::Seconds, &seconds),
+                ] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.space = None;
@@ -3460,6 +3477,7 @@ impl App {
             self.st.notes_denied = false;
         }
         self.phone_switched();
+        self.share_switched(&was.share);
         if (was.alerts.calls, &was.alerts.call_apps) != (now.alerts.calls, &now.alerts.call_apps) {
             self.call_look();
         }

@@ -95,6 +95,15 @@ impl App {
             self.offer(id, p);
         }
     }
+    pub fn text_came(&mut self, text: String, from: &str) {
+        let copied = self.copy(&text);
+        if text.len() < clipboard::LONGEST {
+            self.copied(Copied { kind: StashKind::Text(text), picture: None, small: None });
+        }
+        if copied {
+            self.say(tr("Copied"), from);
+        }
+    }
     pub fn pictures(&mut self, all: Vec<Copied>, text: Option<String>) {
         if all.is_empty() {
             if let Some(t) = text.filter(|t| !t.trim().is_empty()) {

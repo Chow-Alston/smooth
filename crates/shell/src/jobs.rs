@@ -65,6 +65,8 @@ pub enum Msg {
     Phone(os::phone::Event),
     Mail(u64, String, os::mail::Event),
     ForPhone(String, String),
+    Share(os::share::Event),
+    ToShare(Option<String>, isize, os::share::Load),
     Tray(os::tray::Event),
     Numbers(os::badges::Numbers),
     Windows(os::wins::Change),
@@ -201,13 +203,14 @@ pub fn clips(link: &Link) -> Sender<()> {
 }
 pub fn bring(link: &Link, pictures: Vec<Vec<u8>>, text: Option<String>) {
     let link = link.clone();
-    thread("bring", move || {
-        let one = |b: &Vec<u8>| {
-            let png = b.starts_with(b"\x89PNG").then_some(&b[..]);
-            keep_picture(&os::image::decode(b, 0).ok()?, png, false)
-        };
-        link.send(Msg::Pictures(pictures.iter().filter_map(one).collect(), text));
-    });
+    thread("bring", move || link.send(Msg::Pictures(decoded(&pictures), text)));
+}
+pub fn decoded(pictures: &[Vec<u8>]) -> Vec<Copied> {
+    let one = |b: &Vec<u8>| {
+        let png = b.starts_with(b"\x89PNG").then_some(&b[..]);
+        keep_picture(&os::image::decode(b, 0).ok()?, png, false)
+    };
+    pictures.iter().filter_map(one).collect()
 }
 pub const BIG: u32 = 720;
 fn keep_picture(p: &Pixels, png: Option<&[u8]>, shot: bool) -> Option<Copied> {

@@ -468,6 +468,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Habits => tr("Habits"),
         Island::Subscriptions => tr("Subscriptions"),
         Island::Mail => tr("Mail"),
+        Island::Share => tr("Send files"),
         Island::Settings => tr("Settings"),
         Island::Mutes => tr("Microphone and sound"),
         Island::Music => tr("Music"),
@@ -884,10 +885,10 @@ fn rows(l: &mut List, p: Page) {
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
             mail::mailboxes(l);
         }
-        Page::Phone => phone::phones(l),
+        Page::Phone => phone::devices(l),
         Page::Privacy => {
             l.section(tr("What stays here"));
-            l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC. Copied text only leaves it when you send it to your phone."));
+            l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC. Copied text only leaves it when you send it to another device."));
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             if cfg.feeds.clipboard {

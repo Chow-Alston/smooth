@@ -11,7 +11,7 @@ use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-fn ask(kind: &GUID, only: Option<(&str, PCWSTR)>, suggest: PCWSTR) -> Option<String> {
+fn shown(kind: &GUID, only: Option<(&str, PCWSTR)>, suggest: PCWSTR, more: FILEOPENDIALOGOPTIONS) -> Option<IFileDialog> {
     unsafe {
         CoUninitialize();
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -24,9 +24,24 @@ fn ask(kind: &GUID, only: Option<(&str, PCWSTR)>, suggest: PCWSTR) -> Option<Str
             d.SetFileName(suggest).ok()?;
             d.SetDefaultExtension(w!("toml")).ok()?;
         }
+        d.SetOptions(d.GetOptions().ok()? | more).ok()?;
         d.Show(None).ok()?;
-        d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
+        Some(d)
     }
+}
+fn path(i: IShellItem) -> Option<String> {
+    unsafe { i.GetDisplayName(SIGDN_FILESYSPATH) }.ok().map(smooth_platform::util::take)
+}
+fn ask(kind: &GUID, only: Option<(&str, PCWSTR)>, suggest: PCWSTR) -> Option<String> {
+    path(unsafe { shown(kind, only, suggest, Default::default())?.GetResult() }.ok()?)
+}
+pub fn folder() -> Option<String> {
+    path(unsafe { shown(&FileOpenDialog, None, PCWSTR::null(), FOS_PICKFOLDERS)?.GetResult() }.ok()?)
+}
+pub fn files() -> Vec<String> {
+    let all = || unsafe { shown(&FileOpenDialog, None, PCWSTR::null(), FOS_ALLOWMULTISELECT)?.cast::<IFileOpenDialog>().ok()?.GetResults().ok() };
+    let Some(all) = all() else { return vec![] };
+    (0..unsafe { all.GetCount() }.unwrap_or(0)).filter_map(|i| path(unsafe { all.GetItemAt(i) }.ok()?)).collect()
 }
 pub fn picture() -> Option<String> {
     ask(&FileOpenDialog, Some((tr("Picture"), w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp"))), PCWSTR::null())

@@ -69,9 +69,15 @@ fn reach(st: &State, monitor: isize, slot: Slot, act: &Act) -> Option<Reach> {
             [w] => Some(Reach::Window(w.hwnd)),
             _ => Some(Reach::Panel(What::Windows(id.clone()))),
         },
-        (Slot::Bar(_), Act::Toggle(w @ What::Widget(Island::Apps))) => Some(Reach::Panel(w.clone())),
+        (Slot::Bar(_), Act::Toggle(w @ What::Widget(Island::Apps | Island::Share))) => Some(Reach::Panel(w.clone())),
         (Slot::Bar(_), Act::ShowDesktop) => Some(Reach::Desktop),
         (Slot::Pop, Act::Window(w)) | (Slot::Bar(_) | Slot::Pop, Act::One(_, w)) => Some(Reach::Window(*w)),
+        _ => None,
+    }
+}
+fn device(on: Option<&Act>) -> Option<String> {
+    match on? {
+        Act::Share(what) => what.device().cloned(),
         _ => None,
     }
 }
@@ -79,6 +85,7 @@ fn reach(st: &State, monitor: isize, slot: Slot, act: &Act) -> Option<Reach> {
 enum Goal {
     Pin(Option<String>),
     Open(String),
+    Send(Option<String>),
     Bin,
 }
 
@@ -2325,6 +2332,10 @@ impl App {
                     Goal::Bin => Hint { does: Does::Move, text: tr("Recycle Bin").into() },
                     Goal::Pin(_) => Hint { does: Does::Link, text: tr("Pin to the bar").into() },
                     Goal::Open(id) => Hint { does: Does::Copy, text: tr("Open with {}").replace("{}", &self.st.app_name(&id)) },
+                    Goal::Send(to) => {
+                        let name = self.st.share.near.iter().find(|d| Some(&d.id) == to.as_ref()).map(|d| tr("Send to {}").replace("{}", &d.name));
+                        Hint { does: Does::Copy, text: name.unwrap_or_else(|| tr("Send files").into()) }
+                    }
                 }));
                 let on_pill = load != Load::Other && matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
                 if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
@@ -2346,6 +2357,10 @@ impl App {
         let (slot, place) = self.screens[n].hit(&self.st, x, y)?;
         let files = matches!(load, Load::Files | Load::Programs);
         let on = place.and_then(|p| self.screens[n].spot(slot, p)).map(|s| &s.0.act);
+        let shares = slot == Slot::Bar(Island::Share) || slot == Slot::Pop && self.panel() == Some(&What::Widget(Island::Share));
+        if shares && load != Load::Other && self.to.share.is_some() {
+            return Some(Goal::Send(device(on)));
+        }
         if files && matches!(on, Some(Act::Url(to)) if to == crate::views::bar::BIN) {
             return Some(Goal::Bin);
         }
@@ -2372,13 +2387,17 @@ impl App {
         use smooth_core::stash::StashKind;
         let goal = self.index(h).and_then(|n| {
             let (x, y) = self.screens[n].desktop_point(at.0, at.1);
-            self.goal(n, x, y, load)
+            Some((self.goal(n, x, y, load)?, self.screens[n].m.id))
         });
         self.dragged(h, load, None);
-        match goal.filter(|_| !files.is_empty()) {
-            Some(Goal::Bin) => return self.recycle(files),
-            Some(Goal::Open(id)) => return self.open_files(id, files),
-            Some(Goal::Pin(after)) => {
+        match goal.filter(|g| !files.is_empty() || matches!(g.0, Goal::Send(_))) {
+            Some((Goal::Send(to), monitor)) => {
+                self.later(Tick::Unhover, 1200);
+                return self.share_drop(to, monitor, files, pictures, text);
+            }
+            Some((Goal::Bin, _)) => return self.recycle(files),
+            Some((Goal::Open(id), _)) => return self.open_files(id, files),
+            Some((Goal::Pin(after), _)) => {
                 let link = self.link.clone();
                 util::thread("shortcuts", move || link.send(Msg::Dropped(files.iter().map(|f| apps::shortcut(f)).collect(), after)));
                 return self.later(Tick::Unhover, 350);
@@ -2562,7 +2581,19 @@ mod tests {
         let more = What::Widget(Island::Apps);
         assert_eq!(reach(&st, 1, bar, &Act::Toggle(more.clone())), Some(Reach::Panel(more)));
         assert_eq!(reach(&st, 1, Slot::Pop, &app), Some(Reach::Window(1)));
+        let share = What::Widget(Island::Share);
+        assert_eq!(reach(&st, 1, Slot::Bar(Island::Share), &Act::Toggle(share.clone())), Some(Reach::Panel(share)));
+        assert_eq!(reach(&st, 1, Slot::Bar(Island::Mail), &Act::Toggle(What::Widget(Island::Mail))), None);
         assert_eq!(reach(&st, 1, Slot::Bar(Island::Status), &Act::ShowDesktop), Some(Reach::Desktop));
+    }
+
+    #[test]
+    fn a_drop_goes_to_the_device_under_it_or_waits() {
+        use crate::share::Do;
+        let row = |what| device(Some(&Act::Share(what)));
+        assert_eq!(row(Do::Open("a".into())), Some("a".into()));
+        assert_eq!(row(Do::Folder("a".into())), Some("a".into()), "the open part of a row is the same device");
+        assert_eq!((row(Do::LetGo), row(Do::Cancel(1)), device(None), device(Some(&Act::Close))), (None, None, None, None));
     }
 
     #[test]

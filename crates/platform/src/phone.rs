@@ -1,39 +1,29 @@
-pub(crate) mod key;
 mod tls;
 
+use crate::key::{self, Cert};
+use crate::lan::{self, *};
 use crate::{util, Post};
-use key::Cert;
 use smooth_core::phone::*;
 use smooth_core::store;
-use std::collections::{HashMap, HashSet};
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::collections::HashSet;
+use std::io::{self, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::ops::RangeInclusive;
-use std::os::windows::io::AsRawSocket;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tls::{Reader, Role, Writer, PATIENCE};
-use windows::Win32::Networking::WinSock::*;
-use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 
 const GREETINGS_MOST: usize = 8;
 const STRANGERS_MOST: usize = 8;
 const ICONS_AT_ONCE: usize = 8;
 const FILES_AT_ONCE: usize = 4;
 const ICONS_KEPT: usize = 300;
-const PLACES_MOST: usize = 256;
 const STRANGER_LINES: usize = 64;
-const NAMES_TRIED: usize = 1000;
-const CHUNK: usize = 16 * 1024;
-const DATAGRAM_MOST: usize = 64 * 1024;
-const APART: Duration = Duration::from_secs(1);
 const AGAIN: [u64; 4] = [5, 30, 120, 600];
 const BIND_TRIES: usize = 10;
-const BIND_WAIT: Duration = Duration::from_millis(200);
-const ERRORS_MOST: usize = 50;
 const ALIVE: i32 = 30;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -133,29 +123,6 @@ pub fn start(net: Net, places: Places, post: Post<Event>) -> Service {
     Service(tx)
 }
 
-struct Slot(Arc<AtomicUsize>);
-impl Slot {
-    fn take(of: &Arc<AtomicUsize>, most: usize) -> Option<Slot> {
-        let slot = Slot(of.clone());
-        (of.fetch_add(1, SeqCst) < most).then_some(slot)
-    }
-}
-impl Drop for Slot {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, SeqCst);
-    }
-}
-
-#[derive(Default)]
-struct Pace(HashMap<Ipv4Addr, Instant>);
-impl Pace {
-    fn allows(&mut self, ip: Ipv4Addr) -> bool {
-        let now = Instant::now();
-        self.0.retain(|_, t| now - *t < APART);
-        self.0.len() < PLACES_MOST && self.0.insert(ip, now).is_none()
-    }
-}
-
 struct Me {
     id: String,
     name: String,
@@ -196,59 +163,20 @@ struct Hub {
     shown: Vec<Phone>,
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|b| format!("{b:02x}")).collect()
-}
-fn unhex(s: &str) -> Vec<u8> {
-    s.as_bytes().as_chunks::<2>().0.iter().map_while(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok()).collect()
-}
-fn other(e: impl std::fmt::Display) -> io::Error {
-    io::Error::other(e.to_string())
-}
-fn v4(a: SocketAddr) -> Option<Ipv4Addr> {
-    match a.ip() {
-        IpAddr::V4(ip) => Some(ip),
-        IpAddr::V6(_) => None,
-    }
-}
 fn stamp() -> i64 {
     util::now() * 1000
 }
-fn listen(at: Ipv4Addr, ports: &RangeInclusive<u16>) -> io::Result<TcpListener> {
-    ports.clone().find_map(|p| TcpListener::bind((at, p)).ok()).ok_or_else(|| other("no free port"))
-}
-fn accept(from: &TcpListener) -> io::Result<(TcpStream, SocketAddr)> {
-    let mut p = WSAPOLLFD { fd: SOCKET(from.as_raw_socket() as usize), events: POLLRDNORM, revents: Default::default() };
-    match unsafe { WSAPoll(&mut p, 1, PATIENCE.as_millis() as i32) } {
-        1 => from.accept(),
-        _ => Err(io::ErrorKind::TimedOut.into()),
-    }
-}
-
 fn identity(kept: &mut Kept, at: &Path) -> io::Result<Me> {
-    let cert = match key::open(&kept.id, &unhex(&kept.cert)) {
-        Ok(c) if good_id(&kept.id) => c,
-        _ => {
-            if good_id(&kept.id) {
-                key::remove(&kept.id);
-            }
-            let mut b = [0u8; 16];
-            unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(other)?;
-            let id = hex(&b);
-            let cert = key::make(&id, &key::OURS).map_err(other)?;
-            *kept = Kept { cert: hex(&cert.der()), id, known: vec![] };
-            store::save(at, kept)?;
-            cert
-        }
-    };
+    let (cert, new) = key::own(&mut kept.id, &mut kept.cert, &key::OURS)?;
+    if new {
+        kept.known.clear();
+        store::save(at, kept)?;
+    }
     Ok(Me { id: kept.id.clone(), name: std::env::var("COMPUTERNAME").unwrap_or_default(), public: cert.public().map_err(other)?, cert })
 }
 
 pub fn forget_key(at: &Path) {
-    let kept: Kept = store::load(at);
-    if good_id(&kept.id) {
-        key::remove(&kept.id);
-    }
+    key::remove(&store::load::<Kept>(at).id, &key::OURS);
 }
 
 fn tidy_icons(dir: &Path) {
@@ -257,12 +185,6 @@ fn tidy_icons(dir: &Path) {
     for (_, p) in all.iter().rev().skip(ICONS_KEPT) {
         let _ = std::fs::remove_file(p);
     }
-}
-
-fn line(from: &mut impl BufRead, most: usize) -> Option<Vec<u8>> {
-    let mut b = vec![];
-    from.take(most as u64 + 1).read_until(b'\n', &mut b).ok()?;
-    (b.len() <= most && b.pop() == Some(b'\n')).then_some(b)
 }
 
 fn greet(me: &Me, mut sock: TcpStream, ip: Ipv4Addr, seen: Option<Identity>, welcome: impl Fn(&Identity) -> bool) -> io::Result<Greeted> {
@@ -307,40 +229,13 @@ fn fetch(me: &Me, ip: Ipv4Addr, port: u16, cert: &[u8]) -> io::Result<Reader> {
     Ok(from)
 }
 
-fn copy(from: &mut impl Read, to: &mut impl Write, most: u64, stop: &AtomicBool) -> io::Result<u64> {
-    let mut b = [0u8; CHUNK];
-    let mut done = 0;
-    while done < most {
-        let want = (most - done).min(CHUNK as u64) as usize;
-        let n = from.read(&mut b[..want])?;
-        if n == 0 {
-            break;
-        }
-        if stop.load(SeqCst) {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        to.write_all(&b[..n])?;
-        done += n as u64;
-    }
-    Ok(done)
-}
-
 fn receive(me: &Me, from: (Ipv4Addr, Vec<u8>), payload: Option<Payload>, dir: &Path, name: &str, stop: &AtomicBool) -> io::Result<PathBuf> {
     if payload.and_then(|p| p.size).is_some_and(|s| s > FILE_MOST) {
         return Err(other("too big"));
     }
     let mut source = payload.map(|p| fetch(me, from.0, p.port, &from.1).map(|r| (r, p.size))).transpose()?;
-    let (path, mut file) = (0..NAMES_TRIED)
-        .find_map(|n| {
-            let path = dir.join(numbered(name, n));
-            match std::fs::File::create_new(&path) {
-                Ok(f) => Some(Ok((path, f))),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists || path.exists() => None,
-                Err(e) => Some(Err(e)),
-            }
-        })
-        .unwrap_or_else(|| Err(io::ErrorKind::AlreadyExists.into()))?;
-    let done = source.as_mut().map_or(Ok(true), |(r, size)| copy(r, &mut file, size.unwrap_or(FILE_MOST), stop).map(|n| size.is_none_or(|s| s == n)));
+    let (path, mut file) = free(dir, name, |p| std::fs::File::create_new(p))?;
+    let done = source.as_mut().map_or(Ok(true), |(r, size)| copy(r, &mut file, size.unwrap_or(FILE_MOST), |_| !stop.load(SeqCst)).map(|n| size.is_none_or(|s| s == n)));
     drop(file);
     match done {
         Ok(true) => Ok(path),
@@ -362,7 +257,7 @@ fn send(me: &Me, net: &Net, to: (Ipv4Addr, Vec<u8>), path: &Path, stop: &AtomicB
     let until = Instant::now() + PATIENCE;
     let sock = loop {
         let (s, a) = accept(&door)?;
-        if v4(a) == Some(to.0) {
+        if a.ip() == to.0 {
             break s;
         }
         if Instant::now() > until {
@@ -373,7 +268,7 @@ fn send(me: &Me, net: &Net, to: (Ipv4Addr, Vec<u8>), path: &Path, stop: &AtomicB
     if peer != to.1 {
         return Err(other("another certificate"));
     }
-    if copy(&mut file, &mut out, size, stop)? != size {
+    if copy(&mut file, &mut out, size, |_| !stop.load(SeqCst))? != size {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     out.finish();
@@ -401,47 +296,20 @@ impl Hub {
         };
         udp.set_broadcast(true)?;
         if let Some(ear) = ear {
-            let (tx, stop, ports, own) = (tx.clone(), stop.clone(), net.tcp.clone(), me.id.clone());
-            util::thread("phone-udp", move || {
-                let (mut pace, mut errors) = (Pace::default(), 0);
-                let mut b = vec![0u8; DATAGRAM_MOST];
-                while errors < ERRORS_MOST {
-                    let got = ear.recv_from(&mut b);
-                    if stop.load(SeqCst) {
-                        break;
-                    }
-                    let Ok((n, a)) = got else {
-                        errors += usize::from(got.is_err_and(|e| e.kind() != io::ErrorKind::ConnectionReset));
-                        std::thread::sleep(BIND_WAIT);
-                        continue;
-                    };
-                    errors = 0;
-                    let Some(ip) = v4(a) else { continue };
-                    let Some(who) = Identity::parse(&b[..n]).filter(|w| w.id != own && w.port.is_some_and(|p| ports.contains(&p))) else { continue };
-                    if pace.allows(ip) {
-                        let _ = tx.send(In::Seen(who, ip));
-                    }
+            let (tx, ports, own) = (tx.clone(), net.tcp.clone(), me.id.clone());
+            let mut pace = Pace::default();
+            lan::hear("phone-udp", ear, stop.clone(), move |b, from| {
+                let Some(who) = Identity::parse(b).filter(|w| w.id != own && w.port.is_some_and(|p| ports.contains(&p))) else { return };
+                if pace.allows(*from.ip()) {
+                    let _ = tx.send(In::Seen(who, *from.ip()));
                 }
             });
         }
         {
-            let (tx, stop) = (tx.clone(), stop.clone());
-            util::thread("phone-tcp", move || {
-                let (mut pace, mut errors) = (Pace::default(), 0);
-                while errors < ERRORS_MOST {
-                    let got = door.accept();
-                    if stop.load(SeqCst) {
-                        break;
-                    }
-                    let Ok((sock, a)) = got else {
-                        errors += usize::from(got.is_err_and(|e| e.kind() != io::ErrorKind::ConnectionReset));
-                        std::thread::sleep(BIND_WAIT);
-                        continue;
-                    };
-                    errors = 0;
-                    if let Some(ip) = v4(a).filter(|ip| pace.allows(*ip)) {
-                        let _ = tx.send(In::Came(sock, ip));
-                    }
+            let (tx, mut pace) = (tx.clone(), Pace::default());
+            lan::host("phone-tcp", door, stop.clone(), move |sock, ip| {
+                if pace.allows(ip) {
+                    let _ = tx.send(In::Came(sock, ip));
                 }
             });
         }
@@ -487,11 +355,10 @@ impl Hub {
         }
         self.stop.store(true, SeqCst);
         self.links.iter().for_each(|l| l.to.cut());
-        let home = if self.net.at.is_unspecified() { Ipv4Addr::LOCALHOST } else { self.net.at };
         if let Ok(a) = self.udp.local_addr() {
-            let _ = self.udp.send_to(&[0], (home, a.port()));
+            let _ = self.udp.send_to(&[0], (home(self.net.at), a.port()));
         }
-        let _ = TcpStream::connect_timeout(&(home, self.tcp_port).into(), PATIENCE);
+        knock(self.net.at, self.tcp_port);
     }
 
     fn tick(&mut self) {
@@ -807,7 +674,7 @@ impl Hub {
         util::thread("phone-icon", move || {
             let _slot = slot;
             let mut b = vec![];
-            let whole = fetch(&me, from.0, payload.port, &from.1).and_then(|mut r| copy(&mut r, &mut b, size, &stop)).is_ok_and(|n| n == size);
+            let whole = fetch(&me, from.0, payload.port, &from.1).and_then(|mut r| copy(&mut r, &mut b, size, |_| !stop.load(SeqCst))).is_ok_and(|n| n == size);
             if whole && b.starts_with(PNG) && !path.exists() {
                 let _ = store::write_atomic(&path, &b);
             }

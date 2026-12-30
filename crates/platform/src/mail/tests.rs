@@ -1,5 +1,5 @@
 use super::*;
-use crate::phone::key;
+use crate::key;
 use crate::tls::{AnyCert, Cert, Reader, Writer};
 use std::io::{BufRead, Read};
 use std::net::{Ipv4Addr, TcpListener};
@@ -18,7 +18,7 @@ impl Key {
 }
 impl Drop for Key {
     fn drop(&mut self) {
-        key::remove(self.0);
+        key::remove(self.0, &key::OURS);
     }
 }
 
@@ -48,7 +48,7 @@ fn a_wrong_certificate_never_sees_the_password() {
     for (key, roots) in cases {
         let door = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let (_mail, rx) = client(door.local_addr().unwrap(), STRANGE[0], roots, &Arc::new(std::sync::Mutex::new(GOOD)));
-        let heard = tls::serve(door.accept().unwrap().0, &key.1).map(|(mut from, mut to)| {
+        let heard = tls::serve(door.accept().unwrap().0, &key.1).map(|((mut from, mut to), _)| {
             let _ = to.write_all(b"* OK hello\r\n");
             let mut b = vec![];
             let _ = from.read_to_end(&mut b);
@@ -142,7 +142,7 @@ fn a_mailbox_is_read_and_a_wrong_password_is_tried_once() {
         for _ in 0..2 {
             let sock = door.accept().unwrap().0;
             counted.fetch_add(1, SeqCst);
-            let (from, to) = tls::serve(sock, &key.1).unwrap();
+            let ((from, to), _) = tls::serve(sock, &key.1).unwrap();
             from.patience(None).unwrap();
             let first = "From: =?utf-8?Q?J=C3=B6rg?= <j@example.com>\r\nSubject: Hi\r\nContent-Type: text/html\r\n\r\n<p>Hello <b>you</b></p>";
             Fake { from: BufReader::new(from), to, mails: vec![(7, false, first.into())] }.serve();

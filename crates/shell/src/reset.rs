@@ -76,7 +76,13 @@ pub fn reset(page: Option<Page>, cfg: &Config) -> Config {
             c.weather = WeatherCfg { town: c.weather.town, ..usual.weather };
             c.mail = Mail { accounts: c.mail.accounts, ..usual.mail };
         }
-        Page::Phone => c.phone = usual.phone,
+        Page::Phone => {
+            c.phone = usual.phone;
+            c.share = Share { name: c.share.name, trusted: c.share.trusted, ..usual.share };
+            if usual.bar.zone(Island::Share).is_none() {
+                c.bar.put(Island::Share, None);
+            }
+        }
         Page::Privacy => {
             c.feeds = Feeds { github: c.feeds.github, calendars: c.feeds.calendars, ..usual.feeds };
             c.home.agents = usual.home.agents;
@@ -114,6 +120,7 @@ mod tests {
         c.feeds.calendars = vec!["https://example.com/a.ics".into()];
         c.feeds.github = "ada".into();
         c.mail.accounts = vec![smooth_core::mail::Account::new("ada@example.com", "mail.example.com").unwrap()];
+        c.share = Share { on: false, name: "Desk".into(), trusted: vec![Trusted { id: "AB".into(), name: "Laptop".into() }] };
         c.ai.sources = vec!["limits.json".into()];
         c.ai.accounts.insert("x".into(), Showing::Hidden);
         c.games.exes = vec!["game.exe".into()];
@@ -280,6 +287,7 @@ mod tests {
             quick: QuickCfg { tiles: vec![Tile::Vpn], percent: false, all_screens: true, chime: true, drives: false },
             feeds: Feeds { clipboard: false, skip_secrets: false, forget_days: 7, remember: 50, ..own.feeds },
             phone: Phone { on: true },
+            share: Share { on: true, ..own.share },
             mail: Mail { tell: true, ..own.mail },
             ai: Ai {
                 t3: false,
@@ -308,7 +316,7 @@ mod tests {
             (g.name, g.welcomed, b.pins, b.start_pins, b.icons, b.hidden_apps, b.hidden_devices, b.always_show, b.profiles),
             (b.tray_pins, b.tray_order, b.by_tray, b.tray_hidden, c.pill.words, c.pill.quiet, c.search.own, c.search.hidden),
             (c.weather.town, c.feeds.calendars, c.feeds.github, c.ai.sources, c.ai.accounts, c.scroll.own, c.games.exes),
-            (c.spaces, c.reopen.except, c.tiling.except, c.mail.accounts),
+            (c.spaces, c.reopen.except, c.tiling.except, c.mail.accounts, c.share.name, c.share.trusted),
         )
     }
 

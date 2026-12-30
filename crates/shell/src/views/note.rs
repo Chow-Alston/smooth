@@ -9,8 +9,7 @@ pub fn whole(t: &Toast) -> (String, Act) {
     let act = match &t.to {
         To::Sender | To::Flash | To::Timer(_) | To::Event(_) => Act::NoteOpen(t.note.id),
         To::Thread(id) => Act::Agent(id.clone()),
-        To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),
-        To::File(p) => Act::Url(p.clone()),
+        To::File(p) => opens(p),
         To::Update => Act::Open(What::Update),
         To::Day(d) => Act::ShowDay(*d),
         To::Note(id) => Act::Tool(ToolAct::NoteOpen(*id)),
@@ -18,6 +17,13 @@ pub fn whole(t: &Toast) -> (String, Act) {
         To::Mail(key) => Act::Mail(crate::mail::Do::Open(key.clone())),
     };
     (pair(t.note.whole_sender(), format!("{}. {}", t.note.title, t.note.body)), act)
+}
+pub fn opens(p: &str) -> Act {
+    if smooth_core::downloads::starts_something(p) {
+        Act::Reveal(p.into())
+    } else {
+        Act::Url(p.into())
+    }
 }
 pub fn about(st: &State, n: &smooth_platform::notify::Note, flash: bool) -> Option<Act> {
     (!n.aumid.is_empty()).then(|| Act::Open(What::Menu(Menu::Sender(st.sender(n), flash))))

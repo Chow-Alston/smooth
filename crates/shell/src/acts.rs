@@ -1,6 +1,7 @@
 use crate::app::{App, Tick};
 use crate::jobs;
 use crate::overlay::{floats, grows_from, movable, Slot};
+use crate::share::ShareField;
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
@@ -472,6 +473,7 @@ impl App {
             Act::Deafen(on) => self.deafen(on),
             Act::Phone(what) => self.phone_do(what),
             Act::Mail(what) => self.mail_do(what, at.monitor),
+            Act::Share(what) => self.share_do(what, at.monitor),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
             Act::Unfold(from) => {
                 self.st.unfolded = Some(from).filter(|f| self.st.unfolded.as_ref() != Some(f));
@@ -1222,6 +1224,7 @@ impl App {
             }
             Field::Tool(f) => self.submit_tool(f, &text),
             Field::Mail(f) => self.mail_submit(f),
+            Field::Share(f) => self.share_submit(f),
             Field::AlarmName | Field::SpaceName | Field::Name | Field::FolderName | Field::Words | Field::Engine | Field::Github | Field::Seconds | Field::Rename(_) => self.set_field(None),
         }
     }
@@ -1235,6 +1238,7 @@ impl App {
                 }
             }
             Field::Name => self.set(|c| c.general.name = t),
+            Field::Share(ShareField::Name) => self.set(|c| c.share.name = t),
             Field::Words => self.set(|c| c.pill.words = t),
             Field::Engine => {
                 let own = if t.is_empty() || t.contains("://") { t } else { format!("https://{t}") };

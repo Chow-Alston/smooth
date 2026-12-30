@@ -1,11 +1,10 @@
 use crate::app::App;
-use crate::jobs::{Copied, Link, Msg};
+use crate::jobs::{Link, Msg};
 use crate::state::*;
 use crate::views::topic;
 use smooth_core::charge::{Charge, Kind};
 use smooth_core::i18n::tr;
 use smooth_core::phone::{self as says, Heard, Note, NOTES_MOST};
-use smooth_core::stash::StashKind;
 use smooth_core::toast::{Click, Face};
 use smooth_platform::clipboard;
 use smooth_platform::notify;
@@ -200,14 +199,8 @@ impl App {
                 self.dirty |= topic::PILL | topic::NOTES;
             }
             Heard::Copied(text) => {
-                let copied = self.copy(&text);
-                if text.len() < clipboard::LONGEST {
-                    self.copied(Copied { kind: StashKind::Text(text), picture: None, small: None });
-                }
-                if copied {
-                    let name = self.st.phone.name(&from);
-                    self.say(tr("Copied"), &name);
-                }
+                let name = self.st.phone.name(&from);
+                self.text_came(text, &name);
             }
             Heard::File { .. } => {}
         }

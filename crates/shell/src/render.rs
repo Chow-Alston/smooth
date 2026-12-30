@@ -37,6 +37,7 @@ use windows::Win32::System::WinRT::*;
 
 mod mail;
 mod scenes;
+mod share;
 mod tools;
 use scenes::*;
 
@@ -229,7 +230,7 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
     if let Some(w) = tools::pick(st, name) {
         return Some(w.into_iter().collect());
     }
-    if let Some(w) = mail::pick(st, name) {
+    if let Some(w) = mail::pick(st, name).or_else(|| share::pick(st, name)) {
         return Some(vec![w]);
     }
     Some(vec![match name {
@@ -794,6 +795,7 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
                     "plan" => st.later = Some(Later { total: 5400, ends: Instant::now() + Duration::from_secs(42), warned: true }),
                     "back" => st.back = Some(["Notes", "Edge", "Terminal"].join(", ")),
                     "call" => st.phone.call = Some(("a".into(), "Ola Kowal".into())),
+                    "share" => share::ask(st),
                     "talk" => st.talk = Some(crate::calls::Talk { since: Instant::now() - Duration::from_secs(754), ..crate::calls::Talk::new("Notes".into(), soon) }),
                     "muted" => {
                         st.talk = Some(crate::calls::Talk::new("Notes".into(), soon));

@@ -276,6 +276,7 @@ pub struct Reader<T> {
     raw: Vec<u8>,
     plain: Vec<u8>,
     at: usize,
+    until: Option<Instant>,
     kind: PhantomData<T>,
 }
 pub struct Writer<T> {
@@ -295,10 +296,15 @@ pub fn open_checked(sock: TcpStream, host: &str, roots: &Roots) -> io::Result<(R
     roots.vouch(&ctx.peer()?, host)?;
     pipe(ctx, sock, raw)
 }
-#[cfg(test)]
-pub fn serve(sock: TcpStream, cert: &Cert) -> io::Result<(Reader<AnyCert>, Writer<AnyCert>)> {
+pub type Ends = (Reader<AnyCert>, Writer<AnyCert>);
+pub fn serve(sock: TcpStream, cert: &Cert) -> io::Result<(Ends, Option<Vec<u8>>)> {
     let (ctx, sock, raw) = shake(sock, Context::new(Role::Server, Some(cert), None)?)?;
-    pipe(ctx, sock, raw)
+    let peer = ctx.peer().ok().map(|c| c.der());
+    Ok((pipe(ctx, sock, raw)?, peer))
+}
+pub fn readable(s: &impl AsRawSocket, within: Duration) -> bool {
+    let mut p = WSAPOLLFD { fd: SOCKET(s.as_raw_socket() as usize), events: POLLRDNORM, revents: Default::default() };
+    unsafe { WSAPoll(&mut p, 1, within.as_millis() as i32) == 1 }
 }
 
 fn shake(mut sock: TcpStream, mut ctx: Context) -> io::Result<(Context, TcpStream, Vec<u8>)> {
@@ -313,7 +319,7 @@ fn pipe<T>(mut ctx: Context, sock: TcpStream, raw: Vec<u8>) -> io::Result<(Reade
     ctx.sizes = sizes;
     let ctx = Arc::new(ctx);
     let twin = sock.try_clone()?;
-    Ok((Reader { ctx: ctx.clone(), sock: twin, raw, plain: vec![], at: 0, kind: PhantomData }, Writer { ctx, sock, kind: PhantomData }))
+    Ok((Reader { ctx: ctx.clone(), sock: twin, raw, plain: vec![], at: 0, until: None, kind: PhantomData }, Writer { ctx, sock, kind: PhantomData }))
 }
 
 impl<T> Reader<T> {
@@ -342,6 +348,12 @@ impl<T> Reader<T> {
     pub fn patience(&self, t: Option<Duration>) -> io::Result<()> {
         self.sock.set_read_timeout(t)
     }
+    pub fn deadline(&mut self, until: Option<Instant>) {
+        self.until = until;
+    }
+    pub fn quiet(&self) -> bool {
+        self.at >= self.plain.len() && self.raw.is_empty() && !readable(&self.sock, Duration::ZERO)
+    }
 }
 impl<T> Read for Reader<T> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
@@ -361,6 +373,9 @@ impl<T> Read for Reader<T> {
             }
             if self.raw.len() > RECORD_MOST {
                 return Err(bad("too long"));
+            }
+            if self.until.is_some_and(|u| Instant::now() > u) {
+                return Err(io::ErrorKind::TimedOut.into());
             }
             let mut b = [0u8; CHUNK];
             let n = self.sock.read(&mut b)?;

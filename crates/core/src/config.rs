@@ -148,6 +148,7 @@ pub enum Island {
     Habits,
     Subscriptions,
     Mail,
+    Share,
     Settings,
     Mutes,
     Music,
@@ -181,10 +182,11 @@ impl Island {
         Island::Habits,
         Island::Subscriptions,
         Island::Mail,
+        Island::Share,
         Island::Settings,
         Island::Mutes,
     ];
-    pub const TOOLS: [Island; 6] = [Island::Stopwatch, Island::Calculator, Island::Notes, Island::Habits, Island::Subscriptions, Island::Mail];
+    pub const TOOLS: [Island; 7] = [Island::Stopwatch, Island::Calculator, Island::Notes, Island::Habits, Island::Subscriptions, Island::Mail, Island::Share];
     pub fn meter(self) -> bool {
         matches!(self, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network)
     }
@@ -270,6 +272,7 @@ pub struct Config {
     pub ai: Ai,
     pub scroll: Scroll,
     pub phone: Phone,
+    pub share: Share,
     pub mail: Mail,
     pub spaces: Spaces,
     pub reopen: Reopen,
@@ -1055,6 +1058,33 @@ pub struct Phone {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct Share {
+    pub on: bool,
+    pub name: String,
+    #[serde(deserialize_with = "known")]
+    pub trusted: Vec<Trusted>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Trusted {
+    pub id: String,
+    pub name: String,
+}
+impl Share {
+    pub fn trusts(&self, id: &str) -> bool {
+        self.trusted.iter().any(|t| t.id.eq_ignore_ascii_case(id))
+    }
+    pub fn trust(&mut self, who: Trusted) {
+        if !who.id.is_empty() && !self.trusts(&who.id) {
+            self.trusted.push(who);
+        }
+    }
+    pub fn distrust(&mut self, id: &str) {
+        self.trusted.retain(|t| !t.id.eq_ignore_ascii_case(id));
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Mail {
     pub tell: bool,
     #[serde(deserialize_with = "known")]
@@ -1487,6 +1517,7 @@ impl Config {
             tiling: section(&t, "tiling"),
             live: section(&t, "live"),
             phone: section(&t, "phone"),
+            share: section(&t, "share"),
             mail: section(&t, "mail"),
             tools: section(&t, "tools"),
         };
@@ -1509,6 +1540,12 @@ impl Config {
         }
         c.repair();
         c
+    }
+    pub fn switch_share(&mut self) {
+        self.share.on ^= true;
+        if self.share.on != self.bar.zone(Island::Share).is_some() {
+            self.bar.put(Island::Share, self.share.on.then_some(Zone::Middle));
+        }
     }
     pub fn hides_banners(&self) -> bool {
         self.alerts.in_pill && self.alerts.only_ours
@@ -1547,6 +1584,7 @@ impl Config {
         self.scroll.repair();
         self.spaces.repair();
         Account::repair(&mut self.mail.accounts);
+        std::mem::take(&mut self.share.trusted).into_iter().for_each(|t| self.share.trust(t));
         self.tiling.gap = self.tiling.gap.min(Tiling::GAPS[Tiling::GAPS.len() - 1]);
         if self.tiling.layout == Layout::Saved {
             self.tiling.layout = Tiling::default().layout;
@@ -1718,6 +1756,28 @@ mod tests {
         let c = Config::parse("[mail]\ntell = 3\n[[mail.accounts]]\naddress = \"Ada@example.com\"\nserver = \"mail.example.com\"\n[[mail.accounts]]\naddress = 5\n[[mail.accounts]]\naddress = \"bo@example.com\"\nserver = \"a b\"\n[[mail.accounts]]\naddress = \"ada@example.com\"\nserver = \"other.example.com\"\n");
         assert_eq!(c.mail, Mail { tell: false, accounts: vec![Account::new("ada@example.com", "mail.example.com").unwrap()] });
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn only_whole_devices_are_trusted() {
+        let c = Config::parse("[share]\non = true\nname = 4\n[[share.trusted]]\nid = \"AB\"\nname = \"Desk\"\n[[share.trusted]]\nname = \"No id\"\n[[share.trusted]]\nid = \"ab\"\nname = \"Twin\"\n");
+        let desk = Trusted { id: "AB".into(), name: "Desk".into() };
+        assert_eq!(c.share, Share { on: true, name: String::new(), trusted: vec![desk] });
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let mut s = c.share;
+        assert!(s.trusts("ab") && !s.trusts(""));
+        s.distrust("aB");
+        assert!(s.trusted.is_empty());
+    }
+    #[test]
+    fn the_switch_brings_the_island_and_takes_it_along() {
+        let mut c = Config::default();
+        c.switch_share();
+        assert_eq!((c.share.on, c.bar.zone(Island::Share)), (true, Some(Zone::Middle)));
+        c.switch_share();
+        assert_eq!(c, Config::default());
+        c.bar.put(Island::Share, Some(Zone::Right));
+        c.switch_share();
+        assert_eq!(c.bar.zone(Island::Share), Some(Zone::Right), "it stays where it was put");
     }
     #[test]
     fn a_key_belongs_to_one_space() {

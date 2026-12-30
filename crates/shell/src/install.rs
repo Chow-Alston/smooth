@@ -149,6 +149,7 @@ pub fn uninstall() -> Done {
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         smooth_platform::mail::forget_passwords();
         smooth_platform::phone::forget_key(&util::data_dir().join(crate::phone::KEPT));
+        smooth_platform::share::forget_key(&util::data_dir().join(crate::share::KEPT));
         let _ = std::fs::remove_dir_all(util::data_dir());
     } else if ours {
         smooth_core::store::forget(&util::data_dir());

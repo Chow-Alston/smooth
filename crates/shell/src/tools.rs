@@ -177,6 +177,7 @@ impl App {
             }
             Island::Habits => t.habit = None,
             Island::Mail => self.st.mail.open = None,
+            Island::Share => self.st.share.open = self.st.share.pin.as_ref().map(|p| p.0.clone()),
             Island::Subscriptions => t.sub = None,
             Island::Calculator => self.set_field(Some(Field::Tool(ToolField::Sum))),
             _ => {}

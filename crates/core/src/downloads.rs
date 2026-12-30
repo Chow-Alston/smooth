@@ -11,7 +11,7 @@ pub fn starts_something(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, end)| PROGRAMS.split_whitespace().any(|p| p == end.trim_end().to_lowercase()))
 }
 pub fn complete(from: &str, to: &str) -> bool {
-    unfinished(from) && !unfinished(to)
+    unfinished(from) && !unfinished(to) && !from.starts_with(crate::share::PART)
 }
 
 #[cfg(test)]
@@ -29,5 +29,6 @@ mod tests {
         assert!(!complete("Unconfirmed 482913.crdownload", "report.pdf.crdownload"), "still on its way");
         assert!(!complete("report.pdf", "report (old).pdf"), "somebody tidies up");
         assert!(!complete("~WRL0001.tmp", "~WRL0002.tmp"));
+        assert!(!complete(&crate::share::part("0123456789abcdef", 1), "photo.jpg"), "told by the one who received it");
     }
 }
