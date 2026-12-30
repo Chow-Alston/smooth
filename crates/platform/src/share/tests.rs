@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 
 const HOME: Ipv4Addr = Ipv4Addr::LOCALHOST;
-const PORTS_HERE: RangeInclusive<u16> = 42000..=48000;
+const PORTS_HERE: RangeInclusive<u16> = 36000..=41999;
 const SOON: Duration = Duration::from_secs(20);
 const HUGE: u64 = 1 << 30;
 
