@@ -1470,6 +1470,10 @@ impl Ai {
     }
 }
 impl Config {
+    pub fn take_from(&mut self, new: Config) {
+        let general = General { welcomed: self.general.welcomed, ..new.general };
+        *self = Config { general, share: std::mem::take(&mut self.share), tools: std::mem::take(&mut self.tools), ..new };
+    }
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
         fn section<T: for<'a> Deserialize<'a> + Default + Serialize>(t: &toml::Table, k: &str) -> T {
@@ -1628,6 +1632,19 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_loaded_file_brings_no_devices_and_no_programs() {
+        let own = |c: &Config| (c.share.clone(), c.tools.file_manager.clone(), c.general.welcomed);
+        let general = General { welcomed: true, ..Default::default() };
+        let mut mine = Config { general, share: Share { on: true, name: "Desk".into(), trusted: vec![] }, ..Default::default() };
+        let was = own(&mine);
+        let trusted = vec![Trusted { id: "AB".into(), name: "Stranger".into() }];
+        let tools = Tools { file_manager: r"C:\odd.exe".into(), ..Default::default() };
+        let bar = Bar { icon_size: 31.0, ..Default::default() };
+        let new = Config { bar, tools, share: Share { on: true, name: "Stranger".into(), trusted }, ..Default::default() };
+        mine.take_from(new);
+        assert_eq!((own(&mine), mine.bar.icon_size), (was, 31.0));
+    }
     #[test]
     fn the_wallpaper_takes_any_rate_up_to_the_screen() {
         let mut c = LiveCfg::default();

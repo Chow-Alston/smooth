@@ -401,7 +401,33 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
 }
 
 pub fn open(target: &str) -> bool {
-    run(target, "", false)
+    let path = Path::new(target);
+    if path.is_absolute() && path.exists() {
+        open_item(path)
+    } else {
+        run(target, "", false)
+    }
+}
+fn open_item(path: &Path) -> bool {
+    let dir = path.parent().map(|p| HSTRING::from(p.as_os_str())).unwrap_or_default();
+    unsafe {
+        let item = ILCreateFromPathW(&HSTRING::from(path.to_string_lossy().replace('/', "\\")));
+        if item.is_null() {
+            return false;
+        }
+        let mut how = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_IDLIST | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("open"),
+            lpDirectory: PCWSTR(dir.as_ptr()),
+            lpIDList: item as _,
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let done = ShellExecuteExW(&mut how).is_ok();
+        ILFree(Some(item));
+        done
+    }
 }
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();

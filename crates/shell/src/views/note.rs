@@ -25,6 +25,13 @@ pub fn opens(p: &str) -> Act {
         Act::Url(p.into())
     }
 }
+pub fn icon(p: &str) -> IconRef {
+    if smooth_core::downloads::points_elsewhere(p) {
+        IconRef::Glyph(g::FILE)
+    } else {
+        IconRef::File(p.into())
+    }
+}
 pub fn about(st: &State, n: &smooth_platform::notify::Note, flash: bool) -> Option<Act> {
     (!n.aumid.is_empty()).then(|| Act::Open(What::Menu(Menu::Sender(st.sender(n), flash))))
 }
@@ -40,7 +47,7 @@ pub fn extra(sh: &Shared, t: &Toast) -> Option<(String, &'static str, Act, f32)>
 pub fn face(ui: &mut Ui, t: &Toast, r: Rect) {
     let n = &t.note;
     if let To::File(p) = &t.to {
-        return ui.picture(&IconRef::File(p.clone()), r.center(32.0, 32.0));
+        return ui.picture(&icon(p), r.center(32.0, 32.0));
     }
     match Color::parse(&n.body) {
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),

@@ -1,6 +1,6 @@
 use super::alarms::Call;
 use super::bar::{part, percent};
-use super::note::opens;
+use super::note::{icon, opens};
 use super::tools::{EMPTY, FIELD, HEAD, PAD};
 use super::widgets::title;
 use crate::share::{Do, ShareField, Stage};
@@ -126,7 +126,7 @@ pub fn body(ui: &mut Ui, mut a: Rect) {
         ui.spot(all, &x.name, 16.0, opens(&x.opens)).detail = x.from.clone();
         let mut r = rect(all.x + 12.0, all.y, all.w - 18.0, all.h);
         ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::FOLDER, tr("Show in folder"), Act::Reveal(x.shows.clone())).detail = x.name.clone();
-        ui.picture(&IconRef::File(x.opens.clone()), r.cut_left(24.0).center(22.0, 22.0));
+        ui.picture(&icon(&x.opens), r.cut_left(24.0).center(22.0, 22.0));
         r.cut_left(10.0);
         r.cut_right(8.0);
         let w = (ui.p.measure(&x.from, 11.5, 400).ceil() + 2.0).min(r.w * 0.4);
