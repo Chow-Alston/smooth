@@ -1389,6 +1389,7 @@ impl App {
             return false;
         }
         let Some(app) = self.st.owner.get(&h) else { return false };
+        self.calm_window(h);
         let time = self.motion.area(Area::Minimise).genie();
         let on = util::monitor_at(seen.cx() as i32, seen.cy() as i32);
         self.screens.iter_mut().find(|s| s.m.id == on).is_some_and(|s| s.genie(&self.st, time, h, seen, app, way))
@@ -2219,9 +2220,17 @@ impl App {
         }
         self.keep_look();
     }
+    fn calm_window(&self, h: isize) {
+        if self.still.contains(&h) {
+            wins::animates(h, false);
+        }
+    }
     fn keep_look(&mut self) {
         let front = self.st.wins.iter().find(|w| w.hwnd == self.st.active && !w.minimized);
         let front = front.filter(|_| genies(&self.st.cfg) && !self.game).map(|w| (w.hwnd, w.monitor));
+        if let Some((h, _)) = front {
+            self.calm_window(h);
+        }
         for s in &mut self.screens {
             s.watch(front.filter(|f| f.1 == s.m.id).map(|f| f.0));
         }

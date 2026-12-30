@@ -9,6 +9,10 @@ those who use Smooth: what they will notice, in plain words.
 
 - The switch for *Send files* is now called *Send files to other PCs*, and says that your paired phone does not need it.
 
+### Fixed
+
+- With the genie effect, some apps such as Discord opened a second time right after they came out of the bar. Now they come out once and stay.
+
 ## 0.14.1
 
 ### New
