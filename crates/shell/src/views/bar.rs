@@ -169,6 +169,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             Island::Pill if now != Some(Pill::Idle) => None,
             Island::Pill if st.cfg.pill.at_rest == AtRest::Dot => Some(s.label.clone()),
             Island::Pill if upright => Some(s.detail.clone()),
+            Island::Music if st.cfg.bar.small_music => Some(s.label.clone()),
             _ if upright && i != Island::Wallpaper => Some(s.label.clone()),
             _ => None,
         };
@@ -771,7 +772,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::Charge => return charge_rings(f, st),
         Island::Mutes => return mutes(f, st),
-        Island::Music if f.down => return short_song(f, st, false),
+        Island::Music if f.down || st.cfg.bar.small_music => return short_song(f, st, false),
         Island::Music => return song(f, st, None),
         Island::Desktops => return desks(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
@@ -1110,7 +1111,7 @@ pub struct AppButton {
     pub name: String,
     pub act: Act,
     pub menu: Act,
-    key: String,
+    pub key: String,
 }
 pub fn button(st: &State, t: &smooth_core::tasks::Task) -> AppButton {
     let id = t.id.clone();

@@ -63,6 +63,7 @@ pub fn draw_verse(ui: &mut Ui, r: Rect) {
 }
 
 const CARD: (f32, f32) = (456.0, 36.0);
+const SMALL: f32 = 400.0;
 const APART: f32 = 12.0;
 const WORDS: f32 = 372.0;
 const NOTE: f32 = 26.0;
@@ -81,19 +82,23 @@ fn above(st: &State, most: f32) -> f32 {
     }
 }
 pub fn card_size(st: &State, most: f32) -> (f32, f32) {
+    if st.cfg.bar.small_music {
+        return (SMALL, CARD.1 + looks(Player::Compact).height);
+    }
     let Looks { height, slim, .. } = looks(st.cfg.home.player);
     let wide = if known(st).is_some_and(|l| !l.is_empty()) { CARD.0 } else { slim };
     (wide, CARD.1 + height + above(st, most))
 }
 pub fn card(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let style = st.cfg.home.player;
+    let small = st.cfg.bar.small_music;
+    let style = if small { Player::Compact } else { st.cfg.home.player };
     let Some(t) = &st.track else { return ui.empty(a, g::PLAY, tr("Nothing is playing")) };
     let whole = ui.p.area();
     wash(ui, whole, super::radius(st, &What::Widget(Island::Music), (whole.w, whole.h)));
     draw(ui, a.cut_bottom(looks(style).height), style);
     a.cut_bottom(APART);
-    let Some(lines) = known(st) else { return };
+    let Some(lines) = known(st).filter(|_| !small) else { return };
     if lines.is_empty() {
         return ui.center(tr("No lyrics for this song"), a, 12.5, 400, c.dim);
     }

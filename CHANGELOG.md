@@ -3,7 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## 0.14.2
+## Next
+
+### New
+
+- The music on the bar has a compact form: right click it and choose *Compact*. It shows the cover and a small wave, and the card above it becomes one short row.
+- Apps behind the three dots can be dragged onto the bar, to any place you like.
 
 ### Better
 

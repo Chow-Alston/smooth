@@ -1349,6 +1349,13 @@ impl State {
             all
         }
     }
+    pub fn bring_onto_bar(&mut self, monitor: isize, room: usize, id: &str) -> bool {
+        let last = room.checked_sub(1).and_then(|i| self.tasks_on(monitor).into_iter().nth(i));
+        let place = |k: &str| self.order.iter().position(|o| o == k);
+        let Some((from, to)) = place(id).zip(last.and_then(|t| place(&t.id))) else { return false };
+        smooth_core::layout::move_item(&mut self.order, from, to);
+        true
+    }
     pub fn one(&self, t: &Task) -> Option<&os::wins::Win> {
         let w = t.windows.first().filter(|_| self.cfg.bar.several == Several::Apart)?;
         self.wins.iter().find(|x| x.hwnd == *w)
@@ -1905,6 +1912,16 @@ pub mod tests {
         assert!(st.pill(0) == Pill::Timer, "the music has an island of its own");
         st.timer = None;
         assert!(st.pill(0) != Pill::Media);
+    }
+    #[test]
+    fn an_app_behind_the_dots_takes_the_last_place_on_the_bar() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.order = ["a", "hidden", "b", "c", "d"].map(String::from).to_vec();
+        st.tasks = ["a", "b", "c", "d"].map(|id| Task { id: id.into(), pinned: true, ..Default::default() }).to_vec();
+        assert!(st.bring_onto_bar(0, 2, "d"));
+        assert_eq!(st.order, ["a", "hidden", "d", "b", "c"]);
+        assert!(!st.bring_onto_bar(0, 0, "c") && !st.bring_onto_bar(0, 2, "gone"));
+        assert_eq!(st.order, ["a", "hidden", "d", "b", "c"]);
     }
     #[test]
     fn music_that_is_left_out_is_not_in_the_pill() {

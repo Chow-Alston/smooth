@@ -39,6 +39,7 @@ pub enum Grab {
     Text(Field, Slot),
     Scroll(Slot, f32),
     App(String, isize),
+    Out { id: String, key: String, win: isize },
     Start { win: isize, slot: Slot, icons: Vec<DragIcon> },
     Tray,
     Rim(Island, f32, f32),
@@ -233,6 +234,16 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, at);
                     }
+                    (Slot::Pop, Some(key)) if far > APP_DRAG && self.panel() == Some(&What::Widget(Island::Apps)) => {
+                        let place = *place;
+                        let Some(id) = self.screens[n].spot(Slot::Pop, place).and_then(|(s, _)| s.act.app().cloned()) else { return };
+                        self.hide_tip();
+                        self.squeeze(n, Slot::Pop, false);
+                        self.feel(n, Slot::Pop, place, None);
+                        self.point(n, None);
+                        self.grab = Grab::Out { id, key, win: h };
+                        self.drag_out(n, (x, y));
+                    }
                     (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked => {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
@@ -284,6 +295,7 @@ impl App {
                 self.scroll_to(n, slot, y - d);
             }
             Grab::App(..) => self.drag_app(n, at),
+            Grab::Out { .. } => self.drag_out(n, (x, y)),
             Grab::Start { .. } => self.drag_pin(n, x, y),
             Grab::Rim(i, px, py) => {
                 if (x - px).hypot(y - py) > ISLAND_DRAG && self.can_drag(n, *i) {
@@ -333,10 +345,13 @@ impl App {
             self.dirty |= topic::TRAY;
         }
     }
-    fn drop_tray(&mut self, keep: bool) {
+    fn put_down(&mut self, gently: bool) {
         for s in &mut self.screens {
-            s.let_go(*self.motion, true);
+            s.let_go(*self.motion, gently);
         }
+    }
+    fn drop_tray(&mut self, keep: bool) {
+        self.put_down(true);
         self.dirty |= topic::TRAY;
         let row: Vec<String> = self.st.tray_icons().into_iter().map(|i| self.st.tray[i].pin_key.clone()).collect();
         let Some(d) = self.st.tray_drag.take().filter(|_| !keep) else { return };
@@ -856,6 +871,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::Out { .. } => self.put_down(true),
             Grab::Start { win, .. } => {
                 self.cancel(Tick::StartGroup);
                 self.dirty |= topic::SEARCH;
@@ -912,6 +928,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Out { .. } => self.put_down(true),
             Grab::Tray => self.drop_tray(true),
             Grab::Sheet(_) => self.dirty |= topic::VIEW,
             Grab::Cards(p) => self.throw_cards(p),
@@ -1027,6 +1044,27 @@ impl App {
         self.dirty |= topic::SEARCH;
     }
 
+    fn drag_out(&mut self, n: usize, at: (f32, f32)) {
+        let Grab::Out { id, key, win } = &self.grab else { return };
+        let (id, key, win) = (id.clone(), key.clone(), *win);
+        let s = &self.screens[n];
+        let (along, deep) = s.edge.turn(at);
+        let on_bar = s.surface(Slot::Bar(Island::Apps)).is_some_and(|b| {
+            let (middle, size) = (s.edge.turn(b.rect.center_point()).1, s.edge.turn((b.rect.w, b.rect.h)).1);
+            (deep - middle).abs() <= size / 2.0
+        });
+        if on_bar && self.st.bring_onto_bar(s.ctx.monitor, s.ctx.apps, &id) {
+            self.put_down(false);
+            self.close(false);
+            self.windows();
+            self.grab = Grab::App(key, win);
+            return self.drag_app(n, along);
+        }
+        if let Some(b) = self.st.app_icon(&id) {
+            let size = self.st.cfg.bar.icon_size;
+            let _ = self.screens[n].hold(*self.motion, &b, (size, size), self.last, 0.0);
+        }
+    }
     fn drag_app(&mut self, n: usize, x: f32) {
         let Grab::App(key, _) = &self.grab else { return };
         let key = key.clone();

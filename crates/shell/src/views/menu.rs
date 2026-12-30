@@ -41,6 +41,12 @@ pub fn position(p: Position) -> &'static str {
 fn i(glyph: char, label: &str, act: Act) -> Option<Item> {
     Some(Item { glyph, label: label.into(), act, bad: false })
 }
+fn forms(st: &State, x: Option<Island>) -> Vec<Option<Item>> {
+    if x != Some(Island::Music) || st.cfg.bar.edge.upright() {
+        return vec![];
+    }
+    vec![i(if st.cfg.bar.small_music { g::CHECK } else { NONE }, tr("Compact"), Act::Set(Rc::new(|c| c.bar.small_music ^= true))), None]
+}
 fn places(st: &State, x: Option<Island>) -> Vec<Option<Item>> {
     let bar = &st.cfg.bar;
     let one = x.filter(|_| bar.merge != Merge::All);
@@ -213,6 +219,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             if !super::bar::opens_quick(st) {
                 v.extend([i(g::WIFI[4], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))), None]);
             }
+            v.extend(forms(st, *island));
             v.extend(places(st, *island));
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
