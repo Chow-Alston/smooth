@@ -5,7 +5,7 @@
 
 <p align="center"><a href="https://github.com/basarersek/smooth/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="CHANGELOG.md">What is new</a></p>
 
-<p align="center"><sub>One 17 MB file · no account · no browser inside · free and open source · your Windows taskbar comes back when you quit</sub></p>
+<p align="center"><sub>One 14 MB file · no account · no browser inside · free and open source · your Windows taskbar comes back when you quit</sub></p>
 
 <p align="center"><a href="https://youtu.be/dNYw9PMTtBI"><img src="docs/images/film.webp" width="100%" alt="Play the film on YouTube: This is a taskbar, over the bar on a wallpaper of red and blue light"></a></p>
 
@@ -59,9 +59,17 @@ Clear, live glass that bends the windows behind it and moves like a liquid.
 
 <sub>where: <i>Settings → Appearance → Background → Liquid</i>, off by default · <a href="#liquid-glass-look">more</a></sub>
 
+### One bar, one piece
+
+The whole taskbar can be a single piece. Everything in it can still be dragged into the order you like, and it opens up only where a panel comes out.
+
+<img src="docs/images/fork-one.webp" width="100%" alt="The bar as one piece with apps, a song, the charge of devices, the graphics card, virtual desktops, weather and clock, in dark and in light">
+
+<sub>where: <i>Settings → Bar → Merge islands → All in one</i>, off by default · <a href="#the-bar-in-one-piece">more</a></sub>
+
 ### Your bar, your way
 
-Put islands on the left, in the middle or on the right, merge them, add mute buttons, and give every screen a bar of its own.
+Put islands on the left, in the middle or on the right, join some of them, stand the bar upright at the side, and give every screen a bar of its own.
 
 <img src="docs/images/fork-islands.gif" width="100%" alt="Animation: islands of the bar merge into one capsule, the microphone is muted, and the pill shows the keyboard language and the volume">
 
@@ -89,11 +97,12 @@ Put islands on the left, in the middle or on the right, merge them, add mute but
 ## Compared with the original
 
 This version is made from [Smooth by fursonek](https://github.com/fursonek/smooth). It has everything of its version 0.6.0 and
-[most of what is planned for its 0.7](#more-from-the-original).
+[what is new in its 0.7.1](#more-from-the-original), except the languages that are written from right to left.
 
 | Feature | Smooth 0.6.0 | This version |
 |---|---|---|
 | Launcher | no | yes |
+| The whole bar in one piece | no | yes |
 | Live wallpapers | no | yes |
 | Genie effect | no | yes |
 | 3D cards for Alt+Tab | no | yes |
@@ -186,10 +195,11 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 | [Genie Animation](#genie-animation) | *Settings → Appearance → Motion → Minimise effect*. Off by default |
 | Settings button on the bar | *Settings → Islands → Settings*. Off by default |
 | Mute buttons on the bar | *Settings → Islands → Microphone and sound*. Off by default |
-| Islands that share one capsule | *Settings → Bar → Merge islands*. Off by default |
+| [The bar in one piece](#the-bar-in-one-piece), or islands that share a capsule | *Settings → Bar → Merge islands*. Off by default |
+| Tabs of the home panel you do not need | right click a tab, *Hide*. *Settings → Home panel* brings it back |
 | Keyboard language in the pill | *Settings → Islands → Name it in the pill*. Off by default |
 | Mouse pointers | *Settings → Appearance → Mouse pointer*: three sets in the colours of your theme. Off by default |
-| [Charge of wireless devices](#charge-of-wireless-devices) | quick settings, or an island you switch on under *Settings → Islands* |
+| [Charge of wireless devices](#charge-of-wireless-devices) | an island you switch on under *Settings → Islands*. Without it, quick settings show the charge |
 | [Instant file search](#instant-file-search) | Start, just type. *Settings → Start and search → Find files*. *Filter buttons* there are off by default |
 | [Launcher](#launcher) | <kbd>Alt</kbd>+<kbd>Space</kbd>. *Settings → Shortcuts → Launcher*. On by default |
 | [Storage map](#storage-map) | type `storage` in Start, or *Free up space* in the disk widget |
@@ -214,6 +224,19 @@ The keys Smooth takes over from Windows can be handed back under *Settings → S
 
 The pictures are drawn by the program itself with made up data. The animations of the launcher, the search, the bar and the panels
 are put together from such pictures. They are not recordings.
+
+### The bar in one piece
+
+*Settings → Bar → Merge islands* has three choices:
+
+- **Off:** every island stands alone.
+- **By hand:** drop one island onto another to join them, and drag it out to separate it.
+- **All in one:** the whole bar is a single piece, the pill too. It parts only where a panel opens, and closes again after it.
+
+In one piece you can still drag every island and every app to another place. A right click on an island puts the whole bar on the *Left*, in
+the *Middle* or on the *Right*. Without *All in one* the same menu moves only that island, and *Hide from the bar* takes it away.
+
+![The bar in one piece, in dark and in light](docs/images/fork-one.webp)
 
 ### Wallpapers
 
@@ -439,10 +462,11 @@ This one is recorded from the running program in slow motion, with made up notif
 
 ### Badges on app icons
 
-Some apps, such as Discord, put a red circle on their taskbar icon. Smooth now shows it on the icon in the bar. This needs
+Some apps, such as Discord, put a red circle on their taskbar icon, others the number of unread messages. Smooth shows both on the icon in
+the bar, and the progress of a copy or a download too. This needs
 *Replace the taskbar*, which is on by default. It does not work with `--try`.
 
-![Apps on the bar, one icon has a red badge](docs/images/fork-badge.webp)
+![Apps on the bar, one icon has the number 3 and another a red badge](docs/images/fork-badge.webp)
 
 ### Date styles
 
@@ -592,8 +616,6 @@ same menu brings it back.
 *Settings → Islands → Microphone and sound* puts two buttons on the bar. One mutes every microphone, the other mutes the sound. A
 muted one is red and crossed out.
 
-With *Settings → Bar → Merge islands*, islands can share one capsule. Drop one onto another to join them, and drag it out to separate it.
-
 *Settings → Islands → Name it in the pill* lets the pill show the language of the keyboard for a moment when you switch it, with
 <kbd>Win</kbd>+<kbd>Space</kbd> or any other shortcut. All of these are off by default.
 
@@ -619,6 +641,10 @@ spaces, calendars and accounts stay, and *Undo* brings the old settings back unt
 - Once *Claude Code* is chosen under *Settings → AI limits*, Smooth asks it for the limits every ten minutes while *AI limits* is on the
   bar, and again when you open the panel if the numbers are older than a minute. That uses nothing of your plan.
 - *Settings → Appearance* has the switch for the Transparency effects of Windows, which the glass needs.
+- A click on the app in front minimises its window, also when the app has several. The next click brings the same window back.
+- The music card is narrower while there are no lyrics.
+- On Windows 10 Smooth leaves out the few effects that need Windows 11. If it ever cannot draw its bar, it gives the taskbar back after a few
+  seconds and says why.
 - White icons can be seen on a light bar, and black ones on a dark one.
 - The power panel shows the modes only for a plan that uses them. Windows ignores them in plans such as High performance.
 - The live pictures of an app's windows move, fade and close together with their card.
@@ -642,11 +668,17 @@ These were made by the original project and its contributors.
 
 Newer than its version 0.6.0:
 
-- **Places for islands:** each can be on the left, in the middle or on the right, under *Settings → Islands*. *As in Windows* under
+- **Places for islands:** each can be on the left, in the middle or on the right, with a right click on it. *As in Windows* under
   *Settings → Bar* puts Start and the apps on the left and the clock on the right, and *Lock the layout* keeps it that way.
 - **A bar for each screen:** with several screens, *Settings for* at the top of the pages *Bar* and *Islands* chooses one. It can have
   no bar, hide it in its own way or leave out islands.
 - **The bar itself:** its distance from the edge, one strip of glass behind it, and a thin line where it hides, under *Settings → Bar*.
+- **An upright bar:** *Place on the screen* there also has *Left* and *Right*.
+- **Folders in Start:** drop one pinned app on another.
+- **Files on apps:** drop files on an app on the bar to open them with it, or wait until its windows come up.
+- **Virtual desktops:** an island shows them as dots or numbers, and a click or the wheel switches. Off by default.
+- **Graphics card:** an island with its load. Off by default.
+- **Touch:** the bar and its panels work with a finger.
 - **Clock and status:** seconds, other dates, and which symbols show, under *Settings → Islands*. The language of the keyboard
   stands there as soon as you have more than one.
 - **Bluetooth:** the list in quick settings shows how full your devices are, and connects headphones and speakers.
@@ -654,6 +686,8 @@ Newer than its version 0.6.0:
 - **Settings in a file:** save them and load them on another PC, under *Settings → Privacy*.
 
 ![The page Bar in the settings](docs/images/fork-bar-options.webp)
+
+![Start with a folder among the pinned apps, and the folder open](docs/images/fork-folders.webp)
 
 38 languages. Arabic and Persian are not among them yet, they need a layout from right to left.
 
@@ -714,7 +748,7 @@ own](docs/limits.md) works too.
 
 ## Known limits
 
-- Virtual desktops and Win+Tab stay with Windows. Spaces are sets of windows, not desktops.
+- Win+Tab stays with Windows, and virtual desktops are the ones of Windows. Spaces are sets of windows, not desktops.
 - Spaces and opening apps again after a restart start the apps, not their files, tabs or unsaved work.
 - Mail is for reading. It shows only the inbox, and Outlook.com and Microsoft 365 do not work.
 - The phone must be in the same network, and Smooth can neither answer nor decline its calls. Sound stays on the phone. Windows may ask whether
@@ -727,7 +761,7 @@ own](docs/limits.md) works too.
   the other shortcuts behave as usual there. The Windows key opens the Start of Windows first, and Smooth puts its own in its place.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
-- Not tried at all: touch screens, input method editors, games in exclusive full screen, and the ARM64 version in daily use.
+- Not tried on a real device: touch screens. Not tried at all: input method editors, games in exclusive full screen, and the ARM64 version in daily use.
 
 ## Build it yourself
 
