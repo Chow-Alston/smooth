@@ -738,16 +738,29 @@ pub(crate) mod tests {
         until(&flat.next.as_ref().unwrap().0);
         flat.look(&d.gfx, &d.windows, &d.scene.sight, None).unwrap();
     }
-    pub(crate) fn photo(gfx: &Gfx, v: &Visual) -> Vec<u8> {
+    fn shot(gfx: &Gfx, v: &Visual, same: usize) -> Vec<u8> {
         let stage = gfx.compositor.CreateContainerVisual().unwrap();
         stage.SetSize(Vector2 { X: 400.0, Y: 300.0 }).unwrap();
         stage.Children().unwrap().InsertAtTop(v).unwrap();
-        let shot = until(&gfx.capture(&stage, SizeInt32 { Width: 400, Height: 300 }).unwrap());
+        let (mut last, mut seen) = (vec![], 0);
+        for _ in 0..50 {
+            let next = until(&gfx.capture(&stage, SizeInt32 { Width: 400, Height: 300 }).unwrap());
+            let px = gfx.read(&next, 400, 300).unwrap();
+            seen = if px == last { seen + 1 } else { 1 };
+            last = px;
+            if seen == same {
+                break;
+            }
+        }
         stage.Children().unwrap().RemoveAll().unwrap();
-        gfx.read(&shot, 400, 300).unwrap()
+        assert_eq!(seen, same, "the picture never rests");
+        last
+    }
+    pub(crate) fn photo(gfx: &Gfx, v: &Visual) -> Vec<u8> {
+        shot(gfx, v, 3)
     }
     fn pixel(gfx: &Gfx, v: &Visual, x: usize, y: usize) -> [u8; 4] {
-        photo(gfx, v)[(y * 400 + x) * 4..][..4].try_into().unwrap()
+        shot(gfx, v, 1)[(y * 400 + x) * 4..][..4].try_into().unwrap()
     }
     fn is(px: [u8; 4], color: usize) -> bool {
         (0..3).all(|i| i == color || px[color] > px[i].saturating_add(60))

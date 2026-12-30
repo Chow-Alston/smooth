@@ -42,6 +42,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable
+      - if: matrix.arch == 'arm64'
+        run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
       - run: target\release\smooth.exe --version
       - name: It starts on a fresh Windows and on Windows 10, without the Visual C++ runtime and newer parts of dcomp
