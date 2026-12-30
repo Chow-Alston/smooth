@@ -3,7 +3,7 @@ use super::charge::{level, wireless, DEVICE_GAP};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Sky;
-use smooth_core::config::{Theme, Tile};
+use smooth_core::config::{Island, Theme, Tile};
 use smooth_core::i18n::{pair, tr};
 use smooth_core::{rect, Rect};
 use smooth_platform::drives::Drive;
@@ -523,7 +523,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let text = if ui.p.measure(&whole, 12.5, 400) <= foot.w { whole } else { name };
         told(ui, &mut foot, &text);
     }
-    wireless(ui, foot);
+    if st.cfg.bar.zone(Island::Charge).is_none() {
+        wireless(ui, foot);
+    }
 }
 
 fn told(ui: &mut Ui, foot: &mut Rect, s: &str) {
@@ -930,6 +932,7 @@ mod tests {
     use super::super::charge::lowest;
     use super::*;
     use smooth_core::charge::Charge;
+    use smooth_core::config::Zone;
 
     #[test]
     fn devices_fill_in_without_making_the_panel_taller() {
@@ -945,6 +948,18 @@ mod tests {
         assert_eq!([paired("a", None), paired("A", Some(80)), paired("E", None)].map(|d| level(&st, &d)), [Some(82), Some(80), None]);
     }
 
+    #[test]
+    fn the_charge_of_devices_is_left_to_its_island() {
+        use crate::ui::tests::{screen, state, Easel};
+        let mut st = state();
+        st.charges = vec![Charge { id: "A".into(), name: "A".into(), percent: Some(25), ..Default::default() }];
+        let ctx = screen(1080.0);
+        let shown = |st: &State| Easel::new().draw(st, ctx, size(st, ctx, Quick::Main), |ui| draw(ui, Quick::Main)).spots.iter().any(|s| s.label == tr("Device charge"));
+        st.cfg.bar.put(Island::Charge, None);
+        assert!(shown(&st));
+        st.cfg.bar.put(Island::Charge, Some(Zone::Middle));
+        assert!(!shown(&st));
+    }
     #[test]
     fn every_paired_device_answers_a_click() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
