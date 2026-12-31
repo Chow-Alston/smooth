@@ -2,7 +2,7 @@ use super::*;
 
 impl App {
     pub fn searches(&self) -> bool {
-        matches!(self.panel(), Some(What::Start | What::Launcher))
+        self.st.emoji.is_none() && matches!(self.panel(), Some(What::Start | What::Launcher))
     }
     pub(super) fn refresh_search(&mut self) {
         if !self.searches() {
@@ -170,6 +170,7 @@ impl App {
             What::Storage => self.open_storage(),
             What::Start | What::Launcher => {
                 self.st.start_folder = None;
+                self.st.emoji = None;
                 self.st.launcher = *w == What::Launcher;
                 if self.st.cfg.search.files {
                     self.to.index.send(index::Cmd::Look);

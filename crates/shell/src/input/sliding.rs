@@ -179,6 +179,7 @@ impl App {
         } else {
             self.point(n, Some((x, y)));
             self.point_clip();
+            self.point_emoji();
         }
     }
     fn wheel_over(&mut self, id: String, monitor: isize, delta: i32) {

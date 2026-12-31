@@ -413,6 +413,17 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             }
             What::Launcher
         }
+        "emoji" | "emoji-search" => {
+            st.launcher = true;
+            let mut e = smooth_core::emoji::Emojis::new(|_| true);
+            if name == "emoji-search" {
+                st.drafts.insert(Field::Emoji, TextBox::new("heart"));
+                e.find("heart");
+            }
+            st.emoji = Some(e);
+            st.field = Some(Field::Emoji);
+            What::Launcher
+        }
         "start-small" => {
             st.cfg.search.start_size = StartSize::Small;
             What::Start
@@ -689,6 +700,10 @@ fn pick(st: &mut State, name: &str, screen: (f32, f32)) -> Option<Vec<What>> {
             What::Menu(Menu::App("Notes".into()))
         }
         "menu-limits" => What::Menu(Menu::Limits),
+        "menu-emoji" => {
+            st.emoji = Some(smooth_core::emoji::Emojis::new(|_| true));
+            What::Menu(Menu::Emoji)
+        }
         "menu-engine" => What::Menu(Menu::Engine),
         "search-settings" => {
             (st.cfg.search.engine, st.cfg.search.apps_as) = (Engine::Own, AppsAs::List);

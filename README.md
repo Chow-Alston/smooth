@@ -399,6 +399,7 @@ as Start. <kbd>Alt</kbd>+<kbd>Space</kbd> opens and closes it, and <kbd>Esc</kbd
 - **Commands:** type `> ipconfig` and press <kbd>Enter</kbd> to run it in a PowerShell terminal that stays open.
   <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs it as administrator. Without `>` nothing runs as a command in a terminal.
 - **Earlier commands:** the up arrow brings back the last 50. *Forget it* removes one.
+- **Emoji and symbols:** the smiley beside the field, here and in Start, opens them all. Type a name, <kbd>Enter</kbd> copies.
 - **Names and paths:** `regedit`, `services.msc`, `%appdata%` or `D:\Games` open directly.
 - **Shortcut:** choose <kbd>Alt</kbd>+<kbd>Space</kbd>, <kbd>Ctrl</kbd>+<kbd>Space</kbd> or off under
   *Settings → Shortcuts → Launcher*. With <kbd>Ctrl</kbd>+<kbd>Space</kbd>, programs on a list keep the key for themselves, by
@@ -829,7 +830,7 @@ same licence. The [list of changes](CHANGELOG.md) says what is different. Please
 [here](https://github.com/basarersek/smooth/issues), not to the original project.
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
-MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+MIT or Apache 2.0. Emoji names by [Emojibase](https://emojibase.dev), [MIT](crates/core/src/emoji.LICENSE). Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
 Lyrics by [LRCLIB](https://lrclib.net). Places by [Photon](https://photon.komoot.io) with data of [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

@@ -34,6 +34,8 @@ pub struct TextStyle {
 
 type Key = (u32, u16, Align, bool, bool);
 
+const EMOJI: &str = "Segoe UI Emoji";
+
 pub struct Shared {
     dwrite: IDWriteFactory,
     old_icons: bool,
@@ -119,6 +121,18 @@ impl Shared {
             let (mut i, mut ok) = (0, BOOL(0));
             self.dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
         }
+    }
+    pub fn signs(&self) -> impl Fn(char) -> bool {
+        let font = || unsafe {
+            let mut c = None;
+            let (mut i, mut ok) = (0, BOOL(0));
+            self.dwrite.GetSystemFontCollection(&mut c, false).ok()?;
+            let c: IDWriteFontCollection = c?;
+            c.FindFamilyName(&HSTRING::from(EMOJI), &mut i, &mut ok).ok()?;
+            c.GetFontFamily(i).ok()?.GetFont(0).ok()
+        };
+        let font = font();
+        move |c| font.as_ref().is_none_or(|f| unsafe { f.HasCharacter(c as u32) }.is_ok_and(|b| b.as_bool()))
     }
     fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, icon: bool) -> Result<IDWriteTextFormat> {
         let key = ((size * 100.0) as u32, weight, align, wrap, icon);
@@ -490,6 +504,20 @@ impl<'a> Painter<'a> {
             let utf: Vec<u16> = s.encode_utf16().collect();
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
+            self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    }
+    pub fn emoji(&self, s: &str, a: Rect, size: f32, color: Color) {
+        if !self.sees(a) {
+            return;
+        }
+        let Some(b) = self.brush(color) else { return };
+        unsafe {
+            let sh = &self.gfx.shared;
+            let Ok(f) = sh.format(size, 400, Align::Center, false, false) else { return };
+            let utf: Vec<u16> = s.encode_utf16().collect();
+            let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
+            let _ = l.SetFontFamilyName(&HSTRING::from(EMOJI), DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }

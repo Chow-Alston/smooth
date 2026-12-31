@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- The search has a button for emoji and symbols, in Start and in the launcher on Alt+Space. Type what you look for or pick a group, and Enter or a click copies it. The menu beside the field also sets the size of the emoji and of the window. The names are in English.
+
 ## 0.15.1
 
 ### Fixed

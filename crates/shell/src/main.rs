@@ -7,6 +7,7 @@ mod calls;
 mod clips;
 mod cursors;
 mod drop;
+mod emoji;
 mod guard;
 mod icons;
 mod input;

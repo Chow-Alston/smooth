@@ -6,6 +6,7 @@ impl App {
     pub(super) fn home_field(&self) -> Option<Field> {
         match self.panel()? {
             What::Start if self.st.start_folder.is_some() => None,
+            What::Start | What::Launcher if self.st.emoji.is_some() => Some(Field::Emoji),
             What::Start | What::Launcher => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Widget(i) => self.st.tools.field(*i).map(Field::Tool),
@@ -192,6 +193,7 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Emoji => self.find_emojis(),
             Field::AlarmName => self.rename_alarm(),
             Field::Tool(f) => self.edited_tool(f),
             _ => {}
