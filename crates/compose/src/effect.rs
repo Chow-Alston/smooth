@@ -1,5 +1,5 @@
 use windows::core::*;
-use windows::Foundation::{IPropertyValue, PropertyValue};
+use windows::Foundation::{IPropertyValue, PropertyType, PropertyValue};
 use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectSource_Impl, IGraphicsEffect_Impl};
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -134,6 +134,31 @@ impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
     }
     fn GetSourceCount(&self) -> Result<u32> {
         Ok(self.sources.len() as u32)
+    }
+}
+
+pub(crate) fn drawn(dc: &ID2D1DeviceContext, e: &IGraphicsEffectSource, input: &ID2D1Image) -> Result<ID2D1Image> {
+    let Ok(about) = e.cast::<IGraphicsEffectD2D1Interop>() else { return Ok(input.clone()) };
+    unsafe {
+        let fx = dc.CreateEffect(&about.GetEffectId()?)?;
+        for i in 0..about.GetPropertyCount()? {
+            let v = about.GetProperty(i)?;
+            let bytes = match v.Type()? {
+                PropertyType::Single => v.GetSingle()?.to_ne_bytes().to_vec(),
+                PropertyType::UInt32 => v.GetUInt32()?.to_ne_bytes().to_vec(),
+                PropertyType::Boolean => (v.GetBoolean()? as u32).to_ne_bytes().to_vec(),
+                _ => {
+                    let mut all = Array::new();
+                    v.GetSingleArray(&mut all)?;
+                    all.iter().flat_map(|f| f.to_ne_bytes()).collect()
+                }
+            };
+            fx.SetValue(i, D2D1_PROPERTY_TYPE_UNKNOWN, &bytes)?;
+        }
+        for i in 0..about.GetSourceCount()? {
+            fx.SetInput(i, &drawn(dc, &about.GetSource(i)?, input)?, true);
+        }
+        fx.GetOutput()
     }
 }
 

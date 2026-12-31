@@ -7,6 +7,7 @@ pub mod glass;
 mod ink;
 mod lens;
 pub mod live;
+mod magnifier;
 pub mod orb;
 pub mod painter;
 pub mod parts;

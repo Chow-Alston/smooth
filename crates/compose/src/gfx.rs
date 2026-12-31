@@ -127,10 +127,12 @@ impl Gfx {
         layer.paint(1.0, 1.0, 1.0, |_| {})?;
         layer.brush().Surface()
     }
+    pub(crate) fn captures(&self) -> bool {
+        self.surfaces.cast::<ICompositionGraphicsDevice4>().is_ok()
+    }
     pub(crate) fn capture(&self, v: &ContainerVisual, size: SizeInt32) -> Result<IAsyncOperation<ICompositionSurface>> {
         self.surfaces.CaptureAsync(v, size, DirectXPixelFormat::B8G8R8A8UIntNormalized, DirectXAlphaMode::Premultiplied, 1.0)
     }
-    #[cfg(test)]
     pub(crate) fn read(&self, s: &ICompositionSurface, w: u32, h: u32) -> Result<Vec<u8>> {
         unsafe {
             let d3d = self.d3d.borrow();
@@ -155,8 +157,8 @@ impl Gfx {
             context.CopyResource(&read, &target);
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
             context.Map(&read, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
-            let rows = (0..h as usize).flat_map(|y| std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w as usize * 4).to_vec());
-            let out = rows.collect();
+            let mut out = Vec::with_capacity(w as usize * h as usize * 4);
+            (0..h as usize).for_each(|y| out.extend_from_slice(std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w as usize * 4)));
             context.Unmap(&read, 0);
             Ok(out)
         }

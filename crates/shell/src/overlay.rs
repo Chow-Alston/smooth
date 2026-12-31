@@ -364,7 +364,7 @@ impl Overlay {
         pixels(r, self.scale, (self.m.x, self.m.y))
     }
     fn shadow(st: &State) -> (f32, f32) {
-        let soft = if st.glass() == smooth_core::config::Glass::Liquid { 0.7 } else { 1.0 };
+        let soft = if st.cfg.look.glass == smooth_core::config::Glass::Liquid { 0.7 } else { 1.0 };
         let deep = if st.pal.edge.is_some() { 0.0 } else { st.cfg.look.shadows / 100.0 };
         (deep * soft * if st.pal.dark { 1.0 } else { 0.55 }, st.cfg.look.corners / 100.0)
     }
@@ -401,7 +401,7 @@ impl Overlay {
     }
 
     pub fn restyle(&mut self, st: &State, tempo: Tempo, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
-        let liquid = !solid && st.glass() == smooth_core::config::Glass::Liquid;
+        let liquid = !solid && st.cfg.look.glass == smooth_core::config::Glass::Liquid;
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some(b) => Backdrop::Wallpaper(self.paper(b, liquid.then_some(st.pal.haze))?),

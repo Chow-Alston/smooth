@@ -5,6 +5,7 @@ const CALM: Duration = Duration::from_millis(250);
 const GLANCE: Duration = Duration::from_millis(100);
 const LIVELY: Duration = Duration::from_millis(40);
 const HOLD: Duration = Duration::from_millis(300);
+const SELDOM: Duration = Duration::from_millis(250);
 const RARELY: Duration = Duration::from_millis(700);
 const OWN: u64 = 3;
 
@@ -74,14 +75,14 @@ impl Overlay {
         };
         let frame = frames().unwrap_or(0);
         let taken = pictures();
-        let stirs = stirs(frame.saturating_sub(self.frame), taken.saturating_sub(self.taken));
+        let stirs = desktop.magnified() || stirs(frame.saturating_sub(self.frame), taken.saturating_sub(self.taken));
         if gone {
             desktop.rest();
             self.behind_at = None;
             return;
         }
         desktop.wait(now);
-        if stirs || now < self.stirred + CALM || desktop.blank() {
+        if stirs && !desktop.still() || now < self.stirred + CALM || desktop.blank() {
             let screen = rect(self.m.x as f32, self.m.y as f32, self.m.w as f32, self.m.h as f32);
             if desktop.show(&wins::beneath(self.show, screen)) {
                 self.stirred = now;
@@ -91,13 +92,15 @@ impl Overlay {
             true if moving => Some(GLANCE),
             true => Some(STEP),
             false if moving => Some(RARELY),
-            false => stirs.then_some(LIVELY),
+            false if stirs && desktop.still() => Some(SELDOM),
+            false if stirs => Some(LIVELY),
+            false => None,
         };
         let Some(need) = need.or_else(|| desktop.place()) else {
             self.behind_at = Some(now + GLANCE);
             return;
         };
-        let again = desktop.blank() || !desktop.covers(need) || pace.is_some_and(|p| now >= self.pictured + p);
+        let again = desktop.blank() || !desktop.covers(need) || pace.is_some_and(|p| now >= self.pictured + p.max(desktop.pause()));
         if again {
             self.pictured = now;
             self.frame = frame;

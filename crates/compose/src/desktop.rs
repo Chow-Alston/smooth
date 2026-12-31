@@ -1,7 +1,9 @@
 use crate::effect::{source, Effect};
-use crate::gfx::Gfx;
+use crate::gfx::{Gfx, Layer};
 use crate::ink;
 use crate::lens;
+use crate::magnifier::{origin, Magnifier, Seen as Found};
+use crate::painter::Bitmap;
 use crate::thumbs::Live;
 use smooth_shapes::color::{Color, Haze};
 use smooth_shapes::{rect, Rect};
@@ -30,6 +32,10 @@ const SWING: f32 = 0.15;
 const EVEN: f32 = 9.0;
 const PATIENCE: Duration = Duration::from_millis(400);
 const SLACK: f32 = 192.0;
+const LOST: u8 = 3;
+const STILL: u32 = 12;
+const UNSEEN: u8 = 2;
+const REST: Duration = Duration::from_millis(40);
 
 static PICTURES: AtomicU64 = AtomicU64::new(0);
 
@@ -62,6 +68,9 @@ fn next(last: Option<Rect>, need: Rect, moving: bool) -> Rect {
 fn tired(since: Instant, now: Instant) -> bool {
     now.saturating_duration_since(since) >= PATIENCE
 }
+fn alike(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= UNSEEN)
+}
 fn pixels(area: Rect) -> SizeInt32 {
     let side = |all: f32| ((all * DETAIL) as i32).max(1);
     SizeInt32 { Width: side(area.w), Height: side(area.h) }
@@ -75,7 +84,7 @@ pub fn area(glass: impl Iterator<Item = (Rect, Rect)>, unit: f32, bend: f32, siz
 struct View {
     source: isize,
     at: Rect,
-    live: Live,
+    live: Option<Live>,
 }
 
 #[derive(Clone)]
@@ -88,6 +97,7 @@ struct Picture {
     surface: ICompositionSurface,
     scale: f32,
     from: (f32, f32),
+    own: Option<Rc<Bitmap>>,
 }
 
 struct Sight {
@@ -153,6 +163,7 @@ pub(crate) struct Sheet {
     users: RefCell<Vec<Weak<Vec<CompositionSurfaceBrush>>>>,
     next: RefCell<Option<Baking>>,
     done: Cell<Option<(u64, Rect)>>,
+    painted: RefCell<Option<Layer>>,
     _seen: Vec<Seen>,
 }
 
@@ -173,6 +184,33 @@ impl Sheet {
         let done = self.users.borrow().iter().filter_map(Weak::upgrade).try_for_each(|u| u.iter().try_for_each(|b| b.SetSurface(&surface)));
         self.shown.replace(surface);
         done
+    }
+    fn bare(&self) -> Result<()> {
+        if self.done.take().is_none() {
+            return Ok(());
+        }
+        self.put(self.live.clone(), self.whole)
+    }
+    fn paint(&self, gfx: &Rc<Gfx>, change: u64, part: Option<Rect>, clear: &IGraphicsEffect, blur: [f32; 2], (b, scale, from): (&Bitmap, f32, (f32, f32))) -> Result<()> {
+        let at = part.map_or(self.whole, |p| small(p, self.whole));
+        if self.done.get().is_some_and(|(of, has)| of == change && within(at, has)) {
+            return Ok(());
+        }
+        let mut slot = self.painted.borrow_mut();
+        let layer = match &mut *slot {
+            Some(l) => l,
+            none => none.insert(gfx.layer()?),
+        };
+        let mut done = Ok(());
+        layer.paint(at.w, at.h * 2.0, 1.0, |p| {
+            done = blur.iter().zip([0.0, at.h]).try_for_each(|(sigma, y)| {
+                let look = Effect::blur(clear.cast()?, *sigma).cast()?;
+                p.effect(&look, b, scale, (from.0 / SHRINK - at.x, from.1 / SHRINK - at.y + y), rect(0.0, y, at.w, at.h))
+            });
+        })?;
+        done?;
+        self.done.set(Some((change, at)));
+        self.put(layer.brush().Surface()?, at)
     }
     fn bake(&self, gfx: &Gfx, change: u64, part: Option<Rect>) -> Result<bool> {
         let at = part.map_or(self.whole, |p| small(p, self.whole));
@@ -308,8 +346,19 @@ impl Scene {
         live.SetSourceSize(Vector2 { X: whole.w, Y: whole.h * 2.0 })?;
         let live: ICompositionSurface = live.cast()?;
         let shown = RefCell::new(live.clone());
-        let sheet =
-            Rc::new(Sheet { place: c.CreatePropertySet()?, stage, halves, whole, shown, live: live.clone(), users: RefCell::default(), next: RefCell::default(), done: Cell::new(None), _seen: seen });
+        let sheet = Rc::new(Sheet {
+            place: c.CreatePropertySet()?,
+            stage,
+            halves,
+            whole,
+            shown,
+            live: live.clone(),
+            users: RefCell::default(),
+            next: RefCell::default(),
+            done: Cell::new(None),
+            painted: RefCell::default(),
+            _seen: seen,
+        });
         sheet.put(live, whole)?;
         sheets.push(((margin, blur), Rc::downgrade(&sheet)));
         Ok(sheet)
@@ -317,9 +366,20 @@ impl Scene {
     fn sheets(&self) -> Vec<Rc<Sheet>> {
         self.sheets.borrow().iter().filter_map(|s| s.1.upgrade()).collect()
     }
-    fn bake(&self, gfx: &Gfx, part: Option<Rect>) -> Result<bool> {
+    fn bake(&self, gfx: &Rc<Gfx>, part: Option<Rect>) -> Result<bool> {
+        if !gfx.captures() {
+            return self.paint(gfx, part).map(|_| false);
+        }
         let change = self.sight.borrow().changes;
         self.sheets().iter().try_fold(false, |waits, s| Ok(s.bake(gfx, change, part)? || waits))
+    }
+    fn paint(&self, gfx: &Rc<Gfx>, part: Option<Rect>) -> Result<()> {
+        let sight = self.sight.borrow();
+        let sheets = self.sheets.borrow();
+        sheets.iter().filter_map(|(kind, s)| s.upgrade().map(|s| (kind.1, s))).try_for_each(|(blur, s)| match &sight.picture {
+            Some(Picture { own: Some(b), scale, from, .. }) => s.paint(gfx, sight.changes, part, &self.looks.clear, blur, (b, *scale, *from)),
+            _ => s.bare(),
+        })
     }
     pub(crate) fn inks(&self) -> Option<&Inks> {
         self.looks.inks.as_ref()
@@ -363,6 +423,9 @@ struct Flat {
     next: Option<(IAsyncOperation<ICompositionSurface>, Rect)>,
     last: Option<Rect>,
     old: bool,
+    shown: Option<(Vec<u8>, Rect)>,
+    same: u32,
+    magnifier: Option<(Magnifier, Layer)>,
 }
 
 pub struct Desktop {
@@ -374,6 +437,7 @@ pub struct Desktop {
     worn: (Option<Color>, Haze),
     device: u64,
     since: Option<Instant>,
+    lost: u8,
     views: Vec<View>,
 }
 
@@ -400,7 +464,9 @@ impl Desktop {
         let windows = c.CreateContainerVisual()?;
         windows.SetSize(Vector2 { X: size.0, Y: size.1 })?;
         windows.SetScale(Vector3 { X: DETAIL, Y: DETAIL, Z: 1.0 })?;
-        let flat = Flat { stage: c.CreateContainerVisual()?, next: None, last: None, old: false };
+        let magnifier = if gfx.captures() { None } else { Magnifier::new().ok().zip(gfx.layer().ok()) };
+        let sees = gfx.captures() || magnifier.is_some();
+        let flat = Flat { stage: c.CreateContainerVisual()?, next: None, last: None, old: false, shown: None, same: 0, magnifier };
         flat.stage.Children()?.InsertAtTop(&windows)?;
 
         let ground = floor(wall, small)?;
@@ -410,7 +476,7 @@ impl Desktop {
             gfx: gfx.clone(),
             win: HWND(win as _),
             windows,
-            flat: Some(flat),
+            flat: sees.then_some(flat),
             scene: Scene {
                 sight: Rc::new(RefCell::new(Sight { nothing: gfx.nothing()?, picture: None, changes: 0, brushes: vec![], waits: true, veiled: vec![] })),
                 ground,
@@ -421,6 +487,7 @@ impl Desktop {
             worn: (bare, haze),
             device: gfx.generation(),
             since: None,
+            lost: 0,
             views: vec![],
         })
     }
@@ -451,7 +518,8 @@ impl Desktop {
         self.views.clear();
         let _ = self.stack();
         if let Some(f) = &mut self.flat {
-            (f.next, f.old) = (None, true);
+            f.forget();
+            f.old = true;
         }
     }
     pub fn place(&self) -> Option<Rect> {
@@ -466,34 +534,53 @@ impl Desktop {
     }
 
     pub fn blank(&self) -> bool {
-        !self.views.is_empty() && self.scene.sight.borrow().picture.is_none() && self.flat.as_ref().is_some_and(|f| f.next.is_none())
+        !self.views.is_empty() && self.scene.sight.borrow().picture.is_none() && self.flat.as_ref().is_some_and(|f| !f.waits())
     }
     pub fn covers(&self, need: Rect) -> bool {
         self.views.is_empty() || self.flat.as_ref().is_none_or(|f| !f.old && f.last.is_some_and(|l| within(need, l)))
     }
     pub fn look(&mut self, again: bool, need: Rect, moving: bool) -> bool {
         let again = again && !self.views.is_empty();
-        let looked = self.flat.as_mut().map(|f| f.look(&self.gfx, &self.windows, &self.scene.sight, again.then(|| next(f.last, need, moving))));
+        let looked = self.flat.as_mut().map(|f| f.look(&self.gfx, self.win, &self.windows, &self.scene.sight, again.then(|| next(f.last, need, moving))));
         let part = self.flat.as_ref().and_then(|f| f.last).filter(|_| !moving);
         match looked.map(|l| l.and_then(|waits| Ok(self.scene.bake(&self.gfx, part)? || waits))) {
-            Some(Ok(waits)) => waits,
-            Some(Err(_)) => self.direct().is_err(),
+            Some(Ok(waits)) => {
+                self.lost = if waits { self.lost } else { 0 };
+                waits
+            }
+            Some(Err(_)) => {
+                self.lose();
+                false
+            }
             None => false,
         }
     }
-    fn direct(&mut self) -> Result<()> {
-        let Some(flat) = self.flat.take() else { return Ok(()) };
-        flat.stage.Children()?.RemoveAll()?;
-        self.windows.SetScale(Vector3 { X: 1.0 / SHRINK, Y: 1.0 / SHRINK, Z: 1.0 })?;
-        self.windows.SetOffset(Vector3::default())?;
-        let c = &self.gfx.compositor;
-        let (whole, live) = (c.CreateContainerVisual()?, c.CreateVisualSurface()?);
-        whole.SetSize(self.scene.size)?;
-        whole.Children()?.InsertAtTop(&self.windows)?;
-        live.SetSourceVisual(&whole)?;
-        live.SetSourceSize(self.scene.size)?;
-        self.scene.sheets().iter().try_for_each(|s| s.put(s.live.clone(), s.whole))?;
-        self.scene.sight.borrow_mut().change(Some(Picture { surface: live.cast()?, scale: 1.0, from: (0.0, 0.0) }))
+    fn lose(&mut self) {
+        self.lost += 1;
+        if let Some(f) = &mut self.flat {
+            f.forget();
+            f.old = true;
+        }
+        if self.lost < LOST {
+            return;
+        }
+        self.flat = None;
+        self.views.clear();
+        let _ = self.stack();
+        let _ = self.scene.sheets().iter().try_for_each(|s| s.put(s.live.clone(), s.whole));
+        let _ = self.scene.sight.borrow_mut().change(None);
+    }
+    pub fn still(&self) -> bool {
+        self.flat.as_ref().is_some_and(|f| f.same >= STILL)
+    }
+    pub fn magnified(&self) -> bool {
+        self.magnifier().is_some()
+    }
+    pub fn pause(&self) -> Duration {
+        self.magnifier().map_or(Duration::ZERO, |m| REST.max(m.took * 2))
+    }
+    fn magnifier(&self) -> Option<&Magnifier> {
+        self.flat.as_ref()?.magnifier.as_ref().map(|m| &m.0)
     }
 
     pub fn show(&mut self, list: &[(isize, Rect)]) -> bool {
@@ -528,7 +615,8 @@ impl Desktop {
 
     fn bare(&mut self) {
         let Some(f) = &mut self.flat else { return };
-        (f.next, f.last) = (None, None);
+        (f.last, f.old) = (None, false);
+        f.forget();
         let mut sight = self.scene.sight.borrow_mut();
         if sight.waits || sight.picture.is_some() {
             let _ = sight.change(None);
@@ -538,22 +626,65 @@ impl Desktop {
     fn stack(&self) -> Result<()> {
         let kids = self.windows.Children()?;
         kids.RemoveAll()?;
-        self.views.iter().try_for_each(|v| kids.InsertAtTop(&v.live.visual))
+        self.views.iter().filter_map(|v| v.live.as_ref()).try_for_each(|l| kids.InsertAtTop(&l.visual))
     }
 
     fn open(&self, source: isize, at: Rect) -> Result<View> {
+        if self.flat.as_ref().is_none_or(|f| f.magnifier.is_some()) {
+            return Ok(View { source, at, live: None });
+        }
         let live = Live::new(&self.gfx, self.win, source, POINT::default(), whole(at))?;
         live.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })?;
-        Ok(View { source, at, live })
+        Ok(View { source, at, live: Some(live) })
     }
 }
 
 impl Flat {
-    fn look(&mut self, gfx: &Gfx, windows: &ContainerVisual, sight: &RefCell<Sight>, area: Option<Rect>) -> Result<bool> {
+    fn waits(&self) -> bool {
+        self.next.is_some() || self.magnifier.as_ref().is_some_and(|m| m.0.waits())
+    }
+    fn forget(&mut self) {
+        self.next = None;
+        if let Some((m, _)) = &mut self.magnifier {
+            m.forget();
+        }
+    }
+    fn look(&mut self, gfx: &Gfx, win: HWND, windows: &ContainerVisual, sight: &RefCell<Sight>, area: Option<Rect>) -> Result<bool> {
+        if let Some((m, layer)) = &mut self.magnifier {
+            let asked = m.waits();
+            match m.look()? {
+                Found::Waits => return Ok(true),
+                Found::Same => self.same += asked as u32,
+                Found::New(shot, at) => {
+                    self.same = 0;
+                    let (w, h) = (shot.w as f32, shot.h as f32);
+                    let shot = Bitmap::new(shot.w, shot.h, shot.bgra);
+                    layer.paint(w, h, 1.0, |p| p.image(&shot, p.area(), 0.0, 1.0))?;
+                    sight.borrow_mut().change(Some(Picture { surface: layer.brush().Surface()?, scale: 1.0 / (SHRINK * DETAIL), from: (at.x, at.y), own: Some(shot) }))?;
+                }
+            }
+            if let Some(area) = area {
+                m.ask(origin(win), area, sight.borrow().picture.is_none())?;
+                (self.last, self.old) = (Some(area), false);
+                PICTURES.fetch_add(1, Ordering::Relaxed);
+            }
+            return Ok(area.is_some());
+        }
         if let Some((op, seen)) = &self.next {
             match op.Status()? {
                 AsyncStatus::Started => return Ok(true),
-                AsyncStatus::Completed => sight.borrow_mut().change(Some(Picture { surface: op.GetResults()?, scale: 1.0 / (SHRINK * DETAIL), from: (seen.x, seen.y) }))?,
+                AsyncStatus::Completed => {
+                    let (surface, size) = (op.GetResults()?, pixels(*seen));
+                    let px = gfx.read(&surface, size.Width as u32, size.Height as u32).ok();
+                    let same = sight.borrow().picture.is_some() && px.as_ref().zip(self.shown.as_ref()).is_some_and(|(px, (last, at))| at == seen && alike(px, last));
+                    if same {
+                        self.same += 1;
+                    } else {
+                        self.same = 0;
+                        self.shown = px.map(|px| (px, *seen));
+                        sight.borrow_mut().change(Some(Picture { surface, scale: 1.0 / (SHRINK * DETAIL), from: (seen.x, seen.y), own: None }))?;
+                    }
+                }
                 _ => return Err(op.ErrorCode()?.into()),
             }
             self.next = None;
@@ -577,10 +708,11 @@ fn whole(at: Rect) -> SIZE {
 impl View {
     fn go(&mut self, at: Rect) -> Result<()> {
         let was = std::mem::replace(&mut self.at, at);
+        let Some(live) = &self.live else { return Ok(()) };
         if (was.w, was.h) != (at.w, at.h) {
-            self.live.resize(POINT::default(), whole(at))?;
+            live.resize(POINT::default(), whole(at))?;
         }
-        self.live.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })
+        live.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })
     }
 }
 
@@ -693,9 +825,9 @@ pub(crate) mod tests {
         stage.Children().unwrap().InsertAtTop(&sprite).unwrap();
         let mut seen = |area: Rect| {
             let flat = d.flat.as_mut().unwrap();
-            flat.look(&gfx, &d.windows, &d.scene.sight, Some(area)).unwrap();
+            flat.look(&gfx, d.win, &d.windows, &d.scene.sight, Some(area)).unwrap();
             until(&flat.next.as_ref().unwrap().0);
-            assert!(!flat.look(&gfx, &d.windows, &d.scene.sight, None).unwrap());
+            assert!(!flat.look(&gfx, d.win, &d.windows, &d.scene.sight, None).unwrap());
             let picture = until(&gfx.capture(&stage, SizeInt32 { Width: w, Height: h }).unwrap());
             gfx.read(&picture, w as u32, h as u32).unwrap()
         };
@@ -707,7 +839,6 @@ pub(crate) mod tests {
         assert!(most <= Some(UNSEEN), "{most:?}");
     }
     pub(crate) const SIZE: (f32, f32) = (1280.0, 720.0);
-    const UNSEEN: u8 = 2;
     const RED: usize = 2;
     const GREEN: usize = 1;
     const BLUE: usize = 0;
@@ -735,9 +866,9 @@ pub(crate) mod tests {
     }
     pub(crate) fn picture(d: &mut Desktop) {
         let flat = d.flat.as_mut().unwrap();
-        flat.look(&d.gfx, &d.windows, &d.scene.sight, Some(rect(0.0, 0.0, SIZE.0, SIZE.1))).unwrap();
+        flat.look(&d.gfx, d.win, &d.windows, &d.scene.sight, Some(rect(0.0, 0.0, SIZE.0, SIZE.1))).unwrap();
         until(&flat.next.as_ref().unwrap().0);
-        flat.look(&d.gfx, &d.windows, &d.scene.sight, None).unwrap();
+        flat.look(&d.gfx, d.win, &d.windows, &d.scene.sight, None).unwrap();
     }
     fn shot(gfx: &Gfx, v: &Visual, same: usize) -> Vec<u8> {
         let stage = gfx.compositor.CreateContainerVisual().unwrap();
@@ -811,6 +942,58 @@ pub(crate) mod tests {
         d.dress(Some(&green), rgb(0x00ff00), Haze::full(true)).unwrap();
         d.bare();
         shown(&d, GREEN);
+    }
+    #[test]
+    fn a_still_picture_is_shown_once_and_a_new_one_at_once() {
+        let (_queue, gfx) = stage();
+        let mut d = Desktop::new(&gfx, 0, SIZE, None, rgb(0x0000ff), Haze::full(true)).unwrap();
+        d.windows.Children().unwrap().InsertAtTop(&sheet(&gfx, 0xff0000)).unwrap();
+        picture(&mut d);
+        let first = d.scene.sight.borrow().changes;
+        (0..STILL).for_each(|_| picture(&mut d));
+        assert!(d.still() && d.scene.sight.borrow().changes == first);
+        d.windows.Children().unwrap().InsertAtTop(&sheet(&gfx, 0x00ff00)).unwrap();
+        picture(&mut d);
+        assert!(!d.still() && d.scene.sight.borrow().changes == first + 1);
+    }
+    #[test]
+    fn a_painted_sheet_looks_like_a_captured_one() {
+        let (_queue, gfx) = stage();
+        let px = (0..320 * 180).flat_map(|i| [(i % 320 / 2) as u8 + 60, (i / 320) as u8 + 40, if i / 24 % 2 == 0 { 220 } else { 30 }, 255]).collect();
+        let shot = Bitmap::new(320, 180, px);
+        let layer = gfx.layer().unwrap();
+        layer.paint(320.0, 180.0, 1.0, |p| p.image(&shot, p.area(), 0.0, 1.0)).unwrap();
+        for dark in [true, false] {
+            let d = Desktop::new(&gfx, 0, SIZE, None, rgb(0x0000ff), Haze::full(dark)).unwrap();
+            let picture = Picture { surface: layer.brush().Surface().unwrap(), scale: 1.0 / (SHRINK * DETAIL), from: (192.0, 128.0), own: Some(shot.clone()) };
+            d.scene.sight.borrow_mut().change(Some(picture)).unwrap();
+            let s = d.scene().sheet(&gfx.compositor, 20.0, [0.2, 3.0]).unwrap();
+            let v = gfx.compositor.CreateSpriteVisual().unwrap();
+            v.SetSize(Vector2 { X: 400.0, Y: 300.0 }).unwrap();
+            let b = gfx.compositor.CreateSurfaceBrushWithSurface(&s.surface()).unwrap();
+            crate::gfx::lay(&b).unwrap();
+            v.SetBrush(&b).unwrap();
+            let _users = s.serve(vec![b]);
+            let part = Some(rect(420.0, 300.0, 60.0, 60.0));
+            let look = || photo(&gfx, &v.cast().unwrap());
+            assert!(d.scene.bake(&gfx, part).unwrap());
+            until(&s.next.borrow().as_ref().unwrap().0);
+            assert!(!d.scene.bake(&gfx, part).unwrap());
+            let (captured, at) = (look(), s.done.take().unwrap().1);
+            d.scene.paint(&gfx, part).unwrap();
+            let painted = look();
+            let mut far = vec![];
+            for half in [0.0, at.h] {
+                for (x, y) in [(80, 70), (100, 80), (90, 75)] {
+                    let i = ((y + half as usize) * 400 + x) * 4;
+                    if i + 4 <= painted.len() {
+                        assert!(captured[i + 3] == 255, "nothing there");
+                        far.extend((0..4).map(|c| captured[i + c].abs_diff(painted[i + c])));
+                    }
+                }
+            }
+            assert!(far.len() >= 12 && far.iter().all(|f| *f <= 3), "{at:?} {far:?}");
+        }
     }
     #[test]
     fn a_part_of_a_sheet_has_room_to_grow_and_ends_with_the_sheet() {

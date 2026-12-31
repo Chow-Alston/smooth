@@ -57,7 +57,7 @@ Clear, live glass that bends the windows behind it and moves like a liquid.
 
 <img src="docs/images/fork-morph.gif" width="100%" alt="Animation: a panel grows out of a drop, in dark and in light glass">
 
-<sub>where: <i>Settings → Appearance → Background → Liquid</i>, off by default, needs Windows 11 · <a href="#liquid-glass-look">more</a></sub>
+<sub>where: <i>Settings → Appearance → Background → Liquid</i>, off by default · <a href="#liquid-glass-look">more</a></sub>
 
 ### One bar, one piece
 
@@ -133,10 +133,11 @@ This version is made from [Smooth by fursonek](https://github.com/fursonek/smoot
 | Windows | Support |
 |---|---|
 | Windows 11 | Full. This is what Smooth is made for |
-| Windows 10 21H2 and 22H2 | Limited: no [Liquid Glass look](#liquid-glass-look) and no [Genie Animation](#genie-animation), other things may look different. Tested only on 21H2, in a virtual machine without a graphics card |
+| Windows 10 21H2 and 22H2 | Limited: no [Genie Animation](#genie-animation), other things may look different. Tested only on 21H2, in a virtual machine without a graphics card |
 | Older versions of Windows 10 | Not supported |
 
-Both effects need a function that Windows has only since build 20348, so the settings do not offer them on Windows 10. Press
+The animation needs a function that Windows has only since build 20348, so the settings do not offer it on Windows 10. The
+[Liquid Glass look](#liquid-glass-look) works there in another way and needs a little more of the processor. Press
 <kbd>Win</kbd>+<kbd>R</kbd> and type `winver` to see which version you have.
 
 ### Start it
@@ -437,7 +438,7 @@ What goes where is listed under [Privacy](#privacy).
 
 A look modelled on Apple's dark and light interface. The glass is clear and live. It shows the app windows behind it, bends
 them in a sharp band along its edge with a thin fringe of colour, and blurs them only in the middle, where the text is. A
-hairline of light runs around it. It is off by default and needs Windows 11.
+hairline of light runs around it. It is off by default.
 
 ![The same panel in dark and in light glass, two app windows shine through it and bend at its edge](docs/images/fork-glass.webp)
 
@@ -678,7 +679,7 @@ spaces, calendars and accounts stay, and *Undo* brings the old settings back unt
 - *Settings → Appearance* has the switch for the Transparency effects of Windows, which the glass needs.
 - A click on the app in front minimises its window, also when the app has several. The next click brings the same window back.
 - The music card is narrower while there are no lyrics.
-- On Windows 10 Smooth leaves out the [effects that need Windows 11](#windows-versions). If it ever cannot draw its bar, it gives the taskbar back after a few
+- On Windows 10 Smooth leaves out what [needs Windows 11](#windows-versions). If it ever cannot draw its bar, it gives the taskbar back after a few
   seconds and says why.
 - White icons can be seen on a light bar, and black ones on a dark one.
 - The power panel shows the modes only for a plan that uses them. Windows ignores them in plans such as High performance.

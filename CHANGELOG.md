@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- The *Liquid* background is back on Windows 10. It gets its picture in a new and much lighter way, so it should no longer make the PC freeze. Open windows shine through it, and the bar stays visible in screenshots. If you had *Liquid* chosen before, it comes back by itself.
+
+### Better
+
+- The *Liquid* background needs less of the graphics card while a live wallpaper runs and the windows behind it stand still.
+
 ## 0.15.1
 
 ### Fixed

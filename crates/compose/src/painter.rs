@@ -1,3 +1,4 @@
+use crate::effect::drawn;
 use crate::gfx::Gfx;
 use crate::glass::LIGHT;
 use smooth_shapes::color::Color;
@@ -6,6 +7,8 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use windows::core::*;
+use windows::Graphics::Effects::IGraphicsEffectSource;
+use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
@@ -562,6 +565,21 @@ impl<'a> Painter<'a> {
                 self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: radius, radiusY: radius }, &br);
             }
         }
+    }
+    pub(crate) fn effect(&self, look: &IGraphicsEffectSource, b: &Bitmap, scale: f32, from: (f32, f32), a: Rect) -> Result<()> {
+        let img = self.upload(b).ok_or(E_FAIL)?;
+        let to = Matrix3x2 { M11: scale, M12: 0.0, M21: 0.0, M22: scale, M31: from.0, M32: from.1 };
+        unsafe {
+            let placed = self.dc.CreateEffect(&CLSID_D2D12DAffineTransform)?;
+            placed.SetInput(0, &img, true);
+            let bytes: [u8; 24] = std::mem::transmute(to);
+            placed.SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX.0 as u32, D2D1_PROPERTY_TYPE_UNKNOWN, &bytes)?;
+            let done = drawn(self.dc, look, &placed.GetOutput()?)?;
+            self.dc.PushAxisAlignedClip(&r(a), D2D1_ANTIALIAS_MODE_ALIASED);
+            self.dc.DrawImage(&done, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+            self.dc.PopAxisAlignedClip();
+        }
+        Ok(())
     }
     pub fn image_fit(&self, b: &Bitmap, a: Rect, opacity: f32) {
         if !self.sees(a) {
