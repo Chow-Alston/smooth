@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Fixed
+
+- On Windows 10 the *Liquid* background is no longer offered. It needs a function that only Windows 11 has, and without it the graphics card could be fully busy and the PC freeze. Whoever had it chosen sees the *Wallpaper* background instead.
+
 ## 0.15.0
 
 ### New

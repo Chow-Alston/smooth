@@ -396,12 +396,12 @@ use scroll::scrolling;
 
 const MAIL_PRIVACY: &str = "Mail comes straight from the server of each mailbox. Windows keeps the passwords, and Smooth gives them only to that server.";
 
-fn backgrounds(glass: Glass, transparency: bool) -> Vec<Pick<'static>> {
+fn backgrounds(glass: Glass, transparency: bool, liquid: bool) -> Vec<Pick<'static>> {
     let needs = |g: Glass| matches!(g, Glass::Live | Glass::Wallpaper);
     let shown = if needs(glass) && !transparency { Glass::Solid } else { glass };
     [(tr("Live"), Glass::Live), (tr("Wallpaper"), Glass::Wallpaper), (tr("Solid"), Glass::Solid), (tr("Liquid"), Glass::Liquid)]
         .into_iter()
-        .filter(|(_, g)| transparency || !needs(*g))
+        .filter(|(_, g)| (transparency || !needs(*g)) && (liquid || *g != Glass::Liquid))
         .map(|(name, g)| (name, g == shown, Rc::new(move |c: &mut Config| c.look.glass = g) as Change))
         .collect()
 }
@@ -510,11 +510,11 @@ fn rows(l: &mut List, p: Page) {
         Page::Look => {
             l.section(tr("Glass"));
             let own = st.contrast.is_none();
-            let liquid = own && cfg.look.glass == Glass::Liquid;
+            let liquid = own && st.glass() == Glass::Liquid;
             if own {
                 l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
                 let clear = st.look.transparency;
-                l.pick(tr("Background"), tr("What shows through the glass"), &backgrounds(cfg.look.glass, clear));
+                l.pick(tr("Background"), tr("What shows through the glass"), &backgrounds(st.glass(), clear, smooth_platform::util::captures()));
                 if cfg.look.glass == Glass::Live && st.saving() {
                     l.note(tr("Power is being saved, so the glass is made from the wallpaper for now."));
                 }
@@ -1437,16 +1437,18 @@ fn short_url(u: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn names(glass: Glass, transparency: bool) -> (Vec<&'static str>, Vec<&'static str>) {
-        let all = backgrounds(glass, transparency);
+    fn names(glass: Glass, transparency: bool, liquid: bool) -> (Vec<&'static str>, Vec<&'static str>) {
+        let all = backgrounds(glass, transparency, liquid);
         (all.iter().map(|p| p.0).collect(), all.iter().filter(|p| p.1).map(|p| p.0).collect())
     }
     #[test]
     fn only_backgrounds_that_work_are_offered() {
         for (glass, name) in [(Glass::Live, "Live"), (Glass::Wallpaper, "Wallpaper"), (Glass::Solid, "Solid"), (Glass::Liquid, "Liquid")] {
-            assert_eq!(names(glass, true), (vec!["Live", "Wallpaper", "Solid", "Liquid"], vec![name]));
+            assert_eq!(names(glass, true, true), (vec!["Live", "Wallpaper", "Solid", "Liquid"], vec![name]));
             let drawn = if glass == Glass::Liquid { "Liquid" } else { "Solid" };
-            assert_eq!(names(glass, false), (vec!["Solid", "Liquid"], vec![drawn]));
+            assert_eq!(names(glass, false, true), (vec!["Solid", "Liquid"], vec![drawn]));
         }
+        assert_eq!(names(Glass::Wallpaper, true, false), (vec!["Live", "Wallpaper", "Solid"], vec!["Wallpaper"]));
+        assert_eq!(names(Glass::Wallpaper, false, false), (vec!["Solid"], vec!["Solid"]));
     }
 }

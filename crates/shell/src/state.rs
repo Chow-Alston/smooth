@@ -881,8 +881,14 @@ impl State {
         let by_itself = self.cfg.general.updates && !matches!(self.update.stage, Stage::Failed(_));
         self.update.newer().filter(|_| !by_itself)
     }
-    pub fn solid(&self) -> bool {
+    pub fn glass(&self) -> Glass {
         match self.cfg.look.glass {
+            Glass::Liquid if !os::util::captures() => Glass::Wallpaper,
+            g => g,
+        }
+    }
+    pub fn solid(&self) -> bool {
+        match self.glass() {
             _ if self.contrast.is_some() => true,
             Glass::Solid => true,
             Glass::Liquid => false,
@@ -1081,7 +1087,7 @@ impl State {
             return;
         }
         let look = &self.cfg.look;
-        let liquid = look.glass == Glass::Liquid;
+        let liquid = self.glass() == Glass::Liquid;
         let tint = if liquid { look.tint } else { look.tint.max(smooth_core::color::FULL) };
         let palette = match () {
             _ if liquid => Palette::liquid,

@@ -38,7 +38,7 @@ impl App {
         self.tray_pictures();
     }
     fn pictured(&self) -> bool {
-        match self.st.cfg.look.glass {
+        match self.st.glass() {
             Glass::Wallpaper | Glass::Liquid => true,
             Glass::Live => !util::live_glass() || self.st.saving(),
             Glass::Solid => false,
@@ -56,7 +56,7 @@ impl App {
         let glass = self.pictured();
         let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
         let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
-        jobs::wallpaper(&self.link, v, glass.then_some(self.st.cfg.look.glass == Glass::Liquid), crate::live::picture(&self.st.cfg));
+        jobs::wallpaper(&self.link, v, glass.then_some(self.st.glass() == Glass::Liquid), crate::live::picture(&self.st.cfg));
     }
 
     pub(super) fn monitors(&mut self) -> Vec<util::Monitor> {
@@ -177,7 +177,7 @@ impl App {
         let c = &self.st.cfg;
         let follow = |h: Hide| h == Hide::Covered || h == Hide::Always && matches!(c.bar.edge, Edge::Top | Edge::Right);
         let followed = self.screens.iter().any(|s| follow(self.st.hide_on(s.m.id)));
-        wins::FOLLOW.store(followed || c.bar.backing == Backing::Filled || c.look.glass == Glass::Liquid || genies(c), Relaxed);
+        wins::FOLLOW.store(followed || c.bar.backing == Backing::Filled || self.st.glass() == Glass::Liquid || genies(c), Relaxed);
         let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
             s.reserve(&self.st, on && self.st.hide_on(s.m.id) == Hide::Never);
