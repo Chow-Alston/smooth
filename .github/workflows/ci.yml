@@ -18,9 +18,9 @@ jobs:
   check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt clippy
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -40,7 +40,7 @@ jobs:
           - { os: windows-11-arm, arch: arm64 }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup update stable --no-self-update && rustup default stable
       - if: matrix.arch == 'arm64'
         run: cargo test --workspace --locked
@@ -49,7 +49,7 @@ jobs:
       - name: It starts on a fresh Windows and on Windows 10, without the Visual C++ runtime and newer parts of dcomp
         shell: bash
         run: "! grep -aqiE 'vcruntime140|dcomp[.]dll' target/release/smooth.exe"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: smooth-${{ matrix.arch }}
           path: target/release/smooth.exe
