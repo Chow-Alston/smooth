@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const RETRY: u64 = 30 * 60_000;
+const RETRY: u64 = 30 * 60_000;
 const AWAY: u32 = 3 * 60;
 const ASK: u64 = 30_000;
 
@@ -103,6 +103,100 @@ impl App {
             self.later(Tick::Update, ASK);
         } else {
             self.update(false);
+        }
+    }
+
+    pub(super) fn arrived(&mut self) {
+        let kept = file("timer.json");
+        if kept.exists() {
+            let t: KeptTimer = store::load(&kept);
+            if let Some(ms) = t.now(util::now()) {
+                let left = Duration::from_millis(ms as u64);
+                let mut timer = Timer { total: t.total, ends: Instant::now(), paused: Some(left), focus: t.focus };
+                if !t.paused {
+                    timer.go_on();
+                }
+                self.st.timer = Some(timer);
+            } else {
+                let _ = std::fs::remove_file(kept);
+            }
+        }
+        let was = self.memory.clone();
+        let own = Version::own();
+        let news = self.memory.begin(own);
+        let silent = std::mem::take(&mut self.memory.silent);
+        if self.memory != was {
+            crate::install::refresh();
+            let _ = store::save(&crate::update::memory_file(), &self.memory);
+        }
+        self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
+        self.after(Tick::Clean, 40_000);
+        let own = own.to_string();
+        match news {
+            Some(News::Updated) if silent => {}
+            Some(News::Failed(v)) if silent => self.st.update.stage = Stage::Failed(tr("Smooth {} did not start").replace("{}", &v)),
+            Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
+            Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
+            None => {}
+        }
+    }
+    pub(super) fn say_update(&mut self, title: &str, body: &str) {
+        self.say(title, body);
+        if let Some(t) = &mut self.st.toast {
+            t.to = To::Update;
+            t.until = t.until.map(|u| u + Duration::from_secs(6));
+        }
+    }
+    pub fn look_for_update(&mut self) {
+        if !self.st.update.busy() {
+            self.st.update.stage = Stage::Looking;
+            self.dirty |= topic::UPDATE;
+            crate::update::look(&self.link);
+        }
+        if self.st.cfg.general.updates {
+            self.later(Tick::Update, LOOK);
+        }
+    }
+    pub(super) fn newest(&mut self, a: Answer) {
+        let silence = matches!(a, Answer::Silence);
+        let u = &mut self.st.update;
+        if u.busy() {
+            return;
+        }
+        let was = std::mem::take(&mut u.stage);
+        let asked = was == Stage::Looking;
+        match a {
+            Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
+            Answer::Nothing => u.looked = Some(util::local_now()),
+            Answer::Silence => {
+                if asked {
+                    u.stage = Stage::Failed(tr("GitHub does not answer").into());
+                }
+                self.later(Tick::Update, RETRY);
+            }
+        }
+        self.dirty |= topic::UPDATE;
+        let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
+        if self.already_brought(v) || silence {
+            return;
+        }
+        if self.memory.skips(v) {
+            if !asked {
+                let e = tr("The new version does not start on this computer");
+                self.st.update.stage = if matches!(was, Stage::Failed(_)) { was } else { Stage::Failed(e.into()) };
+                return;
+            }
+        } else if self.st.cfg.general.updates && !self.run.trial {
+            self.bring_silently();
+            return;
+        }
+        let looking = asked || matches!(self.panel(), Some(What::Update));
+        if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
+            let _ = store::save(&crate::update::memory_file(), &self.memory);
+            if looking {
+                return;
+            }
+            self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
     }
 }
