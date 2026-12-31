@@ -290,6 +290,7 @@ mod tests {
         }
 
         let bent = Refraction::new(c, &shape, &d.scene(), 1.0, amount).unwrap();
+        bake(&d);
         let held = c.CreateContainerVisual().unwrap();
         held.SetOffset(Vector3 { X: -300.0, Y: -200.0, Z: 0.0 }).unwrap();
         held.Children().unwrap().InsertAtTop(&bent.visual).unwrap();

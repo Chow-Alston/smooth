@@ -789,10 +789,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_part_shows_the_same_as_the_whole() {
-        use windows::Win32::System::WinRT::*;
-        let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
-        let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
-        let gfx = Gfx::new().unwrap();
+        let (_queue, gfx) = stage();
         let c = &gfx.compositor;
         let size = (1280.0, 720.0);
         let mut d = Desktop::new(&gfx, 0, size, None, rgb(0x000000), Haze::full(true)).unwrap();
@@ -843,6 +840,7 @@ pub(crate) mod tests {
     const GREEN: usize = 1;
     const BLUE: usize = 0;
 
+    const TRIES: usize = 50;
     pub(crate) fn stage() -> (windows::System::DispatcherQueueController, Rc<Gfx>) {
         use windows::Win32::System::WinRT::*;
         let _ = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) };
@@ -866,20 +864,41 @@ pub(crate) mod tests {
     }
     pub(crate) fn picture(d: &mut Desktop) {
         let flat = d.flat.as_mut().unwrap();
-        flat.look(&d.gfx, d.win, &d.windows, &d.scene.sight, Some(rect(0.0, 0.0, SIZE.0, SIZE.1))).unwrap();
-        until(&flat.next.as_ref().unwrap().0);
-        flat.look(&d.gfx, d.win, &d.windows, &d.scene.sight, None).unwrap();
+        for _ in 0..TRIES {
+            flat.look(&d.gfx, d.win, &d.windows, &d.scene.sight, Some(rect(0.0, 0.0, SIZE.0, SIZE.1))).unwrap();
+            until(&flat.next.as_ref().unwrap().0);
+            flat.look(&d.gfx, d.win, &d.windows, &d.scene.sight, None).unwrap();
+            if flat.shown.as_ref().is_some_and(|s| drawn(&s.0)) {
+                break;
+            }
+        }
+    }
+    fn drawn(px: &[u8]) -> bool {
+        px.iter().any(|b| *b > 0)
+    }
+    pub(crate) fn bake(d: &Desktop) {
+        while d.scene.bake(&d.gfx, None).unwrap() {
+            d.scene.sheets().iter().filter_map(|s| s.next.borrow().as_ref().map(|n| n.0.clone())).for_each(|op| {
+                until(&op);
+            });
+        }
     }
     fn shot(gfx: &Gfx, v: &Visual, same: usize) -> Vec<u8> {
         let stage = gfx.compositor.CreateContainerVisual().unwrap();
         stage.SetSize(Vector2 { X: 400.0, Y: 300.0 }).unwrap();
         stage.Children().unwrap().InsertAtTop(v).unwrap();
         let (mut last, mut seen, mut far) = (vec![], 0, 0);
-        for _ in 0..50 {
+        for _ in 0..TRIES {
             let next = until(&gfx.capture(&stage, SizeInt32 { Width: 400, Height: 300 }).unwrap());
             let px = gfx.read(&next, 400, 300).unwrap();
             far = px.iter().zip(&last).map(|(a, b): (&u8, &u8)| a.abs_diff(*b)).max().unwrap_or(0);
-            seen = if far <= UNSEEN { seen + 1 } else { 1 };
+            seen = if !drawn(&px) {
+                0
+            } else if far <= UNSEEN {
+                seen + 1
+            } else {
+                1
+            };
             last = px;
             if seen == same {
                 break;
@@ -893,7 +912,8 @@ pub(crate) mod tests {
         shot(gfx, v, 3)
     }
     fn pixel(gfx: &Gfx, v: &Visual, x: usize, y: usize) -> [u8; 4] {
-        shot(gfx, v, 1)[(y * 400 + x) * 4..][..4].try_into().unwrap()
+        let look = || shot(gfx, v, 1)[(y * 400 + x) * 4..][..4].try_into().unwrap();
+        (0..TRIES).map(|_| look()).find(|px: &[u8; 4]| px[..3] != [0; 3]).unwrap_or_default()
     }
     fn is(px: [u8; 4], color: usize) -> bool {
         (0..3).all(|i| i == color || px[color] > px[i].saturating_add(60))

@@ -1,18 +1,12 @@
 use super::*;
+use crate::desktop::tests::stage;
 use smooth_motion::{Motion, Style};
-use windows::System::DispatcherQueueController;
 
 const SMALL: (f32, f32) = (180.0, 48.0);
 const WIDE: (f32, f32) = (330.0, 48.0);
 const PANEL: (f32, f32) = (520.0, 815.0);
 const LONG: u64 = 3000;
 
-fn stage() -> (DispatcherQueueController, Rc<Gfx>) {
-    use windows::Win32::System::WinRT::*;
-    let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
-    let queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
-    (queue, Gfx::new().unwrap())
-}
 fn motions() -> impl Iterator<Item = Motion> {
     [Style::Springy, Style::Calm].into_iter().flat_map(|style| [0.25, 0.5, 0.75].map(|place| Motion::new(style, place, false)))
 }
