@@ -94,6 +94,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 st.sound.deaf = Some(mic == "off");
             }
         };
+        st.hertz = val("hertz").and_then(|s| s.parse().ok()).unwrap_or(st.hertz);
         if has("12h") {
             st.cfg.general.clock = smooth_core::config::Clock::H12;
         }
