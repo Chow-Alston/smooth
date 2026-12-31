@@ -8,6 +8,7 @@ those who use Smooth: what they will notice, in plain words.
 ### New
 
 - The *Liquid* background is back on Windows 10. It gets its picture in a new and much lighter way, so it should no longer make the PC freeze. Open windows shine through it, and the bar stays visible in screenshots. If you had *Liquid* chosen before, it comes back by itself.
+- The search has a button for emoji and symbols, in Start and in the launcher on Alt+Space. Type what you look for or pick a group, and Enter or a click copies it. The menu beside the field also sets the size of the emoji and of the window. The names are in English.
 
 ### Better
 

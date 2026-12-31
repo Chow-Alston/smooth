@@ -638,7 +638,7 @@ mod tests {
                 }
             }
         }
-        let mut all: Vec<String> = PAGES.iter().flat_map(|p| [p.0, p.1]).filter(|t| !t.is_empty()).map(String::from).collect();
+        let mut all: Vec<String> = PAGES.iter().flat_map(|p| [p.0, p.1]).chain(smooth_core::emoji::GROUPS).filter(|t| !t.is_empty()).map(String::from).collect();
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
         all.retain(|t| !t.contains("\").skip"));
         assert!(all.len() > 300);

@@ -116,7 +116,7 @@ impl App {
                         }
                     }
                 }
-                let below = matches!(m, Menu::Language | Menu::Position | Menu::Seconds | Menu::Sieve(_) | Menu::Screens | Menu::Date);
+                let below = matches!(m, Menu::Language | Menu::Position | Menu::Seconds | Menu::Sieve(_) | Menu::Emoji | Menu::Screens | Menu::Date);
                 let from = if below { rect(at.from.x, at.from.y, at.from.w, at.from.h + 4.0) } else { rect(point.0, point.1, 0.0, 0.0) };
                 self.open_menu(What::Menu(m), at.monitor, from)
             }
@@ -546,6 +546,8 @@ impl App {
                 self.dirty |= topic::EDIT;
                 self.edited(Field::Search);
             }
+            Act::Emoji(on) => self.show_emojis(on),
+            Act::EmojiGroup(g) => self.emoji_group(g),
             Act::OwnSeconds => self.set_field(Some(Field::Seconds)),
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
@@ -757,7 +759,10 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.weather.town = Some(t));
             }
-            Act::Set(f) => self.set(|c| f(c)),
+            Act::Set(f) => {
+                self.set(|c| f(c));
+                self.reveal |= self.st.emoji.is_some();
+            }
             Act::Reset(page) => {
                 self.set_field(None);
                 let was = self.st.cfg.clone();
@@ -1083,7 +1088,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Emoji => {}
             Field::Settings => {
                 let first = self.front().and_then(|(n, slot)| self.screens[n].surface(slot)?.page.first_setting());
                 if let Some(act) = first {

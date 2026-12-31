@@ -7,7 +7,8 @@ use smooth_core::i18n::tr;
 use smooth_core::start::{Pin, Tile};
 use smooth_core::{rect, Rect};
 
-const PAD: f32 = 18.0;
+pub const PAD: f32 = 18.0;
+pub const TOP: f32 = 48.0;
 const TILE: f32 = 92.0;
 const COLUMN: f32 = 604.0 / 6.0;
 pub const ICON_SIZE: f32 = 40.0;
@@ -76,7 +77,7 @@ fn searching(st: &State) -> bool {
     !st.query().is_empty()
 }
 fn top(st: &State) -> f32 {
-    PAD + 48.0 + 12.0 + if st.sieve_on() { SIEVE } else { 0.0 }
+    PAD + TOP + 12.0 + if st.sieve_on() { SIEVE } else { 0.0 }
 }
 
 fn pins_height(st: &State, most: usize) -> f32 {
@@ -106,6 +107,9 @@ fn shown_height(st: &State) -> f32 {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    if st.emoji.is_some() {
+        return super::emoji::size(st, ctx);
+    }
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE + if h.info.is_empty() { 0.0 } else { INFO }).fold(list, f32::max);
@@ -128,9 +132,14 @@ pub fn middle(st: &State, ctx: Ctx, s: (f32, f32)) -> Rect {
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
+    if let Some(e) = &st.emoji {
+        return super::emoji::draw(ui, e);
+    }
     let mut a = ui.p.area().inset(PAD, PAD);
     let hint = if st.launcher { tr("Search, or > and a command") } else { tr("Search apps, files and the web") };
-    ui.field(a.cut_top(48.0), Field::Search, hint, Some(g::SEARCH), 15.0);
+    let mut row = a.cut_top(TOP);
+    super::emoji::button(ui, &mut row, false);
+    ui.field(row, Field::Search, hint, Some(g::SEARCH), 15.0);
     a.cut_top(12.0);
     if st.sieve_on() {
         for (k, r) in a.cut_top(SIEVE).columns(st.sieve.len(), 8.0).into_iter().enumerate() {
@@ -372,6 +381,9 @@ fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
 }
 
 pub fn body(ui: &mut Ui) {
+    if let Some(e) = &ui.st.emoji {
+        return super::emoji::body(ui, e);
+    }
     if searching(ui.st) {
         return found(ui);
     }
@@ -478,10 +490,9 @@ fn found(ui: &mut Ui) {
     }
 }
 
-fn results(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let mut foot = a.cut_bottom(20.0);
-    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
+pub fn keys(ui: &Ui, mut foot: Rect, hints: &[(&str, &str)]) -> Rect {
+    let c = ui.c;
+    for (key, what) in hints {
         let w = ui.p.measure(key, 11.0, 600) + 12.0;
         let k = foot.cut_left(w);
         ui.plate(k, 6.0, c.track);
@@ -490,6 +501,13 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let w = ui.p.measure(what, 11.5, 400) + 18.0;
         ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
     }
+    foot
+}
+
+fn results(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut foot = a.cut_bottom(20.0);
+    foot = keys(ui, foot, &[("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))]);
     if st.files_found > 0 {
         ui.right(&tr("{} files and folders").replace("{}", &thousands(st.files_found)), foot, 11.5, 400, c.faint);
     }

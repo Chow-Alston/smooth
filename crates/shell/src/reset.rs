@@ -249,6 +249,8 @@ mod tests {
                 windows_start: true,
                 start_at: StartAt::Button,
                 start_size: StartSize::Large,
+                emoji_size: smooth_core::config::EmojiSize::Huge,
+                emoji_window: StartSize::Large,
                 pinned: false,
                 recent: false,
                 places: true,

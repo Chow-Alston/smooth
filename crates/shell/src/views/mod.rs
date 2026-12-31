@@ -3,6 +3,7 @@ pub mod bar;
 pub mod calculator;
 pub mod charge;
 pub mod clips;
+pub mod emoji;
 pub mod habits;
 pub mod home;
 pub mod mail;
@@ -205,7 +206,10 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}{}", st.tab, home::empty(st))),
         What::Clips => (format!("clips{}", st.peek), format!("{:?}", st.sort)),
-        What::Start | What::Launcher => (format!("start{}{}", st.launcher, st.query().is_empty()), String::new()),
+        What::Start | What::Launcher => (
+            format!("start{}{}{}", st.launcher, st.query().is_empty(), st.emoji.is_some()),
+            st.emoji.as_ref().map_or(String::new(), |e| format!("{:?}{:?}{:?}", e.group, st.cfg.search.emoji_size, st.cfg.search.emoji_window)),
+        ),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}{:?}{}", st.space, settings::seeking(st))),
         What::Storage => ("storage".into(), st.storage.map.as_ref().map_or(String::new(), |m| m.path.clone())),

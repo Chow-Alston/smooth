@@ -2,7 +2,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Alerts, AtRest, Bar, Calendar, Config, DateShows, Detail, Engine, Island, Merge, Position};
+use smooth_core::config::{Alerts, AtRest, Bar, Calendar, Config, DateShows, Detail, EmojiSize, Engine, Island, Merge, Position, StartSize};
 use smooth_core::i18n::tr;
 use smooth_core::jumps;
 use smooth_core::removal::{self, Remove};
@@ -285,6 +285,19 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let row = |(to, label): (String, String)| i(if to == st.sieve[*k] { g::CHECK } else { NONE }, &label, Act::Sieve(*k, to));
             search::choices(st, *k).into_iter().map(row).collect()
         }
+        Menu::Emoji => {
+            let now = st.emoji.as_ref().and_then(|e| e.group);
+            let row = |to: Option<usize>| i(if to == now { g::CHECK } else { NONE }, super::emoji::group_name(to), Act::EmojiGroup(to));
+            let s = &st.cfg.search;
+            let sizes = [(EmojiSize::Small, tr("Small")), (EmojiSize::Normal, tr("Normal")), (EmojiSize::Large, tr("Large")), (EmojiSize::Huge, tr("Very large"))];
+            let windows = [(StartSize::Small, tr("Small")), (StartSize::Normal, tr("Normal")), (StartSize::Large, tr("Large"))];
+            let mut v: Vec<_> = [None].into_iter().chain((0..smooth_core::emoji::GROUPS.len()).map(Some)).map(row).collect();
+            v.push(i(NOTE, tr("Size of the emoji"), Act::None));
+            v.extend(sizes.map(|(to, name)| i(if s.emoji_size == to { g::CHECK } else { NONE }, name, Act::Set(Rc::new(move |c| c.search.emoji_size = to)))));
+            v.extend([None, i(NOTE, tr("Size of the window"), Act::None)]);
+            v.extend(windows.map(|(to, name)| i(if s.emoji_window == to { g::CHECK } else { NONE }, name, Act::Set(Rc::new(move |c| c.search.emoji_window = to)))));
+            v
+        }
         Menu::Calendar => {
             let line =
                 |of: Calendar| i(if st.cfg.general.calendar == of { g::CHECK } else { NONE }, super::settings::calendar_name(of), Act::Set(Rc::new(move |c: &mut Config| c.general.calendar = of)));
@@ -489,6 +502,7 @@ fn scrolls(m: &Menu) -> bool {
 fn columns(m: &Menu) -> usize {
     match m {
         Menu::Language => 3,
+        Menu::Emoji => 2,
         _ => 1,
     }
 }

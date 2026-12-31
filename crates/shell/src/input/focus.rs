@@ -63,6 +63,7 @@ impl App {
         match k {
             VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if ctrl && !menu && self.move_tile(k) => return,
             VK_ESCAPE if menu => return self.leave_menu(),
+            _ if self.emoji_key(k, ctrl) => return,
             VK_ESCAPE if self.panel() == Some(&What::Launcher) => return self.shut(true),
             VK_ESCAPE if self.st.start_folder.is_some() => {
                 if self.st.field == Some(Field::FolderName) {
