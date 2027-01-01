@@ -7,7 +7,7 @@ mod asked;
 mod money;
 mod orca;
 mod saved;
-pub use asked::{codex_report, Report};
+pub use asked::{codex_report, codex_subscription, Report};
 pub use money::Money;
 pub use orca::orca;
 
