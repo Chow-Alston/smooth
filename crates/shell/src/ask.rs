@@ -70,9 +70,31 @@ pub fn ask(seen: Option<i64>, by: Audience) -> bool {
         }
         m.at = Some(now);
     }
-    let answer = find_codex().ok_or(Outcome::Missing).and_then(|exe| codex(&exe, &util::data_dir(), PATIENCE));
+    let answer = match subscription() {
+        Some(report @ Report::Limits(_)) => Ok(report),
+        _ => find_codex().ok_or(Outcome::Missing).and_then(|exe| codex(&exe, &util::data_dir(), PATIENCE)),
+    };
     MEMORY.lock().unwrap().heard(answer);
     true
+}
+
+// Reuse the active Codex login in memory only. Never persist or log credentials.
+fn subscription() -> Option<Report> {
+    let home = var("CODEX_HOME").or_else(|| var("USERPROFILE").or_else(|| var("HOME")).map(|p| p.join(".codex")))?;
+    let path = home.join("auth.json");
+    if path.metadata().ok()?.len() > 1 << 20 {
+        return None;
+    }
+    let auth: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let auth = auth.get("auth_json").unwrap_or(&auth);
+    if auth.get("auth_mode").and_then(|v| v.as_str()).is_some_and(|s| s.eq_ignore_ascii_case("apikey")) {
+        return None;
+    }
+    let token = auth.pointer("/tokens/access_token").or_else(|| auth.get("access_token"))?.as_str()?;
+    let account = auth.pointer("/tokens/account_id").or_else(|| auth.get("account_id")).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+    let reply = smooth_platform::web::codex_usage(token, account).ok()?;
+    let data = serde_json::from_str(&reply).ok()?;
+    Some(usage::codex_subscription(&data, util::now()))
 }
 
 fn codex(exe: &Path, dir: &Path, time: Duration) -> Result<Report, Outcome> {
