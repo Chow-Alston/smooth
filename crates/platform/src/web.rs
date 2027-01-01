@@ -75,7 +75,7 @@ fn fetch_with(url: &str, limit: usize, mut so_far: impl FnMut(usize), headers: O
         let wide_headers: Option<Vec<u16>> = headers.map(|h| h.encode_utf16().collect());
         if headers.is_some() {
             let policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-            WinHttpSetOption(r.0, WINHTTP_OPTION_REDIRECT_POLICY, Some(&policy as *const _ as _), size_of_val(&policy) as u32)?;
+            WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&policy.to_ne_bytes()))?;
         }
         WinHttpSendRequest(r.0, wide_headers.as_deref(), None, 0, 0, 0)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
