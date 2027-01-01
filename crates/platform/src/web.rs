@@ -36,7 +36,24 @@ fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
-pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    fetch_with(url, limit, so_far, None)
+}
+
+// Credentials are used only for the fixed subscription endpoint; never follow redirects.
+pub fn codex_usage(token: &str, account: Option<&str>) -> Result<String> {
+    let valid = |s: &str| !s.is_empty() && s.bytes().all(|b| (33..=126).contains(&b));
+    if !valid(token) || account.is_some_and(|a| !valid(a)) {
+        return Err(E_INVALIDARG.into());
+    }
+    let mut headers = format!("Authorization: Bearer {token}\r\nAccept: application/json\r\n");
+    if let Some(id) = account {
+        headers.push_str(&format!("ChatGPT-Account-Id: {id}\r\n"));
+    }
+    fetch_with("https://chatgpt.com/backend-api/wham/usage", 1 << 20, |_| {}, Some(&headers)).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+fn fetch_with(url: &str, limit: usize, mut so_far: impl FnMut(usize), headers: Option<&str>) -> Result<Vec<u8>> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         if wide.is_empty() {
@@ -50,12 +67,17 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
         let host = HSTRING::from_wide(std::slice::from_raw_parts(u.lpszHostName.0, u.dwHostNameLength as usize));
         let after = u.lpszHostName.0.offset_from(wide.as_ptr()) as usize + u.dwHostNameLength as usize;
         let path = HSTRING::from_wide(&request_path(&wide[after..]));
-        let agent = HSTRING::from(concat!("Smooth/", env!("CARGO_PKG_VERSION")));
+        let agent = HSTRING::from(if headers.is_some() { "codex-cli/Smooth" } else { concat!("Smooth/", env!("CARGO_PKG_VERSION")) });
         let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
         let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        WinHttpSendRequest(r.0, None, None, 0, 0, 0)?;
+        let wide_headers: Option<Vec<u16>> = headers.map(|h| h.encode_utf16().collect());
+        if headers.is_some() {
+            let policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+            WinHttpSetOption(r.0, WINHTTP_OPTION_REDIRECT_POLICY, Some(&policy as *const _ as _), size_of_val(&policy) as u32)?;
+        }
+        WinHttpSendRequest(r.0, wide_headers.as_deref(), None, 0, 0, 0)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
