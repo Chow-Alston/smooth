@@ -65,11 +65,17 @@ mod tests {
     #[test]
     fn reads_subscription_windows_without_guessing() {
         let of = |t: &str| codex_subscription(&serde_json::from_str(t).unwrap(), 9);
-        let Report::Limits(p) = of(r#"{"rate_limit":{"primary_window":{"used_percent":23.5,"limit_window_seconds":18000,"reset_at":1900000000},"secondary_window":{"used_percent":100,"limit_window_seconds":604800}}}"#) else { panic!() };
+        let Report::Limits(p) =
+            of(r#"{"rate_limit":{"primary_window":{"used_percent":23.5,"limit_window_seconds":18000,"reset_at":1900000000},"secondary_window":{"used_percent":100,"limit_window_seconds":604800}}}"#) else { panic!() };
         assert_eq!(p.windows, [win(23.5, 1900000000, 18000), win(100.0, 0, 604800)]);
         let Report::Limits(p) = of(r#"{"rate_limit":{"primary_window":{"used_percent":0,"limit_window_seconds":604800}}}"#) else { panic!() };
         assert_eq!(p.windows, [win(0.0, 0, 604800)]);
-        for bad in ["{}", r#"{"rate_limit":{}}"#, r#"{"rate_limit":{"primary_window":{"limit_window_seconds":18000}}}"#, r#"{"rate_limit":{"primary_window":{"used_percent":-1,"limit_window_seconds":18000}}}"#] {
+        for bad in [
+            "{}",
+            r#"{"rate_limit":{}}"#,
+            r#"{"rate_limit":{"primary_window":{"limit_window_seconds":18000}}}"#,
+            r#"{"rate_limit":{"primary_window":{"used_percent":-1,"limit_window_seconds":18000}}}"#,
+        ] {
             assert_eq!(of(bad), Report::Nothing);
         }
     }
