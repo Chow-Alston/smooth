@@ -2,7 +2,7 @@ use crate::install::exe;
 use crate::jobs::{Link, Msg};
 use crate::{guard, win};
 use smooth_core::i18n::tr;
-use smooth_core::release::{self, Memory, Release, LARGEST, REPO};
+use smooth_core::release::{self, Memory, Release, LARGEST};
 use smooth_core::store;
 use smooth_platform::util::{sha256, thread};
 use smooth_platform::web;
@@ -57,9 +57,9 @@ pub fn free(exe: &Path, file: &Path) -> std::io::Result<Option<PathBuf>> {
 pub fn look(link: &Link) {
     let link = link.clone();
     thread("update", move || {
-        link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/releases/latest")) {
-            Ok(t) => release::read(&t).map_or(Answer::Nothing, Answer::Newest),
-            Err(e) if web::missing(&e) => Answer::Nothing,
+        link.send(Msg::Release(match crate::github_connect::release() {
+            Ok(Some(t)) => release::read(&t).map_or(Answer::Nothing, Answer::Newest),
+            Ok(None) => Answer::Nothing,
             Err(_) => Answer::Silence,
         }));
     });

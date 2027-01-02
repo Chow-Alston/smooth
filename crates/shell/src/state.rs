@@ -457,6 +457,7 @@ pub enum Act {
     LoadSettings,
     Claude(Claude),
     LookForUpdate,
+    GithubConnect,
     Update,
     ColorPicker,
     Quit,

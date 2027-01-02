@@ -53,7 +53,59 @@ pub fn codex_usage(token: &str, account: Option<&str>) -> Result<String> {
     fetch_with("https://chatgpt.com/backend-api/wham/usage", 1 << 20, |_| {}, Some(&headers)).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
-fn fetch_with(url: &str, limit: usize, mut so_far: impl FnMut(usize), headers: Option<&str>) -> Result<Vec<u8>> {
+fn fetch_with(url: &str, limit: usize, so_far: impl FnMut(usize), headers: Option<&str>) -> Result<Vec<u8>> {
+    let reply = request(url, limit, so_far, headers, None)?;
+    if reply.code != 200 {
+        return Err(Error::new(status(reply.code), format!("HTTP {}", reply.code)));
+    }
+    Ok(reply.body)
+}
+
+pub struct GithubReply {
+    pub code: u32,
+    pub body: Vec<u8>,
+    pub etag: Option<String>,
+    pub remaining: Option<u64>,
+    pub limit: Option<u64>,
+    pub reset: Option<u64>,
+    pub retry_after: Option<u64>,
+}
+
+fn header(r: *mut c_void, name: &str) -> Option<String> {
+    let mut buf = [0u16; 256];
+    let mut n = (buf.len() * 2) as u32;
+    unsafe { WinHttpQueryHeaders(r, WINHTTP_QUERY_CUSTOM, &HSTRING::from(name), Some(buf.as_mut_ptr().cast()), &mut n, std::ptr::null_mut()).ok()? };
+    Some(String::from_utf16_lossy(&buf[..(n as usize / 2).min(buf.len())]).trim_matches('\0').trim().to_owned())
+}
+
+pub fn github_request(endpoint: &str, body: Option<&str>, token: Option<&str>, etag: Option<&str>) -> Result<GithubReply> {
+    let url = match endpoint {
+        "device" => "https://github.com/login/device/code".to_owned(),
+        "token" => "https://github.com/login/oauth/access_token".to_owned(),
+        "user" => "https://api.github.com/user".to_owned(),
+        "release" => format!("https://api.github.com/repos/{}/releases/latest", smooth_core::release::REPO),
+        _ => return Err(E_INVALIDARG.into()),
+    };
+    let mut headers = String::from("Accept: application/json\r\n");
+    if body.is_some() {
+        if !matches!(endpoint, "device" | "token") {
+            return Err(E_INVALIDARG.into());
+        }
+        headers.push_str("Content-Type: application/x-www-form-urlencoded\r\n");
+    }
+    if let Some(t) = token {
+        if !matches!(endpoint, "user" | "release") || t.is_empty() || !t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+            return Err(E_INVALIDARG.into());
+        }
+        headers.push_str(&format!("Authorization: Bearer {t}\r\n"));
+    }
+    if let Some(e) = etag.filter(|e| endpoint == "release" && e.bytes().all(|b| (32..=126).contains(&b))) {
+        headers.push_str(&format!("If-None-Match: {e}\r\n"));
+    }
+    request(&url, LIMIT, |_| {}, Some(&headers), body.map(str::as_bytes))
+}
+
+fn request(url: &str, limit: usize, mut so_far: impl FnMut(usize), headers: Option<&str>, body: Option<&[u8]>) -> Result<GithubReply> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         if wide.is_empty() {
@@ -67,23 +119,21 @@ fn fetch_with(url: &str, limit: usize, mut so_far: impl FnMut(usize), headers: O
         let host = HSTRING::from_wide(std::slice::from_raw_parts(u.lpszHostName.0, u.dwHostNameLength as usize));
         let after = u.lpszHostName.0.offset_from(wide.as_ptr()) as usize + u.dwHostNameLength as usize;
         let path = HSTRING::from_wide(&request_path(&wide[after..]));
-        let agent = HSTRING::from(if headers.is_some() { "codex-cli/Smooth" } else { concat!("Smooth/", env!("CARGO_PKG_VERSION")) });
+        let agent = HSTRING::from(if url == "https://chatgpt.com/backend-api/wham/usage" { "codex-cli/Smooth" } else { concat!("Smooth/", env!("CARGO_PKG_VERSION")) });
         let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
-        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        let r = Handle::new(WinHttpOpenRequest(c.0, if body.is_some() { w!("POST") } else { w!("GET") }, &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
         let wide_headers: Option<Vec<u16>> = headers.map(|h| h.encode_utf16().collect());
         if headers.is_some() {
             let policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
             WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&policy.to_ne_bytes()))?;
         }
-        WinHttpSendRequest(r.0, wide_headers.as_deref(), None, 0, 0, 0)?;
+        let len = body.map_or(0, |b| b.len() as u32);
+        WinHttpSendRequest(r.0, wide_headers.as_deref(), body.map(|b| b.as_ptr().cast()), len, len, 0)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
-        if code != 200 {
-            return Err(Error::new(status(code), format!("HTTP {code}")));
-        }
         let mut out = vec![];
         let mut b = [0u8; 16384];
         loop {
@@ -98,7 +148,8 @@ fn fetch_with(url: &str, limit: usize, mut so_far: impl FnMut(usize), headers: O
             out.extend_from_slice(&b[..n as usize]);
             so_far(out.len());
         }
-        Ok(out)
+        let number = |name: &str| header(r.0, name).and_then(|v| v.parse().ok());
+        Ok(GithubReply { code, body: out, etag: header(r.0, "ETag"), remaining: number("X-RateLimit-Remaining"), limit: number("X-RateLimit-Limit"), reset: number("X-RateLimit-Reset"), retry_after: number("Retry-After") })
     }
 }
 
