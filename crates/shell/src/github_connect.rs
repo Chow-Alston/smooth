@@ -53,7 +53,11 @@ pub fn description() -> String {
     state(|s| {
         let name = credential().map_or_else(|| "Anonymous".into(), |(login, _)| login);
         let quota = s.quota.map(|(left, limit, reset)| format!(" · {left}/{limit}, reset in {} min", reset.saturating_sub(now()).div_ceil(60))).unwrap_or_default();
-        if s.message.is_empty() { format!("{name}{quota}") } else { format!("{}{quota}", s.message) }
+        if s.message.is_empty() {
+            format!("{name}{quota}")
+        } else {
+            format!("{}{quota}", s.message)
+        }
     })
 }
 pub fn button() -> &'static str {

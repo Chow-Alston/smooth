@@ -149,7 +149,15 @@ fn request(url: &str, limit: usize, mut so_far: impl FnMut(usize), headers: Opti
             so_far(out.len());
         }
         let number = |name: &str| header(r.0, name).and_then(|v| v.parse().ok());
-        Ok(GithubReply { code, body: out, etag: header(r.0, "ETag"), remaining: number("X-RateLimit-Remaining"), limit: number("X-RateLimit-Limit"), reset: number("X-RateLimit-Reset"), retry_after: number("Retry-After") })
+        Ok(GithubReply {
+            code,
+            body: out,
+            etag: header(r.0, "ETag"),
+            remaining: number("X-RateLimit-Remaining"),
+            limit: number("X-RateLimit-Limit"),
+            reset: number("X-RateLimit-Reset"),
+            retry_after: number("Retry-After"),
+        })
     }
 }
 
