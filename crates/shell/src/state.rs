@@ -1144,10 +1144,11 @@ impl State {
         f.secret() && !(f == Field::WifiPassword && self.wifi_show)
     }
     pub fn bar_clock(&self, secs: i64) -> String {
-        if self.cfg.status.seconds {
-            smooth_core::date::clock_seconds(secs, self.h24())
+        let formatted = os::util::system_clock(secs, self.cfg.status.seconds);
+        if formatted.is_empty() {
+            if self.cfg.status.seconds { smooth_core::date::clock_seconds(secs, self.h24()) } else { self.clock(smooth_core::date::minutes(secs)) }
         } else {
-            self.clock(smooth_core::date::minutes(secs))
+            formatted
         }
     }
     fn dated(&self, day: Date) -> Option<Rc<Day>> {
@@ -1171,15 +1172,10 @@ impl State {
         calendars::month(day, |d| self.dated(d)?.number.parse().ok()).unwrap_or((Date::new(day.y, day.m, 1), day.month_len() as i64))
     }
     pub fn bar_date(&self, how: DateShows) -> String {
-        let (day, d) = (self.today(), smooth_core::i18n::weekday_short(self.today().weekday()));
-        let short = || self.dated(day).map_or_else(|| os::util::short_date(day), |d| d.digits.clone());
-        match how {
-            DateShows::Day if self.cfg.general.date == DateStyle::Weekday => format!("{d} {}", self.day_number(day)),
-            DateShows::Day => self.date(day, self.cfg.general.date),
-            DateShows::Windows => short(),
-            DateShows::Full => format!("{d} {}", short()),
-            DateShows::Off => String::new(),
+        if how == DateShows::Off {
+            return String::new();
         }
+        os::util::short_date(self.today())
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())

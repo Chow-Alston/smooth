@@ -217,6 +217,24 @@ pub fn short_date(d: smooth_core::date::Date) -> String {
     text(&b)
 }
 
+pub fn system_long_date(d: smooth_core::date::Date) -> String {
+    use windows::Win32::Globalization::{GetDateFormatEx, DATE_LONGDATE};
+    let day = SYSTEMTIME { wYear: d.y as u16, wMonth: d.m as u16, wDay: d.d as u16, ..Default::default() };
+    let mut b = [0u16; 256];
+    unsafe { GetDateFormatEx(PCWSTR::null(), DATE_LONGDATE, Some(&day), PCWSTR::null(), Some(&mut b), PCWSTR::null()) };
+    text(&b)
+}
+
+pub fn system_clock(secs: i64, seconds: bool) -> String {
+    use windows::Win32::Globalization::{GetTimeFormatEx, TIME_FORMAT_FLAGS, TIME_NOSECONDS};
+    let t = secs.rem_euclid(86400);
+    let time = SYSTEMTIME { wHour: (t / 3600) as u16, wMinute: (t / 60 % 60) as u16, wSecond: (t % 60) as u16, ..Default::default() };
+    let mut b = [0u16; 128];
+    let flags = if seconds { TIME_FORMAT_FLAGS(0) } else { TIME_NOSECONDS };
+    unsafe { GetTimeFormatEx(PCWSTR::null(), flags, Some(&time), PCWSTR::null(), Some(&mut b)) };
+    text(&b)
+}
+
 pub fn currency_sign() -> String {
     reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sCurrency").unwrap_or_default()
 }

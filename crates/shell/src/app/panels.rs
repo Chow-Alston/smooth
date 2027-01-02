@@ -68,7 +68,7 @@ impl App {
             What::Widget(Island::Charge) if self.st.charges.iter().all(|d| d.percent.is_none()) || self.st.cfg.bar.zone(Island::Charge).is_none() => Island::Status,
             What::Widget(i) => *i,
             What::Weather | What::Calendar | What::Quick(_) => Island::Status,
-            What::Start if floats(&self.st, &what) => Island::Apps,
+            What::Start => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };

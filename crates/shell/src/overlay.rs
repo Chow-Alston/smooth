@@ -61,13 +61,14 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
     panel_owner(st, w).filter(|_| !floats(st, w))
 }
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(st, w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
+    panel_owner(st, w).is_some() && (st.cfg.bar.floats() || *w == What::Start)
 }
 
 pub fn panel_owner(st: &State, w: &What) -> Option<Island> {
     match w {
         What::Code | What::Shot if st.apart() => None,
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Start => Some(Island::Apps),
+        What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => layout::widget_owner(w),
     }

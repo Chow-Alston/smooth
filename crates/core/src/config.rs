@@ -1315,7 +1315,7 @@ impl Default for QuickCfg {
 }
 impl Default for Status {
     fn default() -> Self {
-        Self { seconds: false, date: DateShows::Day, two_lines: false, calendar: false, hidden: vec![], battery_percent: Percentage::Always, keyboard: Shows::Auto, keyboard_pill: false }
+        Self { seconds: false, date: DateShows::Windows, two_lines: false, calendar: true, hidden: vec![], battery_percent: Percentage::Always, keyboard: Shows::Auto, keyboard_pill: false }
     }
 }
 impl Default for PillCfg {
@@ -1359,7 +1359,7 @@ impl Default for SearchCfg {
             files: true,
             everything: false,
             windows_start: false,
-            start_at: StartAt::Pill,
+            start_at: StartAt::Button,
             start_size: StartSize::Normal,
             emoji_size: EmojiSize::Normal,
             emoji_window: StartSize::Normal,
