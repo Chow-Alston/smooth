@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
-pub const REPO: &str = "basarersek/smooth";
-const FILE: &str = if cfg!(target_arch = "aarch64") { "smooth-arm64.exe" } else { "smooth.exe" };
+pub const REPO: &str = "Chow-Alston/smooth";
+const ARCH: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
 pub const LARGEST: u64 = 64 << 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,22 +44,29 @@ pub struct Release {
 pub fn read(json: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
+    if v.get("draft").and_then(Value::as_bool).unwrap_or(false) {
         return None;
     }
-    let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
+    let version = Version::parse(&text(&v, "tag_name"))?;
+    let name = format!("smooth-v{version}-{ARCH}.exe");
+    let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == name)?;
     let digest = text(file, "digest").to_lowercase();
     let r = Release {
-        version: Version::parse(&text(&v, "tag_name"))?,
+        version,
         notes: notes(&text(&v, "body")),
         url: text(file, "browser_download_url"),
         size: file.get("size")?.as_u64()?,
         sum: digest.strip_prefix("sha256:")?.into(),
         page: text(&v, "html_url"),
     };
-    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/")) && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
+    let ours = r.url == format!("https://github.com/{REPO}/releases/download/v{version}/{name}") && r.page == format!("https://github.com/{REPO}/releases/tag/v{version}");
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
+}
+
+pub fn read_list(json: &str) -> Option<Release> {
+    let releases: Vec<Value> = serde_json::from_str(json).ok()?;
+    releases.iter().filter_map(|v| read(&v.to_string())).max_by_key(|r| r.version)
 }
 
 fn notes(md: &str) -> Vec<Note> {
@@ -141,12 +148,12 @@ mod tests {
 
     fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
         let mut v = serde_json::json!({
-            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/basarersek/smooth/releases/tag/v0.3.0",
+            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/Chow-Alston/smooth/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
             "assets": [{
-                "name": FILE, "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
-                "url": "https://api.github.com/repos/basarersek/smooth/releases/assets/1",
-                "browser_download_url": "https://github.com/basarersek/smooth/releases/download/v0.3.0/smooth.exe",
+                "name": format!("smooth-v0.3.0-{ARCH}.exe"), "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
+                "url": "https://api.github.com/repos/Chow-Alston/smooth/releases/assets/1",
+                "browser_download_url": format!("https://github.com/Chow-Alston/smooth/releases/download/v0.3.0/smooth-v0.3.0-{ARCH}.exe"),
             }],
         });
         change(&mut v);
@@ -183,13 +190,14 @@ mod tests {
     }
     #[test]
     fn not_a_release() {
-        assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
+        assert!(answer(|v| v["prerelease"] = true.into()).is_some());
+        assert_eq!(answer(|v| v["draft"] = true.into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = OTHER.into()), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/basarersek/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/basarersek/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/Chow-Alston/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/Chow-Alston/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]

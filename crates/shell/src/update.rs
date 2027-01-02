@@ -58,7 +58,7 @@ pub fn look(link: &Link) {
     let link = link.clone();
     thread("update", move || {
         link.send(Msg::Release(match crate::github_connect::release() {
-            Ok(Some(t)) => release::read(&t).map_or(Answer::Nothing, Answer::Newest),
+            Ok(Some(t)) => release::read_list(&t).map_or(Answer::Nothing, Answer::Newest),
             Ok(None) => Answer::Nothing,
             Err(_) => Answer::Silence,
         }));

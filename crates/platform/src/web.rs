@@ -83,7 +83,7 @@ pub fn github_request(endpoint: &str, body: Option<&str>, token: Option<&str>, e
         "device" => "https://github.com/login/device/code".to_owned(),
         "token" => "https://github.com/login/oauth/access_token".to_owned(),
         "user" => "https://api.github.com/user".to_owned(),
-        "release" => format!("https://api.github.com/repos/{}/releases/latest", smooth_core::release::REPO),
+        "release" => format!("https://api.github.com/repos/{}/releases?per_page=20", smooth_core::release::REPO),
         _ => return Err(E_INVALIDARG.into()),
     };
     let mut headers = String::from("Accept: application/json\r\n");
