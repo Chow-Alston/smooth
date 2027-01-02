@@ -360,7 +360,15 @@ impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
         let config_at = written(&file(CONFIG));
-        let cfg = Config::load(&file(CONFIG));
+        let mut cfg = Config::load(&file(CONFIG));
+        if !cfg.general.taskbar_anchor_v2 {
+            cfg.status.calendar = true;
+            if cfg.search.start_at == smooth_core::config::StartAt::Pill {
+                cfg.search.start_at = smooth_core::config::StartAt::Button;
+            }
+            cfg.general.taskbar_anchor_v2 = true;
+            let _ = cfg.save(&file(CONFIG));
+        }
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;

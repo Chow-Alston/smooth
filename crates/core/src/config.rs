@@ -464,6 +464,7 @@ pub struct General {
     pub second_calendar: Calendar,
     pub welcomed: bool,
     pub updates: bool,
+    pub taskbar_anchor_v2: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1150,6 +1151,7 @@ impl Default for General {
             second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
+            taskbar_anchor_v2: false,
         }
     }
 }

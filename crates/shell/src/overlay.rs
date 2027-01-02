@@ -61,14 +61,13 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
     panel_owner(st, w).filter(|_| !floats(st, w))
 }
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(st, w).is_some() && (st.cfg.bar.floats() || *w == What::Start)
+    panel_owner(st, w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
 }
 
 pub fn panel_owner(st: &State, w: &What) -> Option<Island> {
     match w {
         What::Code | What::Shot if st.apart() => None,
-        What::Start => Some(Island::Apps),
-        What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => layout::widget_owner(w),
     }
@@ -1547,6 +1546,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
+            st.cfg.search.start_at = StartAt::Pill;
             for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }

@@ -1146,7 +1146,11 @@ impl State {
     pub fn bar_clock(&self, secs: i64) -> String {
         let formatted = os::util::system_clock(secs, self.cfg.status.seconds);
         if formatted.is_empty() {
-            if self.cfg.status.seconds { smooth_core::date::clock_seconds(secs, self.h24()) } else { self.clock(smooth_core::date::minutes(secs)) }
+            if self.cfg.status.seconds {
+                smooth_core::date::clock_seconds(secs, self.h24())
+            } else {
+                self.clock(smooth_core::date::minutes(secs))
+            }
         } else {
             formatted
         }
