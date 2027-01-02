@@ -818,6 +818,7 @@ impl App {
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
+            Act::GithubConnect => crate::github_connect::click(),
             Act::Update => {
                 self.update(true);
             }

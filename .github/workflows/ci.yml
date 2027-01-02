@@ -1,8 +1,14 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, feature/codex-quota-provider]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: Publish verified fork build
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,7 +55,52 @@ jobs:
       - name: It starts on a fresh Windows and on Windows 10, without the Visual C++ runtime and newer parts of dcomp
         shell: bash
         run: "! grep -aqiE 'vcruntime140|dcomp[.]dll' target/release/smooth.exe"
+      - name: Package versioned executable
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+          if (!$version) { throw "Invalid numeric package version" }
+          "SMOOTH_VERSION=$version" >> $env:GITHUB_ENV
+          $name = "smooth-v$version-${{ matrix.arch }}.exe"
+          Copy-Item target/release/smooth.exe "target/release/$name"
+          $hash = (Get-FileHash "target/release/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ascii "target/release/$name.sha256"
       - uses: actions/upload-artifact@v7
         with:
-          name: smooth-${{ matrix.arch }}
-          path: target/release/smooth.exe
+          name: smooth-v${{ env.SMOOTH_VERSION }}-${{ matrix.arch }}
+          path: |
+            target/release/smooth-v${{ env.SMOOTH_VERSION }}-${{ matrix.arch }}.exe
+            target/release/smooth-v${{ env.SMOOTH_VERSION }}-${{ matrix.arch }}.exe.sha256
+          if-no-files-found: error
+
+  publish-preview:
+    needs: [check, release]
+    if: ${{ github.ref == 'refs/heads/feature/codex-quota-provider' && github.event_name == 'workflow_dispatch' && inputs.publish_preview == true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: smooth-v*-*
+          path: packages
+          merge-multiple: true
+      - name: Verify and publish numeric fork release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          a="smooth-$tag-x64.exe"
+          b="smooth-$tag-arm64.exe"
+          (cd packages; sha256sum -c "$a.sha256" "$b.sha256")
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists. Increment version for a new iteration." >&2
+            exit 1
+          fi
+          gh release create "$tag" "packages/$a" "packages/$b" "packages/$a.sha256" "packages/$b.sha256" --target "$GITHUB_SHA" --title "smooth $tag" --notes "Fork test release; CI passed, real-device validation pending." --prerelease --draft --latest=false
+          gh release edit "$tag" --draft=false

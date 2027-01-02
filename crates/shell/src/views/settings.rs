@@ -883,6 +883,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Holidays come the same way: from the .ics address of a calendar with those of your country."));
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            l.button("GitHub Connect", &crate::github_connect::description(), crate::github_connect::button(), Act::GithubConnect);
             mail::mailboxes(l);
         }
         Page::Phone => phone::devices(l),
@@ -936,6 +937,7 @@ fn rows(l: &mut List, p: Page) {
                 l.button(tr("What is new"), "", tr("Show"), Act::Open(What::Update));
             }
             l.toggle(tr("Automatic updates"), tr("New versions install while you are away"), cfg.general.updates, |c| c.general.updates ^= true);
+            l.button("GitHub Connect", &crate::github_connect::description(), crate::github_connect::button(), Act::GithubConnect);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }

@@ -8,6 +8,7 @@ mod clips;
 mod cursors;
 mod drop;
 mod emoji;
+mod github_connect;
 mod guard;
 mod icons;
 mod input;
